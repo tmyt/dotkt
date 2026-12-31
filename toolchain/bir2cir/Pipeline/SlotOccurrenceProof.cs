@@ -5,7 +5,11 @@ namespace DotKt.Bir.Lowering;
 
 // Unique per captured source binder row. A representation data structure
 // cannot derive an origin from a variable index, spelling or type equality.
-internal sealed class SlotBinderOrigin;
+internal sealed class SlotBinderOrigin
+{
+    // Bounds, including T : Any, may be erased or replaced by CLR constraints.
+    internal bool Unconstrained { get; init; }
+}
 
 internal sealed record SlotDeclarationOrigin(
     string DeclarationId,

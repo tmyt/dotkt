@@ -1,0 +1,630 @@
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
+
+// The CLR caller supplies exact CLI type arguments. This entry constructs CLR
+// evidence, never the original spelling or projections of a Kotlin caller.
+sealed partial class ClrGenericScalarFacades
+{
+    sealed record SourceSlots(int Arity, int?[] Parameters, int? Return, int[] Reified, bool CompanionExtension,
+        bool Inherited = false);
+    sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
+    sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder);
+    sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker);
+    sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade);
+    sealed record Owner(BirFileDeclaration File, IBirTypeDeclaration Type)
+    {
+        internal string Name => Type == null ? File.FileClass.OrDefault() : Type.Name.OrDefault();
+        internal BirFunctionDeclaration[] Methods => Type == null ? File.Methods.OrEmpty() : Type.Methods.OrEmpty();
+        internal TypeNode.Fqn Self()
+        {
+            var arity = Type == null ? 0 : TypeParameterFrame.Count(Type);
+            return arity == 0
+                ? new TypeNode.Fqn(Name) { LocalDefinition = true }
+                : new TypeNode.Fqn(Name, Enumerable.Range(0, arity)
+                    .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
+        }
+        internal void Append(BirFunctionDeclaration[] methods)
+        {
+            if (Type == null) File.Methods = Methods.Concat(methods).ToArray();
+            else Type.Methods = Methods.Concat(methods).ToArray();
+        }
+    }
+
+    readonly Dictionary<string, SourceSlots> sources = new(StringComparer.Ordinal);
+    // Executable slots use the selected source types. The metadata writer
+    // subsequently places nested classifiers under their ECMA owners; those
+    // names are not references into the current lowering graph.
+    readonly Dictionary<string, SourceDeclarationSignature> concrete = new(StringComparer.Ordinal);
+    readonly List<Publication> publications = new();
+    sealed record PropertyPlan(Owner Owner, TypeNode.Tv Value, BirFunctionDeclaration Get, BirFunctionDeclaration Set);
+    readonly Dictionary<BirPropertyDeclaration, PropertyPlan> properties = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<BirFunctionDeclaration, string> visibleAccessorNames = new(ReferenceEqualityComparer.Instance);
+
+    // Bind the same property association both here and at MethodSemantics finalization.
+    // Select the erased names before the override binder sees them. Its exact selected
+    // implementation edges turn a displaced implicit interface match into a MethodImpl.
+    internal IReadOnlyDictionary<string, string> PlanPropertyCores(IEnumerable<BirFileDeclaration> roots,
+        IReadOnlyDictionary<string, string> allocatedNames, IDictionary<string, string> overrideDisplacements,
+        ReferenceMetadataIndex refs)
+    {
+        var names = allocatedNames.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var owner in Owners(roots))
+        {
+            if (owner.Type is not BirClassDefinition type || type.Kind.OrDefault() != "class" || type.Generated.OrDefault()
+                || type.Vis.OrDefault() != "public" || type.TypeParams.OrEmpty().Length == 0
+                || type.CapturedTypeParams.OrEmpty().Length != 0 || type.Underlying.HasValue
+                || type.KotlinSupertypesPre.OrDefault()?.NullableFrame?.RequiresMetadata == true) continue;
+
+            string Allocated(BirFunctionDeclaration method) => method.DeclarationId.OrDefault() is { } id
+                ? names[id] : method.Name.OrDefault();
+            var occupied = owner.Methods.Select(Allocated).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
+            foreach (var property in type.Properties.OrEmpty())
+            {
+                if (!property.KotlinAccessors.HasValue
+                    || property.KotlinType.OrDefault() is not TypeNode.Tv { Scope: "type", DefinitelyNotNull: not true } value
+                    || (uint)value.I >= (uint)type.TypeParams.Value.Length
+                    || type.TypeParams.Value[value.I].SpecialConstraints.OrEmpty().Contains("allowsRefStruct")) continue;
+                var (representable, get, set, _) = KotlinPropertyAccessors.AllocateProperty(property, owner.Methods);
+                if (!representable || property.IndexParameters.OrEmpty().Length != 0
+                    || (get?.RoundtripCallableVisibility.OrDefault() ?? get?.Vis.OrDefault()) != "public"
+                    || !CanProject(get, false) || !CanProject(set, true)
+                    || set != null && DeclarationIdentityBinding.PhysicalPropertyTypeSignature(get.Ret.Value, refs)
+                        != DeclarationIdentityBinding.PhysicalPropertyTypeSignature(set.Params.Value[^1].Type.Value, refs)) continue;
+                properties.Add(property, new(owner, value, get, set));
+                Hide(get);
+                if (set != null) Hide(set);
+            }
+
+            void Hide(BirFunctionDeclaration method)
+            {
+                var visible = Allocated(method);
+                visibleAccessorNames.Add(method, visible);
+                // A private setter is already uncallable, and may not have a source declaration key.
+                if (method.Vis.OrDefault() == "private") return;
+                var id = method.DeclarationId.Value;
+                var stem = "dotkt$kotlin$" + visible;
+                var hidden = stem;
+                for (var n = 1; !occupied.Add(hidden); n++) hidden = stem + "$" + n;
+                names[id] = hidden;
+                overrideDisplacements[id] = hidden;
+            }
+        }
+        return names;
+    }
+
+    static bool CanProject(BirFunctionDeclaration method, bool setter) => method == null ||
+        (!method.Static.OrDefault() && !method.Generated.OrDefault() && !method.Abstract.OrDefault()
+         && !method.SourceCallableVirtual && !method.Override.OrDefault() && !method.HasNativeOverrideSlot
+         && (method.DeclarationId.HasValue || method.Vis.OrDefault() == "private")
+         && method.TypeParams.OrEmpty().Length == 0
+         && method.Params.OrEmpty().Length == (setter ? 1 : 0)
+         && (setter ? method.Params.Value[0].Type.OrDefault() : method.Ret.OrDefault())
+            is TypeNode.Fqn { Name: "object" or "System.Object" });
+
+    internal string PublicPropertyAccessorName(BirFunctionDeclaration method) => visibleAccessorNames.GetValueOrDefault(method);
+
+    internal (BirFunctionDeclaration, BirFunctionDeclaration) Property(BirGraphValue declaration, BirPropertyDeclaration property,
+        BirFunctionDeclaration get, BirFunctionDeclaration set, ReferenceMetadataIndex refs)
+    {
+        if (!properties.TryGetValue(property, out var plan)) return (get, set);
+        var (owner, value, selectedGet, selectedSet) = plan;
+        if (!ReferenceEquals(owner.Type, declaration) || !ReferenceEquals(selectedGet, get) || !ReferenceEquals(selectedSet, set))
+            throw new InvalidOperationException("The selected Kotlin property accessors changed after allocating their CLR names");
+        return (Entry(get, false), Entry(set, true));
+
+        BirFunctionDeclaration Entry(BirFunctionDeclaration target, bool setter)
+        {
+            if (target == null) return null;
+            var original = target.Params.OrEmpty();
+            BirParameter[] parameters = setter ? [new BirParameter {
+                Name = original[0].Name, Type = value, NullableFlags = original[0].NullableFlags,
+                Attrs = SurfaceAttributes(original[0].Attrs) }] : [];
+            var facade = Forward(owner, target, refs, false, [], [],
+                original.Select(FunctionSignatureIdentity.SignatureType).ToArray(), target.Ret.Value, parameters,
+                setter ? target.Ret.Value : value, [], setter ? [true] : [], !setter, []).Method;
+            facade.SpecialName = true;
+            bool Occupied(string name) => owner.Methods.Any(m => m.Name.OrDefault() == name)
+                || publications.Any(p => p.Kotlin.Owner == owner && p.Facade.Name.OrDefault() == name);
+            var visible = visibleAccessorNames[target];
+            var name = visible;
+            if (Occupied(name))
+            {
+                var stem = "dotkt$clr$" + visible;
+                name = stem;
+                for (var n = 1; Occupied(name); n++) name = stem + "$" + n;
+            }
+            facade.Name = name;
+            publications.Add(new(new(owner, target, target.Name.Value), target.Name.Value, facade));
+            return facade;
+        }
+    }
+
+    static IEnumerable<Owner> Owners(IEnumerable<BirFileDeclaration> roots)
+    {
+        foreach (var file in roots)
+        {
+            yield return new(file, null);
+            foreach (var type in file.Types.OrEmpty())
+                yield return new(file, type);
+        }
+    }
+
+    internal ClrGenericScalarFacades(IEnumerable<BirFileDeclaration> roots, SourceDeclarationSignatures signatures)
+    {
+        foreach (var owner in Owners(roots))
+        foreach (var method in owner.Methods)
+        {
+            // The retained inherited declaration gets a MethodDef keyed by
+            // its complete Kotlin lineage, not one arbitrary parent.
+            if (method.FakeOverride.OrDefault() && method.Abstract.OrDefault() && !method.DeclarationId.HasValue
+                && method.TypeParams.OrEmpty().Length > 0 && RoundtripMetadata.SelectedOverrideIds(method) is { Length: > 0 } lineage)
+            {
+                var types = method.Params.OrEmpty().Select(p => p.Type.Value).Append(method.Ret.Value).ToArray();
+                if (types.All(Scalar) && types.Any(t => t is TypeNode.Tv))
+                    sources.Add(DeclarationIdentityBinding.InheritedProjectionId(owner.Name, lineage),
+                        new(method.TypeParams.Value.Length, types[..^1].Select(Index).ToArray(), Index(types[^1]), [], false, Inherited: true));
+                continue;
+            }
+            bool suspendInput = method.Mods.OrDefault()?.Suspend.OrDefault() == true;
+            if (!Eligible(owner, method, allowSuspend: method.TypeParams.OrEmpty().Length == 0) || method.DeclarationId.OrDefault() is not string id
+                || !signatures.TryGetValue(id, out var signature)) continue;
+            var slots = signature.Parameters.Append(signature.Return).ToArray();
+            if (method.TypeParams.OrEmpty() is not { Length: > 0 } parameters)
+            {
+                // A suspend declaration returns Task<R>. R is nested, not a
+                // direct callback slot. Converting R would require mapping
+                // the Task itself; never treat it as the operation it returns.
+                if (suspendInput)
+                {
+                    if (Scalar(signature.Return) && signature.Parameters.Any(p => ClrMemberResolution.FunctionTypeOf(p) != null))
+                        concrete.Add(id, signature);
+                }
+                else if (slots.Any(slot => slot is TypeNode.Fqn { Args.Length: > 0 }
+                    || ClrMemberResolution.FunctionTypeOf(slot) != null)) concrete.Add(id, signature);
+                continue;
+            }
+            // Scalar projection can change the visible slots. Reified methods
+            // also need a CLR entry when their existing CLR signature can be
+            // forwarded unchanged apart from the appended runtime evidence.
+            var reified = Enumerable.Range(0, parameters.Length).Where(i => parameters[i].Reified.OrDefault()).ToArray();
+            if (reified.Length == 0 && (!slots.All(Scalar) || !slots.Any(slot => slot is TypeNode.Tv))) continue;
+            static int? Index(TypeNode type) => (type as TypeNode.Tv)?.I;
+            sources.Add(id, new(parameters.Length, signature.Parameters.Select(Index).ToArray(), Index(signature.Return), reified,
+                method.CompanionReceiver.HasValue));
+        }
+    }
+
+    static bool Scalar(TypeNode type) => type switch {
+        TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } => true,
+        TypeNode.Fqn { Args: null or { Length: 0 } } => true,
+        TypeNode.Nullable { Of: TypeNode.Fqn { Args: null or { Length: 0 } } } => true,
+        TypeNode.Oblivious { Of: TypeNode.Fqn { Args: null or { Length: 0 } } } => true,
+        _ => false,
+    };
+
+    static bool VirtualSlot(BirFunctionDeclaration method) =>
+        !method.Static.OrDefault() && (method.SourceCallableVirtual || method.Override.OrDefault()
+            || method.Abstract.OrDefault() || method.Virtual.OrDefault() || method.Overrides.OrEmpty().Length != 0);
+
+    static bool Eligible(Owner owner, BirFunctionDeclaration method, bool allowSuspend = false) =>
+        ((method.RoundtripCallableVisibility.OrDefault() ?? method.Vis.OrDefault()) switch {
+            "public" => true,
+            "protected" => VirtualSlot(method),
+            null => owner.Type is BirInterfaceDefinition,
+            _ => false,
+        })
+        && !method.Generated.OrDefault()
+        && (!VirtualSlot(method) || method.TypeParams.OrEmpty().Length > 0)
+        && !method.RequiresClrOverride.OrDefault() && !method.HasNativeOverrideSlot && !method.Extern.OrDefault()
+        && !method._physicalDeclarationSignature.OrDefault() && !method.FakeOverride.OrDefault()
+        && (allowSuspend || method.Mods.OrDefault()?.Suspend.OrDefault() != true)
+        && method.Mods.OrDefault()?.External.OrDefault() != true
+        // @IntroducedAt wrappers are binary declarations with their own
+        // selected targets. Project them just like the original signature.
+        && !method.PropertyName.HasValue && !method.SpecialName.OrDefault();
+
+    internal IReadOnlyDictionary<string, string> Plan(IEnumerable<BirFileDeclaration> roots,
+        IReadOnlyDictionary<string, string> allocatedNames, IDictionary<string, string> overrideDisplacements,
+        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
+        IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions,
+        BirTypeLowering.PhysicalTypeContext surfaceTypes,
+        Func<TypeNode, TypeNode, TypeNode> projectNominal)
+    {
+        if (sources.Count == 0 && concrete.Count == 0 && staticExtensions.Count == 0) return allocatedNames;
+        var methods = (from owner in Owners(roots)
+            where owner.Name != null
+            from method in owner.Methods
+            select new SelectedMethod(owner, method, method.DeclarationId.OrDefault() is { } id
+                ? allocatedNames[id] : method.Name.OrDefault())).ToArray();
+        var companionSignatures = CompanionSignatures(methods, staticExtensions);
+        // Signature-only declarations have no executable witness demand.
+        // Pair each with its actual implementation, even if no separate CLR
+        // projection is possible. An accepted facade replaces this signature.
+        foreach (var selected in methods)
+            if (selected.Method.NullableWitnessIndices.OrEmpty().Length != 0
+                && selected.Method.DeclarationId.OrDefault() is { } id
+                && companionSignatures.TryGetValue(id, out var marker))
+                ApplyCompanionSignature(marker.Method, selected.Method);
+        var usesMaterialSlot = MaterialSlots(methods, roots, refs);
+        var candidates = new List<Candidate>();
+        foreach (var selected in methods)
+        {
+            if (selected.Method.DeclarationId.OrDefault() is not { } id
+                || (selected.Owner.Type is { } type && TypeParameterFrame.Count(type) != 0
+                    && !VirtualSlot(selected.Method))) continue;
+            if (projectNominal != null && concrete.TryGetValue(id, out var signature)
+                && !companionSignatures.ContainsKey(id)
+                && ForConcrete(selected, signature, surfaceTypes, projectNominal) is { } entry)
+            {
+                entry.Method.Name = selected.Name;
+                candidates.Add(new(selected, entry, null));
+                continue;
+            }
+            if (!sources.TryGetValue(id, out var source)) continue;
+            if (VirtualSlot(selected.Method) && usesMaterialSlot(id)) continue;
+            var marker = companionSignatures.GetValueOrDefault(id);
+            if (source.CompanionExtension && marker == null) continue;
+            var surfaceName = marker?.Name ?? selected.Name;
+            var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild, runtimeKType);
+            if (draft == null) continue;
+            draft.Method.Name = surfaceName;
+            candidates.Add(new(selected, draft, marker));
+        }
+        if (candidates.Count == 0) return allocatedNames;
+
+        // Reserve the allocated C# signature (not return type or modifiers)
+        // in every destination. File facade pieces can share a CLR TypeDef.
+        var proposed = candidates.SelectMany(candidate => Destinations(candidate).Select(owner => Key(owner, candidate.Facade.Method,
+            candidate.Facade.Method.Name.Value, refs))).ToLookup(key => key);
+        var destinationNames = proposed.Select(group => group.Key.Owner).ToHashSet(StringComparer.Ordinal);
+        var occupied = methods.Where(row => destinationNames.Contains(row.Owner.Name))
+            .ToLookup(row => Key(row.Owner, row.Method, row.Name, refs));
+        var renamed = allocatedNames.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        var coreKeys = occupied.Select(group => group.Key).ToHashSet();
+        foreach (var candidate in candidates)
+        {
+            var facade = candidate.Facade.Method;
+            if (Destinations(candidate).Any(owner => {
+                var signature = Key(owner, facade, facade.Name.Value, refs);
+                return proposed[signature].Count() != 1 || occupied[signature].Any(row =>
+                    !ReferenceEquals(row, candidate.Kotlin) && !ReferenceEquals(row, candidate.Marker));
+            })) continue;
+            var selected = candidate.Kotlin;
+            var stem = "dotkt$kotlin$" + selected.Name;
+            var kotlinName = stem;
+            for (var suffix = 1; !coreKeys.Add(Key(selected.Owner, selected.Method, kotlinName, refs)); suffix++)
+                kotlinName = stem + "$" + suffix;
+            renamed[selected.Method.DeclarationId.Value] = kotlinName;
+            switch (candidate.Facade.Forwarder)
+            {
+                case BirCallStatic call: call.Method = kotlinName; break;
+                case BirCallInstance call: call.Method = kotlinName; break;
+            }
+            if (VirtualSlot(selected.Method))
+            {
+                // The selected implementation may also own an implicit
+                // projected slot on the class's existential interface.
+                overrideDisplacements[selected.Method.DeclarationId.Value] = kotlinName;
+                var bodyStem = "dotkt$base$" + selected.Name;
+                var bodyName = bodyStem;
+                for (var suffix = 1; !coreKeys.Add(Key(selected.Owner, selected.Method, bodyName, refs)); suffix++)
+                    bodyName = bodyStem + "$" + suffix;
+                ProjectVirtual(selected, candidate.Facade, kotlinName, bodyName, refs, referenceBuild);
+            }
+            if (candidate.Marker != null) ApplyCompanionSignature(candidate.Marker.Method, facade);
+            publications.Add(new(selected, kotlinName, facade));
+        }
+        return renamed;
+    }
+
+    static IEnumerable<Owner> Destinations(Candidate candidate)
+    {
+        yield return candidate.Kotlin.Owner;
+        if (candidate.Marker != null) yield return candidate.Marker.Owner;
+    }
+
+    static (string Owner, string Name, string Signature) Key(Owner owner, BirFunctionDeclaration method, string name,
+        ReferenceMetadataIndex refs) => (owner.Name, name,
+            DeclarationIdentityBinding.PhysicalSignature(method.TypeParams.OrEmpty().Length,
+                method.Params.OrEmpty().Select(parameter => SignatureValueTypes.Of(parameter.Type.OrDefault())), null, refs));
+
+    internal void Publish(Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> admit)
+    {
+        foreach (var batch in publications.GroupBy(item => item.Kotlin.Owner))
+        {
+            var owner = batch.Key;
+            if (owner.Type != null && !owner.File.Types.OrEmpty().Any(type => ReferenceEquals(type, owner.Type)) ||
+                batch.Any(item => item.Kotlin.Method.Name.OrDefault() != item.KotlinName ||
+                    !owner.Methods.Any(method => ReferenceEquals(method, item.Kotlin.Method))))
+                throw new InvalidOperationException("The selected Kotlin method did not retain its allocated facade owner and name");
+            var added = batch.Select(item => item.Facade).ToArray();
+            owner.Append(added);
+            admit(owner.File, owner.Type, added);
+        }
+        publications.Clear();
+    }
+
+    // Preserve the public CLR contract (including Conditional and caller
+    // information). Kotlin default expressions belong only to the linked
+    // Kotlin declaration; the separate Param constant is a CLR contract.
+    static OptionalField<BirAttribute[]> SurfaceAttributes(OptionalField<BirAttribute[]> attrs)
+    {
+        if (!attrs.HasValue) return default;
+        return attrs.Value.Where(a => !DefaultBirCarrier.IsDefault(a))
+            .Select(a => (BirAttribute)a.DeepClone()).ToArray();
+    }
+
+    static FacadeDraft Create(Owner owner, BirFunctionDeclaration target, SourceSlots source,
+        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType)
+    {
+        var frame = target.NullableRepresentationFrame.OrDefault() ??
+            (source.Reified.Length == 0 ? null : new NullableRepresentationFrame(source.Arity, []));
+        var originalParameters = target.Params.OrEmpty();
+        var targetRows = target.TypeParams.OrEmpty();
+        if ((!source.Inherited && !Eligible(owner, target)) || !target.NullableWitnessIndices.OrEmpty().SequenceEqual(source.Reified)
+            || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
+            || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage)
+            || originalParameters.Length != source.Parameters.Length + source.Reified.Length || !target.Ret.HasValue) return null;
+
+        static TypeNode Variable(int index) => new TypeNode.Tv("method", index);
+        var arguments = Enumerable.Range(0, frame.PhysicalArity).Select(i => Variable(frame.PhysicalSlot(i).SourceIndex)).ToArray();
+        TypeNode InFacade(TypeNode type) => FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(type, [], arguments);
+
+        // Copy the ordinary row's actual CLI contract after rebasing it. A
+        // companion must not ask for a stronger proof than that row provides.
+        string BoundKey(TypeNode type) => DeclarationIdentityBinding.PhysicalTypeSignature(type, refs);
+        var rows = new BirTypeParameter[source.Arity];
+        var checks = new List<IBirStatement>();
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var ordinary = targetRows[frame.SourcePosition(i)];
+            if (ordinary.SpecialConstraints.OrEmpty().Contains("allowsRefStruct")) return null;
+            var constraints = ordinary.Constraints.OrEmpty().Select(InFacade).ToList();
+            if (constraints.Any(c => c == Variable(i))) return null;
+            var special = ordinary.SpecialConstraints;
+            var nonNullable = false;
+            foreach (var bound in target.MethodTypeParameterBoundsPre.OrDefault()?.Bounds.GetValueOrDefault(i) ?? [])
+            {
+                if (bound is TypeNode.Fqn { Name: "kotlin.Any", Args: null } any && BirTypeLowering.UsesCompilerVocabulary(any))
+                {
+                    // Kotlin Any admits value types. Its CLR contract is
+                    // notnull, not a reference type constraint.
+                    nonNullable = true;
+                }
+                else if (bound is TypeNode.Fqn { Name: "kotlin.Enum", Args: [TypeNode.Tv { Scope: "method" } self] } enumeration
+                    && self.I == i && BirTypeLowering.UsesCompilerVocabulary(enumeration))
+                {
+                    // Only real CLR enums satisfy this .NET entry. Kotlin's
+                    // class-based enums retain their separate Kotlin entry.
+                    if (ordinary.SpecialConstraints.OrEmpty().Contains("class")) return null;
+                    constraints.Add(refs.PlatformTypeNode("System.Enum"));
+                    special = ordinary.SpecialConstraints.OrEmpty().Union(["struct", "new"]).ToArray();
+                }
+                else if (bound is TypeNode.Fqn { Args.Length: 1 } comparable
+                    && refs.SameNominalTypeDefinition(refs.CompilerRuntimeDeclaration("kotlin.Comparable"), comparable))
+                {
+                    // The Kotlin bound has several runtime implementations,
+                    // including enums. C# opts into its exact generic CLR face;
+                    // only a direct binder projects without a construction frame.
+                    if (comparable.Args[0] is not TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } compared
+                        || compared.I < 0 || compared.I >= source.Arity) return null;
+                    constraints.Add(refs.PlatformTypeNode("System.IComparable`1", [Variable(compared.I)]));
+                }
+                else if (!constraints.Any(physical => MatchesSourceBound(bound, physical, refs)))
+                {
+                    // A closed, erased Kotlin classifier can have a declared
+                    // type predicate but no equivalent CLI constraint. Test
+                    // the actual argument before entering the Kotlin body.
+                    if (!source.Reified.Contains(i) || bound is not TypeNode.Fqn { Args: null or [] } erased
+                        || refs.SelectedValueRepresentation(erased) is not { ComponentClassifier.Length: > 0 } binding)
+                        return null;
+                    nonNullable = true;
+                    if (!referenceBuild) checks.Add(CheckBound(Variable(i), binding.ComponentClassifier, erased.Name, refs));
+                }
+            }
+            rows[i] = new BirTypeParameter { Name = ordinary.Name, Constraints = constraints.DistinctBy(BoundKey).ToArray(),
+                SpecialConstraints = special, Attrs = SurfaceAttributes(ordinary.Attrs) };
+            // The file/class's normal NullableContext(1) is a notnull
+            // constraint on an unannotated binder in C#. A Kotlin binder with
+            // no bounds permits nullable type arguments; match Roslyn's NRT row.
+            if (!nonNullable && constraints.Count == 0 && special.OrEmpty().Length == 0)
+                rows[i].Attrs = rows[i].Attrs.OrEmpty().Append(RoundtripMetadata.NullableAttribute(new[] { 2 })).ToArray();
+        }
+        for (var i = 0; i < targetRows.Length; i++)
+        {
+            var proved = rows[frame.PhysicalSlot(i).SourceIndex];
+            if (targetRows[i].SpecialConstraints.OrEmpty().Except(proved.SpecialConstraints.OrEmpty()).Any()
+                || targetRows[i].Constraints.OrEmpty().Select(InFacade).Select(BoundKey)
+                    .Except(proved.Constraints.OrEmpty().Select(BoundKey)).Any()) return null;
+        }
+
+        // Virtual dispatch also calls the CLR slot from the Kotlin entry.
+        // A bound valid only in the CLR-to-Kotlin direction (e.g. an enum
+        // or IComparable<T> projection) cannot be imposed on that slot.
+        if (VirtualSlot(target))
+            for (var i = 0; i < rows.Length; i++)
+            {
+                var ordinary = targetRows[frame.SourcePosition(i)];
+                if (rows[i].SpecialConstraints.OrEmpty().Except(ordinary.SpecialConstraints.OrEmpty()).Any()
+                    || rows[i].Constraints.OrEmpty().Select(BoundKey)
+                        .Except(ordinary.Constraints.OrEmpty().Select(InFacade).Select(BoundKey)).Any()) return null;
+            }
+
+        var targetReturn = target.Ret.Value;
+        var targetSignature = originalParameters.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+        if (!Adaptable(source.Return, targetReturn)
+            || !source.Parameters.Zip(targetSignature, Adaptable).All(value => value)) return null;
+        bool Adaptable(int? slot, TypeNode physical) => slot.HasValue
+            ? SignatureValueTypes.Of(physical) is TypeNode.Fqn { Name: "object" or "System.Object" }
+            : SignatureValueTypes.Of(physical) is TypeNode.Fqn { Args: null or { Length: 0 } }
+                || source.Reified.Length != 0 && !frame.RequiresMetadata
+                    && SignatureValueTypes.Of(physical) is TypeNode.Fqn or TypeNode.Fn;
+
+        var parameters = originalParameters.Take(source.Parameters.Length).Select((p, i) =>
+            SurfaceParameter(p, source.Parameters[i] is { } index ? Variable(index) : SignatureValueTypes.Of(targetSignature[i]))).ToArray();
+        var result = source.Return is { } resultIndex ? Variable(resultIndex) : BirGraphValue.CopyType(targetReturn);
+        return Forward(owner, target, refs, referenceBuild, rows, arguments, targetSignature, targetReturn,
+            parameters, result, checks, source.Parameters.Select(slot => slot.HasValue).ToArray(), source.Return.HasValue,
+            source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType())));
+    }
+
+    sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null, TaskCallback Task = null);
+
+    sealed record CallbackShape(TypeNode.Fn Storage, TypeNode.Fn Delegate);
+
+    static CallbackShape CallbackSlots(TypeNode.Fn function, BirTypeLowering.PhysicalTypeContext context)
+    {
+        if (function.DelegateParams.Length > BirTypeLowering.CanonicalDelegateMaxArity
+            || !function.DelegateParams.Append(function.Ret).All(Scalar)) return null;
+        // Include the module's value types and logical text storage. A
+        // classifier can also lower to a specialized array requiring its
+        // own representation conversion, not just scalar boxing.
+        var stored = (TypeNode.Fn)LogicalText.Storage(function);
+        var typed = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(stored, context, false);
+        if (typed.DelegateParams.Append(typed.Ret).Any(slot => slot is TypeNode.Array
+            || FieldLegality.Classify(slot, context.References.IsByRefLikeFqn, out _) != FieldRejection.None)) return null;
+        return new(stored, typed);
+    }
+
+    // Keep the exact (possibly modified) Kotlin signature on the call.
+    // Only the value crossing the public boundary changes delegate shape.
+    static SurfaceSlot ProjectCallback(TypeNode source, TypeNode physical,
+        BirTypeLowering.PhysicalTypeContext context, bool export)
+    {
+        if (ClrMemberResolution.FunctionTypeOf(source) is not { Suspend: false } function
+            || CallbackSlots(function, context) is not { Delegate: var typed }) return null;
+        var refs = context.References;
+        var ordinary = ClrMemberResolution.FunctionTypeOf(SignatureValueTypes.Of(physical));
+        if (ordinary == null) return null;
+        var erased = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(ordinary, context, false);
+        var surface = BirTypeLowering.SelectedDelegateCarrier(typed, refs);
+        var core = BirTypeLowering.SelectedDelegateCarrier(erased, refs);
+        return new(surface, export ? new(function, erased, surface, true) : new(function, typed, core, false));
+    }
+
+    FacadeDraft ForConcrete(SelectedMethod selected, SourceDeclarationSignature signature,
+        BirTypeLowering.PhysicalTypeContext context, Func<TypeNode, TypeNode, TypeNode> project)
+    {
+        var target = selected.Method;
+        var original = target.Params.OrEmpty();
+        if (!Eligible(selected.Owner, target) || !target.Ret.HasValue || original.Length != signature.Parameters.Count
+            || target.TypeParams.OrEmpty().Length != 0) return null;
+        SurfaceSlot Slot(TypeNode source, TypeNode physical, int position)
+        {
+            if (taskCallbacks.TryGetValue((target.DeclarationId.Value, position), out var task))
+                return new(task.Slot, Task: task);
+            return ProjectCallback(source, physical, context, position == signature.Parameters.Count)
+                ?? (project(source, physical) is { } nominal ? new SurfaceSlot(nominal) : null);
+        }
+        var slots = original.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+        var projected = signature.Parameters.Select((s, i) => Slot(s, slots[i], i)).ToArray();
+        var result = Slot(signature.Return, target.Ret.Value, slots.Length);
+        if (result == null && projected.All(slot => slot == null)) return null;
+        // A sibling array crosses this entry with its existing signature and
+        // storage. It is not an element of the delegate being adapted.
+        bool Unchanged(TypeNode type) => Scalar(type) || type is TypeNode.Array
+            or TypeNode.Nullable { Of: TypeNode.Array } or TypeNode.Oblivious { Of: TypeNode.Array };
+        if (projected.Where((slot, i) => slot == null && !Unchanged(signature.Parameters[i])).Any()
+            || result == null && !Unchanged(signature.Return)) return null;
+        var parameters = original.Select((p, i) => SurfaceParameter(p, projected[i]?.Type ?? slots[i])).ToArray();
+        OptionalField<int[]> Flags(TypeNode source, SurfaceSlot slot) =>
+            NullableFlags.ComputeValues(slot.Task?.Annotated(source) ?? source, context.IsValue,
+                NullableFlags.Convention.ClrSignature) is { } flags
+                ? OptionalField<int[]>.Of(flags) : default;
+        for (int i = 0; i < parameters.Length; ++i)
+            if (projected[i] is { Conversion: not null } or { Task: not null })
+                parameters[i].NullableFlags = Flags(signature.Parameters[i], projected[i]);
+        var draft = Forward(selected.Owner, target, context.References, context.RefBuild, [], [], slots, target.Ret.Value,
+            parameters, result?.Type ?? target.Ret.Value, [], projected.Select(slot => slot != null).ToArray(),
+            result != null, [], projected, result);
+        if (result is { Conversion: not null } or { Task: not null })
+            draft.Method.RetNullableFlags = Flags(signature.Return, result);
+        return draft;
+    }
+
+    static BirParameter SurfaceParameter(BirParameter p, TypeNode type) => new() {
+        Name = p.Name, Type = BirGraphValue.CopyType(type),
+        NullableFlags = p.NullableFlags, Attrs = SurfaceAttributes(p.Attrs),
+        Default = p.Default.HasValue
+            ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)p.Default.Value).DeepClone()) : default,
+    };
+
+    static FacadeDraft Forward(Owner owner, BirFunctionDeclaration target, ReferenceMetadataIndex refs,
+        bool referenceBuild, BirTypeParameter[] rows, TypeNode[] arguments, TypeNode[] targetSignature,
+        TypeNode targetReturn, BirParameter[] parameters, TypeNode result, List<IBirStatement> checks,
+        bool[] castParameters, bool castResult, IEnumerable<IBirExpression> evidence,
+        SurfaceSlot[] projected = null, SurfaceSlot projectedReturn = null)
+    {
+        var facade = new BirFunctionDeclaration {
+            Name = target.Name, Vis = target.Vis, Static = owner.Type == null || target.Static.OrDefault(),
+            // CompilerGenerated excludes this CLR entry from dll2klib's source
+            // API. It does not change the public MethodDef's CLI visibility.
+            Generated = true, Params = parameters, Ret = result, TypeParams = rows,
+            Attrs = SurfaceAttributes(target.Attrs), RetAttrs = SurfaceAttributes(target.RetAttrs),
+            RetNullableFlags = target.RetNullableFlags,
+        };
+        if (referenceBuild)
+        {
+            facade.Body = RefBodySquash.LinkedThrowStubBody(refs);
+            return new(facade, null);
+        }
+
+        var values = parameters.Select((p, i) => {
+            var local = new BirLocal { Binding = p.Binding };
+            if (projected?[i]?.Task is { } task) return ConvertTaskCallback(local, task);
+            return castParameters[i] ? new BirCast { Type = SignatureValueTypes.Of(targetSignature[i]), E = local,
+                BoxPhysical = true, CallbackConversion = projected?[i]?.Conversion } : (IBirExpression)local;
+        }).Concat(evidence).ToArray();
+        var selectedOwner = owner.Self();
+        var selection = RuntimeMethodDefinitions.IdentityOf(target);
+        IBirExpression call = facade.Static.Value
+            ? new BirCallStatic { Target = BirStaticTarget.Lowered(selectedOwner), LocalMethodDefinition = selection,
+                Method = target.Name, TypeArgs = arguments, Args = values, Sig = targetSignature, Ret = targetReturn }
+            : new BirCallInstance { Target = BirInstanceTarget.Lowered(selectedOwner), LocalMethodDefinition = selection,
+                Method = target.Name, TypeArgs = arguments, Args = values, Sig = targetSignature, Ret = targetReturn,
+                Recv = new BirThis(), Virtual = false };
+        IBirStatement[] body = SignatureValueTypes.IsVoid(targetReturn)
+            ? [new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }]
+            : [new BirReturn { Value = OptionalField<IBirExpression>.Of(projectedReturn?.Task is { } callback
+                ? ConvertTaskCallback(call, callback) : castResult
+                ? new BirCast { Type = result, E = OptionalField<IBirExpression>.Of(call), BoxPhysical = true,
+                    CallbackConversion = projectedReturn?.Conversion }
+                : call) }];
+        facade.Body = checks.Count == 0 ? body : checks.Concat(body).ToArray();
+        return new(facade, call);
+    }
+
+    static BirIf CheckBound(TypeNode argument, string predicate, string name, ReferenceMetadataIndex refs)
+    {
+        var split = predicate.LastIndexOf('.');
+        var boolean = ClrMemberResolution.CoreOwner(refs, "System.Boolean");
+        var text = ClrMemberResolution.CoreOwner(refs, "System.String");
+        var test = LocalRuntimeStaticCalls.Call(predicate[..split], predicate[(split + 1)..], boolean,
+            [ClrMemberResolution.CoreOwner(refs, "System.Type")], null, new BirClassReference { Type = argument });
+        var message = new BirConstant { Type = text,
+            Value = new BirLiteral.TextLiteral($"The generic type argument must satisfy {name}.") };
+        return new BirIf { Branches = new[] { new BirBranch {
+            Cond = new BirBinaryOperation { Op = "==", Lhs = test, Rhs = new BirConstant {
+                Type = boolean, Value = new BirLiteral.BooleanLiteral(false) } },
+            Body = new IBirStatement[] { new BirThrow { Value = ClrMemberResolution.CoreConstruction(refs,
+                "System.ArgumentException", [text], [message]) } }
+        } } };
+    }
+
+    // The preserved source bound is not an input to physical lowering. In
+    // particular, a source application can omit arguments required by the
+    // selected CLR owner's representation frame. Require an exact witness in
+    // a rebased physical constraint; don't reconstruct an absent one.
+    static bool MatchesSourceBound(TypeNode source, TypeNode physical, ReferenceMetadataIndex refs)
+    {
+        if (source is TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } sourceVariable)
+            return physical is TypeNode.Tv { Scope: "method" } variable && variable.I == sourceVariable.I;
+        if (source is not TypeNode.Fqn sourceType || physical is not TypeNode.Fqn physicalType
+            || !refs.SameNominalTypeDefinition(sourceType, physicalType)) return false;
+        var sourceArguments = sourceType.Args ?? [];
+        var physicalArguments = physicalType.Args ?? [];
+        return sourceArguments.Length == physicalArguments.Length && sourceArguments.Zip(physicalArguments,
+            (left, right) => MatchesSourceBound(left, right, refs)).All(matches => matches);
+    }
+}

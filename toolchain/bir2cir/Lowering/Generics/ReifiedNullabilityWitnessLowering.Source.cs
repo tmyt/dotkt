@@ -62,14 +62,18 @@ static partial class ReifiedNullabilityWitnessLowering
             var type = owner as IBirTypeDeclaration;
             var scope = new ReflectedDeclarationParameters.Scope(null, null, declarationsOfParameters?.Type(type?.Name.OrDefault()),
                 type == null ? null : NullableRepresentationViews.TypeFacts(owner)?.NullableFrame, declarationsOfParameters);
-            var typeWitnesses = type?.Name.HasValue == true
+            var captured = type?.Name.HasValue == true
                 && plan.Types.TryGetValue(type.Name.Value, out var generated)
                 && ReferenceEquals(type, generated.Type) ? MaterializeSourceType(type, generated.Indices, WitnessType()) : null;
+            var typeWitnesses = captured?.Fields;
             var methods = owner is BirFileDeclaration source ? source.Methods : type.Methods;
             foreach (var method in methods.OrEmpty())
                 if (!plan.Retired.Contains(method)) Method(method, typeWitnesses, scope);
+            // In particular, a constructor can use the type evidence while evaluating its delegation arguments.
+            // It owns the corresponding parameters even before a delegating constructor has installed the fields.
             if (type != null)
-                foreach (var ctor in type.Ctors.OrEmpty()) Walk(ctor, new(null, typeWitnesses, scope));
+                foreach (var ctor in type.Ctors.OrEmpty())
+                    Walk(ctor, new(null, captured?.ConstructorArguments[ctor], scope));
             foreach (var field in owner is BirFileDeclaration fieldsFile ? fieldsFile.Fields.OrEmpty() : type.Fields.OrEmpty())
                 Walk(field, new(null, typeWitnesses, scope));
             if (type != null)
@@ -80,7 +84,7 @@ static partial class ReifiedNullabilityWitnessLowering
         {
             var semantic = method.TypeParams.OrEmpty().Select((parameter, index) => (parameter, index))
                 .Where(entry => entry.parameter.Reified.OrDefault()).Select(entry => entry.index).ToArray();
-            var identity = method.DeclarationId.OrDefault();
+            var identity = demand.BinderOf(method.DeclarationId.OrDefault());
             if (semantic.Length != 0 && identity != null) method.SemanticReifiedIndices = semantic;
             var indices = identity != null && demand.LocalDeclarations.TryGetValue(identity, out var required)
                 ? required : Array.Empty<int>();
@@ -210,7 +214,7 @@ static partial class ReifiedNullabilityWitnessLowering
             }
             if (node is BirCallStatic or BirCallInstance or BirConstrainedCall && node.DeclarationIdentityFact.HasValue)
             {
-                var id = node.DeclarationIdentityFact.Value;
+                var id = demand.BinderOf(node.DeclarationIdentityFact.Value);
                 var indices = demand.LocalDeclarations.TryGetValue(id, out var local) ? local : refs?.NullableWitnessTypeParameterIndices(id);
                 if (indices?.Length > 0)
                 {

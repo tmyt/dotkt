@@ -13,8 +13,8 @@ methods = {m["name"]: m for m in view["methods"]}
 native_calls = {"clrStatic", "clrGenericStatic", "clrInstance", "clrGenericInstance", "delegateInvoke"}
 
 
-def check(name, temporaries, publication=None):
-    body = methods[name]["body"]
+def check(name, temporaries, publication=None, *, definition=None):
+    body = (methods[name] if definition is None else definition)["body"]
     nodes = list(objects(body))
     saved = []
     # Staging is local to the block producing the native call. Exclude source
@@ -56,7 +56,16 @@ check("enqueue", 1, "exposeProjectedValue")
 assert operands(check("typed", 0)) == ["local", "local"]
 assert operands(check("mixed", 1, "exposeProjectedValue")) == ["this", "local"]
 assert operands(check("swap", 1, "exposeProjectedValue")) == ["local", "this"]
-for method in ("vector", "clear", "dynamic", "generic", "list"):
+for method in ("vector", "clear", "dynamic", "list"):
     check(method, 1, "exposeProjectedValue")
+
+# The typed CLR entry forwards to the source declaration's selected local
+# MethodDef. The Kotlin implementation, not the facade, owns publication.
+forwarder, = (node for node in check("generic", 0) if node.get("k") == "callInstance")
+assert forwarder["ownerType"]["localDefinition"] and forwarder["ownerType"]["name"] == view["name"], forwarder
+slot = forwarder["localMethodDefinitionSlot"]
+core, = (method for method in view["methods"] if method.get("localMethodDefinitionSlot") == slot)
+assert core["definitionKey"] and forwarder["sig"] == [p["type"] for p in core["params"]], forwarder
+check("generic", 1, "exposeProjectedValue", definition=core)
 check("batch", 2, "exposeProjectedArrays")
 print("native operands: exact staged slots and projected-array publication")

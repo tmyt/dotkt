@@ -28,7 +28,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
 | § | Deviation |
 |---|---|
 | [1](#1-kotlin-packages--net-namespaces) | Kotlin packages → .NET namespaces |
-| [2](#2-generics-are-reified--nullable-sensitive-uses-carry-a-separate-witness) | Reified generics — CLR storage plus structurally demanded Kotlin type witness |
+| [2](#2-generics-are-reified--nullable-sensitive-uses-carry-a-separate-witness) | Reified generics — CLR storage and Kotlin type witnesses |
 | [3](#3-inline-calls-and-non-local-returns) | Inline calls and non-local returns in `bir2cir` |
 | [4](#4-suspend-calls-and-the-clr-task-bridge) | Kotlin `suspend` calls and the CLR `Task` bridge |
 | [5](#5-kotlin-value-descriptions-and-clr-native-primitive-spelling) | CLR-native stringification; `String.format` = .NET composite format |
@@ -68,17 +68,19 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   *requires* `inline` (the type is baked in during inlining). You can't call a reified function non-inlined, and you
   can't pass a non-reified type parameter to a reified one.
 - **DotKt:** the CLR has **real reified generics**. `inline fun <reified T> foo()` is emitted as an ordinary generic
-  method `foo<T>()`. A reified class literal uses the caller's Kotlin classifier for erased collection declarations;
+  method with a hidden witness. A reified class literal uses the caller's Kotlin classifier for erased collection declarations;
   otherwise it resolves the CLR generic argument through its runtime classifier metadata. The argument is a physical
   storage type: nullable value arguments such as `Int?` can use `Object`.
   CLR generic arguments also do not distinguish `String` from `String?`, and invariant collection storage does not
-  encode Kotlin's nominal read-only/mutable classifier. `bir2cir` therefore derives type-witness demand from operations such as `is T`
-  and checked reified casts, and propagates it structurally through exact calls and lifted frames. Only demanded
-  method type parameters receive one hidden witness tuple separate from generic storage. It carries
-  nullability/nominal flags, the runtime classifier, an optional classifier predicate, and an object slot
-  for the reflected Kotlin shape. For example, `typeOf<T>()` can need a full Kotlin type descriptor, whereas
-  `T::class` only needs the class token to distinguish erased collection declarations. When neither shape
-  nor collection token is supplied, the fourth slot is null.
+  encode Kotlin's nominal read-only/mutable classifier. For each `reified` parameter of a public,
+  protected or `@PublishedApi` entry on an exposed owner, `bir2cir` reserves one hidden witness tuple in
+  declaration order. This is independent of which parameters the body uses. The tuple carries
+  nullability/nominal flags, the runtime classifier, an optional classifier predicate, and the reflected
+  Kotlin type. A replacement body can start using `typeOf<T>()` without changing the callable signature
+  or asking an already compiled caller for more evidence.
+  For private implementations and lifted frames, demand propagates from operations such as `is T`,
+  checked casts and selected calls. A classifier-only use may require just a collection class token
+  in the fourth slot; when neither shape nor token is needed, that slot can remain null.
   The predicate expresses a Kotlin superclass whose native CLR values cannot inherit its runtime class.
   Thus `is Int?` accepts null and boxed integers,
   but not an unrelated value merely because its storage fits `Object`. Opaque foreign generic classifiers carry
@@ -88,7 +90,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   operation still owns null rejection: checked casts governed by the witness, including direct casts to Kotlin
   collection classifiers, throw `NullPointerException` for null when the target is non-null, while a non-null value
   with the wrong classifier throws `ClassCastException`. Nullable targets accept null.
-  A reified class literal can itself demand a witness; it does not require a full type descriptor. Calls construct a witness from a concrete source
+  Calls construct a witness from a concrete source
   type and forward it when the argument is another reified parameter. The facts
   are separate compiler-internal ABI: FIR records semantic `reified` indices and `[KotlinDotKtAbi]` carries physical
   witness indices across a DLL boundary; `dll2klib` restores the former and hides the latter. If the
@@ -1729,7 +1731,7 @@ The standard library supplies its frontend KLIB separately. See
 | **reference-type nullability** (`String?`) | **.NET's own NRT** `[Nullable]`/`[NullableContext]` (§9) — readable by C# too |
 | `final`/`open`/`abstract` | The linked FIR declaration gives Kotlin modality; CLR method flags describe the physical slot. |
 | source visibility differing from CLR accessibility | Visibility on the linked FIR declaration (or an unlinked ABI visibility delta) preserves Kotlin access independently of the public CLR ABI needed by `@PublishedApi internal` declarations. A property retains its accessor visibility as well; a public physical member does not grant ordinary Kotlin source access. |
-| generics, `reified` | FIR records reified parameters; `[KotlinDotKtAbi]` records physical nullable-witness indices (§2) |
+| generics, `reified` | FIR records reified parameters; `[KotlinDotKtAbi]` records physical witness and reflected-shape indices (§2) |
 | parameter names (named-argument calls) | The linked Kotlin declaration supplies source names; CLR parameters carry their own metadata names. |
 
 Deep dive: `docs/design-kotlin-metadata-attributes.md`.
@@ -1927,16 +1929,28 @@ cross-module half of the rule kotc applies to same-module and external defaults.
 `fun <T> f(xs: MutableList<T> = mutableListOf())` omitted
 from a consumer as `f<String>()` builds a `MutableList<String>`, not a `MutableList<Any>` holding the right values.
 
-An exported ordinary default that needs the declaring scope evaluates there. Its carrier selects a compiler-generated
-evaluator and passes only the receivers and earlier arguments the expression reads. Local omissions, including
-those inside exported inline bodies, select that same evaluator. The original default's lambda or callable-reference
-body stays in that lexical scope; the helper is not a Kotlin source declaration.
+An exported non-inline callable publishes one evaluator per defaulted position.
+The evaluator belongs to the declaring callable, even for inherited defaults. Its
+inputs come from the declaration, **not** the order or subset of reads in the
+expression. The dispatch receiver (or the enclosing instance of an inner
+constructor) is the instance for a receiver-based entry. The remaining preceding
+slots, including extension and context parameters, follow the declared call
+vector. Pass the values already evaluated by the call plan; never evaluate an
+argument again. A generated call uses the same capture analysis as an
+explicit call once those values are bound. Interface evaluators dispatch on
+the actual receiver. A boxable input involving a variant owner parameter
+crosses the evaluator's return boundary as a whole value with a neutral
+result type, so the generated return does not invalidate CLR variance.
+The evaluator is not a Kotlin source declaration.
 
-A read of a bound argument or receiver needs no evaluator. A composition of those values, constants, and fully
-public calls also stays in the caller's evaluation plan. This preserves the selected type application as one
-default supplies an input to the next, even when the declared parameter type is star-projected. Defaults of
-non-exported declarations and inline defaults continue to expand in their existing scope. Annotation declaration
-defaults remain metadata values, including exact class tokens.
+An executable default's carrier selects that evaluator. Its lambda or
+callable-reference body stays in the declaring scope. The same rule applies
+to local omissions, including those inside exported inline bodies. A CLR
+constant can still be used directly, but its evaluator remains available for
+existing clients compiled when the default was an expression. Non-exported
+and inline defaults continue to expand in their existing scope. Annotation
+defaults remain metadata values, including exact class tokens; enum
+constructors do not publish externally callable defaults.
 
 ## 7a. A call value NOTHING reads is still evaluated — unless evaluating it is genuinely unobservable
 
@@ -2499,6 +2513,11 @@ function variance therefore preserves the original function object's identity ac
 DLL boundaries. Metadata retains the source signature. Metadata-proven byref-like types cannot be boxed and retain
 their exact physical slots. A nominal CLR delegate crossing uses its own declared signature instead of this carrier.
 
+For supported concrete callbacks, the separate [C# entry](user/kotlin-on-clr-differences.md#passing-a-callback-from-c)
+uses typed delegates. A non-null `Unit` result maps to `void` there, not in the Kotlin carrier.
+Each crossing can create an adapter; importing the same C# delegate twice does not guarantee
+identical Kotlin function objects. Kotlin-to-Kotlin calls bypass these conversions.
+
 A C# slot can also use a wide `KFunc` or `KAction` with native value-type parameters. Passing a Kotlin
 function to that slot leaves the original Kotlin value unchanged. CLR code can receive a separate
 delegate to convert arguments or check the result, even when the delegate types are assignable.
@@ -2952,9 +2971,14 @@ the projected entry. Both paths dispatch to that implementation.
 
 Each frame records its source arity, the source indices requiring nullable companions and the physical slot order.
 Nested types preserve the entire enclosing CLR parameter prefix using that explicit correspondence. Owned TypeDefs
-and independent nonvirtual methods may include body-only demands. A virtual method's body-only demand must not grow
-its dispatch slot: private implementation entries select reference/value representations without changing the
-published slot. Independent inline methods retain their body and lambda operations in their own expanded frame.
+may include body-only demands. A published non-inline method's ordinary nullable companion is determined by
+its declaration. When only the body needs this companion, private implementation entries select the reference
+or value representation without changing the published signature. This applies to static and nonvirtual
+methods as well as dispatch slots. Storage, array component and definitely-not-null arguments are separate
+choices: independent methods still receive them from the caller before erasure. Local functions and private or
+lifted implementations without a dispatch
+contract can carry body-only parameters directly. Independent inline methods retain the executable body and its
+lambda operations in their own expanded frame; an ordinary helper call cannot carry a non-local return.
 
 The formula holds recursively and everywhere the slot's type is written — method return, method parameter,
 constructor parameter, field, property, body local, nested type argument, array element, delegate component,

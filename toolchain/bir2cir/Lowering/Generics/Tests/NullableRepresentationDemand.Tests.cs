@@ -375,8 +375,9 @@ static partial class NullableRepresentationDemand
         var nullableUse = calls.Single(method => method.View.Name == "nullableForward");
         Check(nullableUse.Frame.StorageIndices.Count == 0
             && nullableUse.Frame.NullableStorageIndices.SequenceEqual(new[] { 0 })
-            && nullableUse.Frame.NullableIndices.SequenceEqual(new[] { 0 }),
-            "storage of a nullable argument demands nullable-storage alongside its ordinary nullable form");
+            && nullableUse.Body.Method.SetEquals(new[] { 0 })
+            && nullableUse.Frame.NullableIndices.Count == 0,
+            "a caller supplies nullable storage; the ordinary nullable argument is local to the implementation");
         var indirect = demands.Single(owner => owner.View.Name == "StorageIndirect");
         Check(indirect.Frame.StorageIndices.SequenceEqual(new[] { 0 })
             && indirect.Frame.NullableStorageIndices.SequenceEqual(new[] { 0 }), "type application fixed point retains roles");

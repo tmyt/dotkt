@@ -10,7 +10,7 @@ public class StaticNestedGenericOwnerClrTests
     {
         Assert.That(StaticNestedGenericOwnerKt.makeStaticClosed().marker(), Is.EqualTo(42));
         Assert.That(StaticNestedGenericOwnerKt.staticPrivateAccess(), Is.True);
-        var types = typeof(StaticNestedOwner<,>).Assembly.GetTypes()
+        var types = typeof(StaticNestedOwner<>).Assembly.GetTypes()
             .Where(type => type.Namespace == "roundtrip.staticnested");
         foreach (var type in types.Where(type => type.IsNested))
             Assert.That(type.GetGenericArguments().Length,

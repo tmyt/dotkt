@@ -47,7 +47,7 @@ public class NestedSuspendNullabilityTests
             State(task, NullabilityState.NotNull);
             var box = task.GenericTypeArguments[0];
             Carrier(box, name == "nullableBox" ? NullabilityState.Nullable : NullabilityState.NotNull);
-            Assert.That(box.Type.IsAssignableFrom(typeof(InvariantBox<string, string>)), Is.True);
+            Assert.That(box.Type.IsAssignableFrom(typeof(InvariantBox<string?>)), Is.True);
             var logical = LogicalResult(name);
             if (name == "nullableBox") logical = KotlinTypeMetadata.Nullable(logical);
             KotlinTypeMetadata.Named(logical, "roundtrip.nestedsuspendnullability.InvariantBox");
@@ -62,7 +62,7 @@ public class NestedSuspendNullabilityTests
         var nested = KotlinTypeMetadata.Nullable(LogicalResult("nestedArray").GetProperty("args")[0]);
         Assert.That(nested.GetProperty("t").GetString(), Is.EqualTo("array"));
         KotlinTypeMetadata.Named(KotlinTypeMetadata.Nullable(nested.GetProperty("elem")), "kotlin.String");
-        Assert.That(((InvariantBox<string, string>)await NestedSuspendNullabilityKt.nonNullBox()).value, Is.Null);
+        Assert.That(((InvariantBox<string?>)await NestedSuspendNullabilityKt.nonNullBox()).value, Is.Null);
         Assert.That((await NestedSuspendNullabilityKt.nullableArray())![0], Is.Null);
     }
 
@@ -151,7 +151,11 @@ public class NestedSuspendNullabilityTests
         var ordinarySource = KotlinTypeMetadata.Read(typeof(NestedSuspendNullabilityKt).GetMethod("ordinaryBox")!
             .ReturnParameter);
         KotlinTypeMetadata.Named(KotlinTypeMetadata.Nullable(ordinarySource.GetProperty("args")[0]), "kotlin.String");
-        Assert.That(Flags("ordinaryFunction"), Is.EqualTo(new byte[] { 2 }));
+        var callback = Result("ordinaryFunction");
+        Assert.That(callback.Type, Is.EqualTo(typeof(Func<string, string>)));
+        State(callback, NullabilityState.Nullable);
+        foreach (var argument in callback.GenericTypeArguments)
+            State(argument, NullabilityState.Nullable);
         Assert.That(Flags("ordinaryUnitBox"), Is.EqualTo(new byte[] { 2 }));
         var context = new NullabilityInfoContext();
         var defaultResult = context.Create(typeof(NestedDefault).GetMethod("read")!.ReturnParameter);

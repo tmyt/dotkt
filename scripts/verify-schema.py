@@ -1643,6 +1643,8 @@ class V:
                     child_role = "parameter" if key == "params" else "signature"
                 elif key == "decl" and o.get("k") == "localFun":
                     child_role = "declaration"
+                elif key == "binders" and o.get("k") == "localFun":
+                    child_role = "lexical-binder"
                 elif key == "inheritedClassMethods" and is_type_decl:
                     child_role = "inherited-method"
                 elif key == "synthClass" and o.get("k") in ("newClosure", "newSam"):
@@ -1678,6 +1680,8 @@ class V:
                         # `owner` elsewhere still reddens the gate.
                         if key == "visibility" and val not in VIS - {"protectedInternal"}:
                             self.err(f, p, f"unknown Kotlin companion visibility {val!r}")
+                    elif key == "identity" and role == "lexical-binder":
+                        pass  # The binder's declaration ID is a string; its owner is still a Type.
                     elif key not in STR_OK:
                         self.err(f, p, f"bare STRING at type slot {key!r}: {val!r} (types must be {{t:...}} nodes)")
                 elif isinstance(val, list):

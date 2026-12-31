@@ -16,7 +16,8 @@ static partial class KotlinPropertyAccessors
 
     internal static void FinalizePhysicalProperties(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> displacedNames = null, ReferenceMetadataIndex refs = null,
-        Action<BirGraphValue, IReadOnlyList<BirPropertyDeclaration>> retire = null)
+        Action<BirGraphValue, IReadOnlyList<BirPropertyDeclaration>> retire = null,
+        ClrGenericScalarFacades surface = null)
     {
         // Resolve associations in each actual file before combining file facades.
         foreach (var owners in roots.GroupBy(root => root.FileClass.OrDefault() ?? "<file>"))
@@ -46,7 +47,6 @@ static partial class KotlinPropertyAccessors
                     // Interface and override lowering may specialize the physical value
                     // slot after property allocation. Its selected accessor owns the
                     // final signature; KotlinType remains the source contract.
-                    property.Type = BirGraphValue.CopyType(get != null ? get.Ret.Value : set.Params.Value[^1].Type.Value);
                     // A getter overriding a native slot and an independent Kotlin
                     // setter can have distinct value representations. Keep their
                     // Kotlin association, not a mismatched CLI MethodSemantics pair.
@@ -58,10 +58,14 @@ static partial class KotlinPropertyAccessors
                         removed.Add(property);
                         continue;
                     }
-                    property.SelectedPropertyAccessors = new(get == null ? null : RuntimeMethodDefinitions.IdentityOf(get),
-                        set == null ? null : RuntimeMethodDefinitions.IdentityOf(set));
-                    // Naming, round-trip attribution and MethodSemantics use
-                    // the same selected pair, not another association query.
+                    // Keep the selected Kotlin accessors for source attribution.
+                    // A CLR pair, if needed, forwards to these exact definitions.
+                    var (read, write) = surface?.Property(owner, property, get, set, refs) ?? (get, set);
+                    if (!ReferenceEquals(read, get) || !ReferenceEquals(write, set))
+                        AllocateProperty(property, methods, methodsOnly: true);
+                    property.Type = BirGraphValue.CopyType(read != null ? read.Ret.Value : write.Params.Value[^1].Type.Value);
+                    property.SelectedPropertyAccessors = new(read == null ? null : RuntimeMethodDefinitions.IdentityOf(read),
+                        write == null ? null : RuntimeMethodDefinitions.IdentityOf(write));
                     rows.Add(new(() => property.Name.OrDefault(), name => property.Name = name,
                         property.PropertyAssociation.Value, FinalPropertySignature(property, refs),
                         set == null ? [Accessor(get, "get")] : get == null ? [Accessor(set, "set")]
@@ -80,8 +84,9 @@ static partial class KotlinPropertyAccessors
             foreach (var property in properties) { property.KotlinAccessors = default; property.PropertyAssociation = default; }
         }
 
-        static FinalAccessor Accessor(BirFunctionDeclaration method, string role) => new(
-            method.Name.OrDefault(), role, method.DeclarationId.OrDefault(), method.ExplicitClrName.OrDefault(),
+        FinalAccessor Accessor(BirFunctionDeclaration method, string role) => new(
+            surface?.PublicPropertyAccessorName(method) ?? method.Name.OrDefault(),
+            role, method.DeclarationId.OrDefault(), method.ExplicitClrName.OrDefault(),
             (name, kind, key) => method.KotlinPropertyAccessorCarrier = (method.KotlinPropertyAccessorCarrier.OrDefault() ?? new()) with {
                 Name = name, Kind = kind, Association = key,
             });

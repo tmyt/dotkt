@@ -52,6 +52,13 @@ static partial class ClrMemberResolution
     {
         var view = knownView ?? FunctionValueRepresentation.OrdinaryView(selected, references.IsByRefLikeFqn);
         natural = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(view, DelegatePhysicalContext(localTypes, references), false);
+        return PhysicalFunctionViewPlan(references, localTypes, selected, slot, natural, out compatible, nativeSource, nativeExport);
+    }
+
+    internal static DelegateAdapterPlan PhysicalFunctionViewPlan(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes,
+        TypeNode.Fn selected, TypeNode.Fqn slot, TypeNode.Fn natural, out TypeNode.Fqn compatible,
+        bool nativeSource, bool nativeExport)
+    {
         compatible = slot;
         var same = SameDelegate(BirTypeLowering.SelectedDelegateCarrier(natural, references), slot, references);
         if (same && !nativeExport) return null;

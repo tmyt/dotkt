@@ -791,6 +791,11 @@ static partial class TypedPhysicalValueCoercion
             return SelectNativeArray(allocation, new TypeNode.Array(componentType), scope, index, witness);
         }
         RewriteChildren(node, scope, index, resultUsed, location);
+        if (node is BirCast { CallbackConversion: { } conversion } callbackCast)
+        {
+            callbackCast.CallbackConversion = null;
+            return Graph(index.DelegateAdapters.AdaptCallback(index.Document, callbackCast.E.Value, conversion));
+        }
         // A native pointer has a signature, not a class on which to perform a checked cast.
         if (node is BirCast { Type.Value: var targetPointer, E.Value: BirGraphValue pointerValue }
             && targetPointer is TypeNode.FnPtr or TypeNode.Ptr

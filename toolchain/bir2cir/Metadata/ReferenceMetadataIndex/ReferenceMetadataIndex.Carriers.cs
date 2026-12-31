@@ -117,7 +117,7 @@ sealed partial class ReferenceMetadataIndex
     internal SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) =>
         id != null && TryReadSourceMethod(id, out var binding) && binding.DeclaringReference is { } source
         && string.Equals(source.AssemblyName, CompileStdlibName, StringComparison.OrdinalIgnoreCase)
-            ? new(source.MetadataName, binding.DeclarationSourceName, binding.ParamCount, binding.IsStatic) : null;
+            ? new(source.MetadataName, binding.DeclarationSourceName, binding.SourceParameterCount, binding.IsStatic) : null;
 
     // First selection of a compiler-defined CLR protocol, never of a user
     // overload. Its generated TypeDef owns one public method per operation.

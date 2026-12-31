@@ -162,6 +162,24 @@ static partial class InheritedMemberOwnerBinding
     // selected override applications. The source and physical applications
     // may have different argument vectors; neither is a search key for the other.
     internal static void BindAbstractObligations(IReadOnlyList<BirFileDeclaration> roots)
+        => VisitAbstractObligationCalls(roots, (call, method) => {
+            call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(method);
+            call.Virtual = true;
+        });
+
+    // A merged inherited call has no single source MethodDef. Preserve the
+    // selected view occurrence for its frame, without publishing a Kotlin ID
+    // or binding the runtime call before the ordinary obligation pass.
+    internal static IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> SelectMergedAbstractObligations(
+        IReadOnlyList<BirFileDeclaration> roots)
+    {
+        var targets = new Dictionary<BirGraphValue, BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
+        VisitAbstractObligationCalls(roots, (call, method) => targets.Add(call, method), mergedOnly: true);
+        return targets;
+    }
+
+    static void VisitAbstractObligationCalls(IReadOnlyList<BirFileDeclaration> roots,
+        Action<BirCallInstance, BirFunctionDeclaration> bind, bool mergedOnly = false)
     {
         var owners = new Dictionary<string, (int Arity, BirFunctionDeclaration[] Obligations)>(StringComparer.Ordinal);
         foreach (var root in roots)
@@ -169,7 +187,10 @@ static partial class InheritedMemberOwnerBinding
             if (SourceShape(type) is { Name: { } name } shape)
                 owners[name] = (shape.TypeParamCount, type.Methods.OrEmpty().Where(method =>
                     method.FakeOverride.OrDefault() && method.Abstract.OrDefault() &&
-                    method.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue)).ToArray());
+                    (mergedOnly ? !method.PropertyAssociation.HasValue && method.TypeParams.OrEmpty().Length != 0
+                        && method.Overrides.OrEmpty().Where(edge => edge.DeclarationId.HasValue).Take(2).Count() == 2
+                        : method.Overrides.OrEmpty().Any(edge => edge.DeclarationId.HasValue))).ToArray());
+        if (mergedOnly && owners.Values.All(owner => owner.Obligations.Length == 0)) return;
         foreach (var root in roots) Visit(root);
 
         void Visit(BirGraphValue node)
@@ -177,21 +198,19 @@ static partial class InheritedMemberOwnerBinding
             if (node is null or IBirExecutablePayload) return;
             if (node is BirCallInstance { DeclarationId.IsPresent: false, MemberRef.IsPresent: false,
                     LocalMethodDefinition: null, Overrides.HasValue: true } call && !call.Super.OrDefault()
+                && (!mergedOnly || call.Target.Kind.OrDefault() == "inherited"
+                    && call.ApplicationTypeArguments.OrEmpty().Length != 0)
                 && call.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } owner
                 && owners.TryGetValue(owner.Name, out var target) && target.Obligations.Length != 0
                 && (owner.Args?.Length ?? 0) == target.Arity)
             {
                 var args = owner.Args ?? [];
                 var selected = Applications(call.Overrides.Value, args);
-                if (selected.Count != 0)
+                if (selected.Count >= (mergedOnly ? 2 : 1))
                 {
                     var matches = target.Obligations.Where(method =>
                         selected.SetEquals(Applications(method.Overrides.Value, args))).Take(2).ToArray();
-                    if (matches is [var method])
-                    {
-                        call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(method);
-                        call.Virtual = true;
-                    }
+                    if (matches is [var method]) bind(call, method);
                 }
             }
             node.VisitChildren(Visit);

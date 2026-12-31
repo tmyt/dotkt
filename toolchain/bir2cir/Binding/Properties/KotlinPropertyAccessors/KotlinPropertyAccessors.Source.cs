@@ -14,7 +14,7 @@ static partial class KotlinPropertyAccessors
         EventPropertySourceFacts Carrier, bool ReturnsVoid);
     sealed record AccessorPlan(int Index, string Role, bool StampCarrier);
     sealed record PropertyPlan(string Name, string Association, bool Representable, AccessorPlan[] Accessors);
-    readonly record struct AllocatedProperty(bool Representable, BirFunctionDeclaration Get, BirFunctionDeclaration Set,
+    internal readonly record struct AllocatedProperty(bool Representable, BirFunctionDeclaration Get, BirFunctionDeclaration Set,
         bool GetterPrecedesSetter);
 
     static PropertyPlan PlanProperty(string name, string association, IReadOnlyList<string> roles, IReadOnlyList<AccessorFacts> methods)
@@ -114,7 +114,7 @@ static partial class KotlinPropertyAccessors
         foreach (var root in roots) Walk(root);
     }
 
-    static AllocatedProperty AllocateProperty(BirPropertyDeclaration property, IReadOnlyList<BirFunctionDeclaration> methods, bool methodsOnly = false)
+    internal static AllocatedProperty AllocateProperty(BirPropertyDeclaration property, IReadOnlyList<BirFunctionDeclaration> methods, bool methodsOnly = false)
     {
         if (!property.KotlinAccessors.HasValue) return new(true, null, null, false);
         var facts = methods.Select(Facts).ToArray();

@@ -54,9 +54,12 @@ if (args.Length == 3 && args[1] == "--different-mvid")
         "Different image content retained the same MVID.");
     return;
 }
-var inlineMethod = metadata.MethodDefinitions.Select(metadata.GetMethodDefinition)
-    .Single(method => metadata.GetString(method.Name) == "withSeed");
-var inline = inlineMethod.GetCustomAttributes().Select(metadata.GetCustomAttribute).Single(attribute =>
+// Inline.kt declares one inline function. Its Kotlin body is on the Kotlin
+// entry, not the .NET callback facade that owns the public spelling.
+var inlineFile = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+    .Single(type => metadata.GetString(type.Name) == "InlineKt");
+var inline = inlineFile.GetMethods().Select(metadata.GetMethodDefinition)
+    .SelectMany(method => method.GetCustomAttributes()).Select(metadata.GetCustomAttribute).Single(attribute =>
     attribute.Constructor.Kind == HandleKind.MethodDefinition
     && metadata.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType() is var parent
     && metadata.GetString(metadata.GetTypeDefinition(parent).Name) == "KotlinBodyAttribute");

@@ -598,7 +598,7 @@ sealed class Pipeline
         }
         foreach (var input in inputsWithSources)
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);
-        DefaultEvaluatorPublishing.ApplyAll(inputsWithSources.Select(input => input.Source).ToArray());
+        DefaultEvaluatorPublishing.ApplyAll(inputsWithSources.Select(input => input.Source).ToArray(), refs);
         // Bind the live source before introducing physical carrier signatures.
         localClassifiers.Bind(inputsWithSources.Select(input => input.Source));
         SharedSyntheticSynthesis.SelectCellConstructions(inputsWithSources.Select(input => input.Source));
@@ -639,6 +639,7 @@ sealed class Pipeline
         {
             captured[index] = SourceOwnerClosure.Apply(captured[index]);
             TypedAttributeBinding.PreserveDeclaredMethodMetadata(captured[index]);
+
         }
         if (!referenceBuild)
             refs.SetModulePrivateTypes(SuspendColdLowering.ModulePrivateTypes);
@@ -668,12 +669,14 @@ sealed class Pipeline
         var valuePolicy = new ValueRepresentationSourcePolicy(captured, refs, referenceBuild);
         for (var index = 0; index < captured.Length; index++) captured[index] = valuePolicy.EraseBounds(captured[index]);
         captured = CallableVisibilityLowering.ApplyAll(captured, refs);
+        var clrScalarFacades = new ClrGenericScalarFacades(captured, signatures);
         FunctionValueRepresentation.MaterializeNominalFunctions(captured, refs);
         captured = FunctionValueRepresentation.PreserveSourceFacts(captured,
             refs.CompilerRuntimeDeclaration(FunctionValueRepresentation.RootMarker));
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
-        captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
+        var captureCalls = CapturedGenericInvocation.SourceFactCollector(captured, refs, signatures);
+        captured = captured.Select(file => (BirFileDeclaration)captureCalls(file, file)).ToArray();
         var sourceIndex = new SourceModuleIndex(captured, refs.Vocabulary.Aliases, captureDeclarations: !appBuild);
         // The selected ID establishes where to read the declaration. Runtime
         // metadata emission also works on modules referencing the stdlib.
@@ -717,7 +720,7 @@ sealed class Pipeline
             SelectedStdlibDeclaration);
         var localDefaults = new DefaultArgSplice.LocalDefaults(captured);
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters, localDefaults);
-        foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers);
+        foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers, declarationParameters);
         RoundtripMetadata.FreezeSuspendResults(captured);
         var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
         bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
@@ -726,6 +729,7 @@ sealed class Pipeline
             && (sourceIndex.DeclarationIds.Contains(id) || refs.HasSourceInstanceDeclaration(owner, id,
                 refs.NullableMethodFrame(id)?.PhysicalArity ?? arity));
         InheritedMemberOwnerBinding.ProjectOwners(captured, refs, PublishedKotlinDeclaration);
+        var (protectKotlinConstructors, clrConstructorForwarders) = KotlinGenericScalarSlots.ProjectOwners(captured, genericRepresentations, refs);
         var scalarSlots = KotlinGenericScalarSlots.ApplyAll(captured, genericRepresentations, refs);
         KotlinCollectionSlotSynthesis.EraseGenericQueryParameters(captured, refs, sourceIndex.CollisionAliases);
         var valueSources = ValueRepresentationLowering.CaptureSource(captured, sourceIndex.DeclarationIds);
@@ -733,7 +737,8 @@ sealed class Pipeline
         // frames still exist. Representation rewrites those owning occurrences
         // in place; restoration keeps the transformed payload, not an old copy.
         var restoreDefaultFrames = DefaultArgSplice.PrepareInlineDefaults(captured, refs,
-            node => {
+            (file, node) => {
+                node = captureCalls(file, node);
                 CollectionHelperBinding.BindMaterializedReceiverViews(node, refs);
                 return referenceBuild ? node : aliasConstructorDelegations.ApplyMaterialized(node);
             }, node => {
@@ -752,6 +757,7 @@ sealed class Pipeline
         var representationMethodFrames = NullableRepresentationMaterialization.Apply(
             captured, sourceIsValue, refs, policy: genericRepresentations, declaredMethods: declaredMethodFrames,
             edgeProjections: materializedSlotEdges, witnesses: nullableWitnessDemand);
+        protectKotlinConstructors();
         refs.CaptureLocalAliasFrames(captured);
         restoreDefaultFrames();
         var localFactories = MemberCallSubstitution.CollectLocalFactories(captured);
@@ -1131,12 +1137,13 @@ sealed class Pipeline
                 aliasTransitions.AdmitMaterializedTypes(file, new[] { type });
                 genericRepresentations.AdmitMaterializedNativeTypes(file, new[] { type });
             });
+        void AdmitMaterializedTypes(BirFileDeclaration file, IReadOnlyList<IBirTypeDeclaration> appended)
+        {
+            aliasTransitions.AdmitMaterializedTypes(file, appended);
+            genericRepresentations.AdmitMaterializedNativeTypes(file, appended);
+        }
         FBoundStarProjectionErasure.RealizeCarriersSource(captured, carrierRealization, sharedCells,
-            (type, actual) => valueRepresentations.ComponentPredicate(type, actual),
-            (file, appended) => {
-                aliasTransitions.AdmitMaterializedTypes(file, appended);
-                genericRepresentations.AdmitMaterializedNativeTypes(file, appended);
-            });
+            (type, actual) => valueRepresentations.ComponentPredicate(type, actual), AdmitMaterializedTypes);
 
         if (!referenceBuild)
             foreach (var source in captured)
@@ -1193,13 +1200,26 @@ sealed class Pipeline
         }, BindBridgeMethods, aliasTransitions);
         ConstructedMemberReturnSubstitution.ApplyAll(captured);
 
+        var generatedTypeNames = carrierSurface.Demand;
+        generatedTypeNames.ReserveTypeNames(inventory.EmittedTypeFqns);
+        generatedTypeNames.ReserveTypeNames(SuspendColdLowering.SuspendModuleContext.CurrentTypeNames(captured));
+        if (appBuild && !referenceBuild)
+            clrScalarFacades.PrepareTaskCallbacks(captured,
+                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValueFqn, localTypes: inventory.EmittedTypeFqns),
+                generatedTypeNames.AllocateTypeName,
+                (file, adapter) => {
+                    currentDeclarations.GetSource(adapter);
+                    foreach (var ctor in adapter.Ctors.OrEmpty()) currentDeclarations.GetSource(ctor);
+                    BindBridgeMethods(adapter, adapter.Methods.Value);
+                    AdmitMaterializedTypes(file, new[] { adapter });
+                });
         var suspendTransitions = new SuspendColdLowering.SourcePipelineTransitions(captured,
             currentDeclarations, nativeProofs, genericRepresentations, aliasTransitions,
             RetireDeclaration, retiredDeclarations);
         var suspendModule = new SuspendColdLowering.SuspendModuleContext(captured, refs,
             inventory.EmittedTypeFqns, appBuild, localExistentialOwners, isValueFqn, signatures,
             scalarSlots.Parameters, carrierRealization.Declarations.PhysicalDeclarationSources,
-            suspendTransitions, SelectedStdlibDeclaration, _options.Diagnostic);
+            suspendTransitions, SelectedStdlibDeclaration, _options.Diagnostic, generatedTypeNames.AllocateTypeName);
         // Named Cold also runs in reference builds: the selected id|cold
         // MethodDef must exist in the reference twin before bodies are squashed.
         // Lambda bodies need no reference-build state-machine materialization.
@@ -1459,9 +1479,24 @@ sealed class Pipeline
         DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes);
         var collisionDisplacements = new Dictionary<string, string>(StringComparer.Ordinal);
         var declarationPhysicalNames = names.Complete(out var declarationSemanticCarrierIds, collisionDisplacements);
+        // A hidden Kotlin implementation can share an implicit CLI slot. Inform
+        // the exact override binder without displacing its separate public PropertyDef.
+        var overrideDisplacements = new Dictionary<string, string>(collisionDisplacements, StringComparer.Ordinal);
+        if (appBuild)
+            declarationPhysicalNames = clrScalarFacades.PlanPropertyCores(captured, declarationPhysicalNames, overrideDisplacements, refs);
+        var surfaceCarriers = FBoundStarProjectionErasure.CarrierProjectionContext.ForCurrentSource(
+            carrierRealization, finalCarrierTypes, aliasTransitions);
+        var surfaceTypes = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: referenceBuild, isValue: isValueFqn,
+            localTypes: physicalPreparation.EmittedLocalTypes, nullableFrames: physicalTypeFrames,
+            interfaceMarkers: valueRepresentations.InterfaceMarkers);
+        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
+            () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
+                scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,
+            appBuild ? (source, physical) => ClrGenericScalarFacades.Nominal(source, physical, surfaceCarriers,
+                finalCarrierTypes, surfaceTypes) : null);
         DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,
             suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
-            descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), collisionDisplacements, declarationPhysicalNames);
+            descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), overrideDisplacements, declarationPhysicalNames);
         nativeProofs.ApplyRefLikeOverrideRows();
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, (file, owner, method, id) => {
@@ -1473,13 +1508,22 @@ sealed class Pipeline
             currentDeclarations.RetireSourceProperties(owner, removed);
             foreach (var property in removed) suspendTransitions.RetireDiscardedSubtree(property);
         }
-        KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements, refs, RetireProperties);
+        KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements, refs, RetireProperties,
+            appBuild ? clrScalarFacades : null);
         finalCarrierTypes = FBoundStarProjectionErasure.RefreshCurrentPhysicalTypesSource(captured, carrierRealization);
 
         // These selections consume the complete physical declarations, after
         // collision allocation, without creating another source inventory.
         listGetters.CompletePhysical();
         completeSourceInsert?.Invoke();
+        // CLR entry points own their attribute applications, including local
+        // constructor selections. Publish them before those IDs are consumed.
+        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
+        clrScalarFacades.PublishVirtualBodies(captured, referenceBuild, physicalPreparation.EmittedLocalTypes, refs,
+            delegateDeclarations);
+        clrScalarFacades.Publish(suspendTransitions.PublishMethods);
+        KotlinGenericScalarSlots.PublishConstructorForwarders(captured, declarationCollisionSources, clrConstructorForwarders,
+            refs, referenceBuild);
         ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured, referenceBuild);
         ClrMemberResolution.ResolveInheritedExternalCalls(physicalPreparation.EmittedLocalTypes, captured, refs);
         for (var index = 0; index < captured.Length; index++)
@@ -1586,7 +1630,8 @@ sealed class Pipeline
         return new LoadedBirModule(files, sourceIndex,
             valueRepresentations, representationMethodFrames,
             new ModulePreparation(inventory, enums,
-                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, companionExtensionBindings.EmbedExtensionMarker));
+                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, delegateDeclarations,
+                companionExtensionBindings.EmbedExtensionMarker));
     }
 
     List<CirFile> TransformFiles(LoadedBirModule module, ReferenceMetadataIndex refs)
@@ -1661,6 +1706,7 @@ sealed class Pipeline
         // declaration edges are complete on the continuing owning BIR.
 
         var capturedInvocations = module.Preparation.CapturedInvocations;
+        var delegateDeclarations = module.Preparation.DelegateDeclarations;
         // PHASE 3B — final native binding and validation of the stable physical graph.
         bool runtimeRepresentationTypes = false;
 
@@ -1740,7 +1786,6 @@ sealed class Pipeline
         // graph, using the same owning records as the following consumers.
         ClrMemberResolution.ResolveInterfaceSlots(emittedLocalTypes, physicalDocuments, refs, _options.RefBuild);
         RuntimeMethodDefinitions.FastPathKnownForwarders(physicalDocuments, refs);
-        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
         foreach (var (root, file) in physicalRoots)
         {
             // All member and interface-slot resolution is complete module-wide.
@@ -2137,7 +2182,8 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
     FBoundStarProjectionErasure.CarrierRealizationContinuation Carriers,
     PhysicalAbiPreparation PhysicalAbi,
     CapturedGenericInvocation.PendingDeclarations CapturedInvocations,
-    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, bool EmbedExtensionMarker);
+    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, PhysicalDelegateDeclarations DelegateDeclarations,
+    bool EmbedExtensionMarker);
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,

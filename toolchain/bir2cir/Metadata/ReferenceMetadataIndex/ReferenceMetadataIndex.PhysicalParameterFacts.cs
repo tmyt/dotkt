@@ -47,7 +47,9 @@ sealed partial class ReferenceMetadataIndex
         return ReadProjectedMethodPlan(declaration, parameters, WitnessConstraintKey);
     }
     internal TypeNode WitnessConstraintKey(TypeNode type) =>
-        ClrMemberResolution.MethodImplComparisonType(PhysicalConstraintType(type), this);
+        WitnessConstraintKey(type, new BirTypeLowering.PhysicalTypeContext(this));
+    internal TypeNode WitnessConstraintKey(TypeNode type, BirTypeLowering.PhysicalTypeContext context) =>
+        ClrMemberResolution.MethodImplComparisonType(PhysicalConstraintType(type, context), this);
     // A reflected GenericParamConstraint already refers to a selected type.
     // Preserve its metadata scope (including nested arguments) on every physical read.
     internal BirTypeParameter SelectedNativeTypeParameter(System.Type parameter) =>
@@ -76,9 +78,12 @@ sealed partial class ReferenceMetadataIndex
         return plan;
     }
 
-    internal T ProjectedBaseMember<T>(T original) where T : MethodBase
+    internal T ProjectedBaseMember<T>(T original) where T : MethodBase =>
+        GeneratedMember(original, MethodRole.ProjectedBase);
+
+    internal T GeneratedMember<T>(T original, MethodRole role) where T : MethodBase
     {
-        var token = ReferenceMetadataReader.GeneratedEntryToken(original, MethodRole.ProjectedBase);
+        var token = ReferenceMetadataReader.GeneratedEntryToken(original, role);
         return token == 0 ? null : (T)ReadSelectedMember(original.Module, original.MemberType, token);
     }
 

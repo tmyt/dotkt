@@ -18,6 +18,19 @@ static partial class ErasedElementValues
         internal readonly TypeNode Type = type;
     }
 
+    readonly record struct SourceFieldSlot(IBirTypeDeclaration Owner, TypeNode.Tv Variable);
+
+    static Dictionary<FieldDefinitionIdentity, SourceFieldSlot> ErasedFieldSlots(IEnumerable<IBirTypeDeclaration> owners)
+    {
+        var fields = new Dictionary<FieldDefinitionIdentity, SourceFieldSlot>();
+        foreach (var owner in owners)
+            foreach (var field in owner.Fields.OrEmpty())
+                if (field.LocalFieldDefinition is { } selected && IsObject(field.Type.OrDefault())
+                    && field.KotlinType.OrDefault() is TypeNode.Tv variable)
+                    fields.Add(selected, new(owner, variable));
+        return fields;
+    }
+
     // This is the early scalar/capture-storage mode, not the later array and
     // iterator element pass. Its local type/frame overlay is one file's current
     // declarations, matching the lifetime of the original early caller.
@@ -35,11 +48,15 @@ static partial class ErasedElementValues
         }
         bool IsInterface(TypeNode type) => type is TypeNode.Fqn named
             && (interfaces.TryGetLocalOwner(named, out var local) ? local : references?.IsInterfaceType(named) == true);
-        foreach (var method in file.Methods.OrEmpty()) ProjectSource(method, null, IsInterface, frames, policy, scalarResults);
+        var fields = ErasedFieldSlots(file.Types.OrEmpty());
+        foreach (var method in file.Methods.OrEmpty())
+            ProjectSource(method, null, IsInterface, frames, policy, scalarResults, fields: fields);
         foreach (var type in file.Types.OrEmpty())
         {
-            foreach (var method in type.Methods.OrEmpty()) ProjectSource(method, type, IsInterface, frames, policy, scalarResults);
-            foreach (var constructor in type.Ctors.OrEmpty()) ProjectSource(constructor, type, IsInterface, frames, policy, scalarResults);
+            foreach (var method in type.Methods.OrEmpty())
+                ProjectSource(method, type, IsInterface, frames, policy, scalarResults, fields: fields);
+            foreach (var constructor in type.Ctors.OrEmpty())
+                ProjectSource(constructor, type, IsInterface, frames, policy, scalarResults, fields: fields);
         }
     }
 
@@ -60,16 +77,17 @@ static partial class ErasedElementValues
         bool IsInterface(TypeNode type) => type is TypeNode.Fqn named
             && (interfaces.TryGetLocalOwner(named, out var local) ? local : references?.IsInterfaceType(named) == true);
         var iterators = new KotlinIteratorValueBinding(references);
+        var fields = ErasedFieldSlots(files.SelectMany(file => file.Types.OrEmpty()));
         foreach (var file in files)
         {
             foreach (var method in file.Methods.OrEmpty())
-                ProjectSource(method, null, IsInterface, frames, policy, null, iterators);
+                ProjectSource(method, null, IsInterface, frames, policy, null, iterators, fields: fields);
             foreach (var owner in file.Types.OrEmpty())
             {
                 foreach (var method in owner.Methods.OrEmpty())
-                    ProjectSource(method, owner, IsInterface, frames, policy, null, iterators);
+                    ProjectSource(method, owner, IsInterface, frames, policy, null, iterators, fields: fields);
                 foreach (var constructor in owner.Ctors.OrEmpty())
-                    ProjectSource(constructor, owner, IsInterface, frames, policy, null, iterators);
+                    ProjectSource(constructor, owner, IsInterface, frames, policy, null, iterators, fields: fields);
             }
         }
     }
@@ -77,7 +95,8 @@ static partial class ErasedElementValues
     static void ProjectSource(BirGraphValue declaration, IBirTypeDeclaration owner, Func<TypeNode, bool> isInterface,
         IReadOnlyDictionary<string, NullableRepresentationFrame> frames,
         GenericRepresentationPolicy policy, Func<BirGraphValue, TypeNode.Tv> scalarResults,
-        KotlinIteratorValueBinding iteratorValues = null, bool preserveOwnership = false)
+        KotlinIteratorValueBinding iteratorValues = null, bool preserveOwnership = false,
+        IReadOnlyDictionary<FieldDefinitionIdentity, SourceFieldSlot> fields = null)
     {
         var method = declaration as BirFunctionDeclaration;
         var constructor = declaration as BirConstructor;
@@ -139,9 +158,18 @@ static partial class ErasedElementValues
         var loopSlots = new Dictionary<BirForArray, SourceSlot>(ReferenceEqualityComparer.Instance);
         var mapping = new NullableRepresentationTypes(ownerFacts?.NullableFrame, methodFrame, frames, policy: policy);
         TypeNode.Tv SourceVariable(TypeNode source) => source is TypeNode.Tv variable ? Variable(mapping.Slot(variable)) : null;
-        var erasedFields = (owner?.Fields.OrEmpty() ?? []).Where(field => IsObject(field.Type.OrDefault())
-            && SourceVariable(field.KotlinType.OrDefault()) != null).ToDictionary(field => field.Name.OrDefault(),
-                field => SourceVariable(field.KotlinType.OrDefault()), StringComparer.Ordinal);
+        fields ??= ErasedFieldSlots(owner == null ? [] : [owner]);
+        TypeNode.Tv FieldVariable(BirFieldGet read)
+        {
+            if (read.LocalFieldDefinition is not { } identity || !fields.TryGetValue(identity, out var selected)) return null;
+            // The use-site stamp of other.field is already in the caller's frame.
+            // Only a self read on the selected declaring owner can use its open
+            // slot directly (e.g. a generated capture already stamped object).
+            var result = read.Sty.OrDefault() ?? read.Ret.OrDefault();
+            return Variable(result) ?? ((result == null || IsObject(result))
+                && read.Recv.OrDefault() is BirThis && ReferenceEquals(selected.Owner, owner)
+                    ? SourceVariable(selected.Variable) : null);
+        }
         foreach (var parameter in Parameters())
             if (parameter.Binding != null)
             {
@@ -193,9 +221,7 @@ static partial class ErasedElementValues
                 && scope.TryGetValue(pointer.Binding.Value, out var borrowed)
                 && borrowedOrigins.TryGetValue(borrowed, out var borrowedVariable))
                 reads[node] = borrowedVariable;
-            if (!location && node is BirFieldGet { Recv.HasValue: true } fieldRead && fieldRead.Recv.Value is BirThis
-                && fieldRead.OwnerType.OrDefault() is TypeNode.Fqn named && named.Name == owner?.Name.OrDefault()
-                && fieldRead.Name.HasValue && erasedFields.TryGetValue(fieldRead.Name.Value, out var fieldVariable))
+            if (!location && node is BirFieldGet fieldRead && FieldVariable(fieldRead) is { } fieldVariable)
                 reads[node] = fieldVariable;
             if (!location && iteratorValues?.Select(node) is { } iteratorRead)
             {
@@ -327,7 +353,10 @@ static partial class ErasedElementValues
                     call.Ret = ObjectType; if (call.DynRet.HasValue) call.DynRet = ObjectType; call.Sty = ObjectType; break;
                 case BirCallInstance call when scalarReads.Contains(read):
                     call.Ret = ObjectType; if (call.DynRet.HasValue) call.DynRet = ObjectType; call.Sty = ObjectType; break;
-                case BirFieldGet field: field.Sty = ObjectType; break;
+                case BirFieldGet field:
+                    if (field.Ret.OrDefault() is TypeNode.Tv) field.Ret = ObjectType;
+                    field.Sty = ObjectType;
+                    break;
                 case BirArrayGet array: array.Elem = ObjectType; break;
                 case BirByRefLoad load: load.Elem = ObjectType; break;
                 case BirCast restoration when restoration.FunctionValueRestoration.OrDefault():

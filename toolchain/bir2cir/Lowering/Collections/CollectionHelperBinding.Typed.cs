@@ -66,7 +66,7 @@ static partial class CollectionHelperBinding
         bool HasAlias(TypeNode.Fqn owner) => owner.DeclarationAssembly == null && owner.ProducerRelative != true
             ? aliases.ContainsKey(owner.Name) : references?.TryResolveClrOwner(owner, out _, out _) == true;
         bool IsInterface(TypeNode.Fqn owner) => owner.DeclarationAssembly == null && owner.ProducerRelative != true
-            && captured.Kinds.TryGetValue(owner.Name, out var kind) ? kind == "interface"
+            && captured.Definitions.TryGetValue(owner.Name, out var definition) ? definition.Kind == "interface"
             : references != null && references.TryResolveClrOwner(owner, out _, out var referenceKind) && referenceKind == "interface";
         var writes = new SourceGraphRewrite.LocalWrites(roots);
         BirGraphValue Walk(BirGraphValue node, CollectionSourceContext context)
@@ -161,7 +161,9 @@ static partial class CollectionHelperBinding
                     || owner.Name == "kotlin.sequences.Sequence")) return operation;
                 var receiver = context.Receiver(operation.Recv.OrDefault());
                 var element = MemberCallSubstitution.CollectionElement(owner, receiver, context.Constraints, references);
-                var projected = MemberCallSubstitution.ProjectedCollectionReceiver(owner, receiver, false, context.Constraints, references);
+                var variances = owner.DeclarationAssembly == null && owner.ProducerRelative != true
+                    ? captured.Variances.GetValueOrDefault(owner.Name) : null;
+                var projected = MemberCallSubstitution.ProjectedCollectionReceiver(owner, receiver, false, context.Constraints, references, variances);
                 var preferred = context.PreferredView(operation.Recv.OrDefault(), owner, references);
                 var plan = MemberCallSubstitution.SelectCollectionMutation(member, arguments.Length, owner,
                     element, projected, preferred, operation.DynRet.OrDefault() ?? operation.Ret.OrDefault())

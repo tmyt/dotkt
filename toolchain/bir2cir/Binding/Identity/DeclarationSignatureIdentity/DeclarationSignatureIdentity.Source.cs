@@ -53,11 +53,13 @@ static partial class DeclarationSignatureIdentity
             switch (node)
             {
                 case BirParameter parameter:
-                    // Function modifiers are selected before collision planning. Both
-                    // the completed witness and the pending source use this TypeDef.
+                    // Selected custom modifiers own their marker even when the
+                    // signature needed no additional collision discriminator.
+                    for (var slot = parameter.Type.OrDefault(); slot is TypeNode.Mod modifier; slot = modifier.Of)
+                        if (modifier.M is TypeNode.Fqn { DeclarationAssembly: null } selected && Markers.ContainsKey(selected.Name))
+                            usedMarkers.Add(selected.Name);
                     if (parameter.NominalParameterSignatureIdentity.OrDefault() is TypeNode.Fqn nominal
-                        && (parameter.FunctionSignatureType.OrDefault() == nominal
-                            || parameter.Type.OrDefault() is TypeNode.Mod { Req: false } mod && mod.M == nominal))
+                        && parameter.FunctionSignatureType.OrDefault() == nominal)
                         usedMarkers.Add(nominal.Name);
                     parameter.GenericParameterSignatureBounds = default; parameter.NominalParameterSignatureIdentity = default; break;
                 case BirLambdaParameter parameter:

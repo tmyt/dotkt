@@ -46,9 +46,14 @@ static partial class DeclarationSignatureIdentity
             else method.ClrBaseImpls = descriptors;
             var attachedTo = method;
             var targetParameters = descriptor.Params.Value;
+            // A class override permits a covariant result. An interface
+            // MethodImpl needs the exact return slot as well as its parameters,
+            // including when a new CLR entry displaced an inherited body.
+            string Signature(TypeNode type) => DeclarationIdentityBinding.PhysicalTypeSignature(type, refs);
             if (interfaceBody && !method.ClrInterfaceSlotBridge.OrDefault()
-                || !targetParameters.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter, refs)).SequenceEqual(
-                    method.Params.Value.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter.Type.Value, refs))))
+                || isInterface && Signature(descriptor.Ret.Value) != Signature(method.Ret.Value)
+                || !targetParameters.Select(Signature).SequenceEqual(
+                    method.Params.Value.Select(parameter => Signature(parameter.Type.Value))))
             {
                 var bridgeName = descriptor.Member.Value + "$signature$" + Convert.ToHexString(SHA256.HashData(
                     Encoding.UTF8.GetBytes(method.DeclarationId.OrDefault() + "|" + slotKey)));

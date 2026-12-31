@@ -5,6 +5,35 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking:** supported concrete suspend callbacks now use delegates
+  returning `Task` or `Task<T>` at the C# boundary, instead of opaque
+  `object` slots. Rebuild .NET callers. Storing a callback does not start it.
+
+- C# callers can pass typed delegates to supported Kotlin methods, e.g.
+  `Action<string?>` for `(String?) -> Unit`. **Breaking:** rebuild .NET
+  clients that called the erased signature and check overload selection.
+  Kotlin callers continue to use the original Kotlin entry.
+
+- Published Kotlin reified methods retain complete type information when a
+  replacement library starts using a previously unused type parameter.
+  For supported scalar methods, C# callers pass only CLR type arguments and
+  ordinary values. Kotlin and C# use distinct entry points.
+
+- C# can infer the type argument of supported scalar generic methods, e.g.
+  `echo(42)` or `echo<string>("text")`. **Breaking:** rebuild callers that
+  supplied extra CLR arguments. Check overload resolution when recompiling:
+  the typed method now participates in inference and may win over an
+  `object` overload or an inherited member.
+
+- Using an ordinary nullable type argument such as `Queue<T?>` only in a
+  non-inline method body no longer adds a nullable parameter to the public
+  CLR method. **Breaking:** rebuild callers of methods that previously
+  exposed that parameter.
+
+- Keep generated default-argument methods callable when a library changes
+  which earlier arguments a default reads, their evaluation order, or whether
+  the default is a constant.
+
 ## 0.9.45 (2026-12-31)
 
 This stable release includes the changes from beta1, RC1, and RC2 below.

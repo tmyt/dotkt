@@ -7,6 +7,7 @@ import kotlin.reflect.KTypeParameter
 import kotlin.reflect.KType
 import kotlin.reflect.KFunction
 import kotlin.reflect.KFunction1
+import kotlin.reflect.KSuspendFunction1
 import kotlin.reflect.KVariance
 import kotlin.reflect.typeOf
 import roundtrip.reflectedtypes.reflected
@@ -35,7 +36,25 @@ private inline fun <reified T> forwardedDefault() = defaultType<T>()
 private fun <T : CharSequence> boundedType() = typeOf<List<T?>>()
 private inline fun <reified R, T : R> dependentBound() = typeOf<List<T>>()
 private fun <T : CharSequence> forwardedType() = reflected<List<T?>>()
+private fun <T : Comparable<T>> recursiveBound() = reflected<List<T>>()
 private class DeclaringClass<out E> { fun element() = typeOf<List<E>>() }
+private interface Visitor { fun <V> visit(): KType }
+private fun <T> verifyLexicalBinders() {
+    fun <U> local() {
+        val pair = reflected<Pair<T, U>>()
+        check(pair == typeOf<Pair<T, U>>() && pair.arguments[0] != pair.arguments[1])
+    }
+    local<Int>()
+    val visitor: Visitor = object : Visitor {
+        val captured = reflected<List<T>>()
+        override fun <V> visit(): KType {
+            val result = reflected<Pair<T, V>>()
+            check(captured.arguments.single() == result.arguments.first())
+            return result
+        }
+    }
+    check(visitor.visit<Int>().arguments.first() == typeOf<List<T>>().arguments.single())
+}
 private class Enclosing<E> {
     fun element() = typeOf<List<E>>()
     inner class Inner { fun sameElement() = typeOf<List<E>>() }
@@ -45,6 +64,7 @@ class ReflectedTypeTests {
     @TestAttribute fun ordinaryParametersBelongToTheirDeclaration() {
         fun <T> local() = typeOf<List<T>>()
         fun parameter(shape: KType) = shape.arguments.single().type!!.classifier as KTypeParameter
+        verifyLexicalBinders<String>()
         val localT = parameter(local<Int>())
         val callbackT = parameter(declaredInCallback<String> { it })
         val stored: (KType) -> KType = { it }
@@ -66,6 +86,9 @@ class ReflectedTypeTests {
         check(t == boundedType<StringBuilder>().arguments.single().type!!.classifier)
         val forwarded = forwardedType<String>().arguments.single().type!!
         check(forwarded.isMarkedNullable && forwarded.classifier is KTypeParameter && forwarded.classifier != t)
+        val recursive = parameter(recursiveBound<String>())
+        val nested = parameter(recursive.upperBounds.single())
+        check(nested == recursive && nested.upperBounds == recursive.upperBounds)
         val e = DeclaringClass<Any?>().element().arguments.single().type!!
         check(!e.isMarkedNullable)
         val classifier = e.classifier as KTypeParameter
@@ -89,6 +112,8 @@ class ReflectedTypeTests {
         val keys = mapOf(List::class to "list", Set::class to "set", Map::class to "map", Any::class to "any")
         check(keys.size == 4 && keys[reflectedLiteral<Map<String, Int>>()] == "map")
         check(reflectedLiteral<List<suspend () -> Unit>>() == List::class)
+        val suspendType = reflected<List<suspend () -> Unit>>().arguments.single().type!!
+        check(suspendType.classifier == null && suspendType.arguments.single().type == typeOf<Unit>())
         check(reflectedLiteral<Array<String>>() == arrayOf("element")::class)
         check(reflectedLiteral<IntArray>() == intArrayOf(42)::class)
         check(classifierAfter<Int> {} == "Int" && defaultCollectionKey() == Map::class)
@@ -124,6 +149,8 @@ class ReflectedTypeTests {
         val (nullableArray, qualifiedArray) = reflectedArrayAfter<Int?>(42) { visits++ }
         check(visits == 1 && nullableArray == typeOf<Array<Int?>>() && qualifiedArray == typeOf<Array<Int>>())
 
+        val (foreignLiteral, foreign) = reflectedLiteralAndType<System.Collections.Generic.List<*>>()
+        check(foreignLiteral != Any::class && foreign.classifier == foreignLiteral)
         val star = reflected<Box<*>?>()
         check(star.isMarkedNullable && star.classifier == Box::class)
         check(star.arguments.single() == KTypeProjection.STAR)
@@ -148,5 +175,8 @@ class ReflectedTypeTests {
         check(callable.classifier == KFunction1::class && callable.classifier == KFunction::class)
         check(callable.classifier != function.classifier && reflected<KFunction1<String, Int>>() == callable)
         check(reflectAfter<List<KFunction1<String, Int>>> {}.arguments.single().type == callable)
+        val suspended = reflected<List<KSuspendFunction1<String, Int>>>().arguments.single().type!!
+        check(suspended != callable && suspended.arguments == callable.arguments)
+        check(suspended != reflected<List<suspend (String) -> Int>>().arguments.single().type)
     }
 }

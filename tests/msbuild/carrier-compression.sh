@@ -53,6 +53,7 @@ fun renamed(i: Int) = i + 1
 fun renamed(s: String) = s + "!"
 fun renamed(p: Plain): Int = p.number
 class Container<out T>(val item: T) { class Nested(val n: Int) }
+class FramedContainer<out T>(@kotlin.clr.ClrField val item: T?)
 class Callback(val invoke: (String) -> String)
 fun renamed(p: Container.Nested): Int = p.n
 fun renamed(p: Array<Container.Nested>): Int = p[0].n
@@ -92,7 +93,8 @@ fun defaultText(value: String = "''' + text + '''"): String = value
 // Unlike the scalar Constant for seed, this default needs a Kotlin expression.
 private inline fun evaluate(block: () -> Int) = block()
 fun answer(value: Int = evaluate { 42 }) = value
-fun tiny(seed: Int = 7, value: Int = seed): Int = value
+// Inline defaults carry the expression itself, not a call to a published evaluator.
+inline fun tiny(seed: Int = 7, value: Int = seed): Int = value
 ''')
 # The facade header belongs to Shared.kt, its linked MethodDef to SharedClr.kt.
 directory = pathlib.Path(sys.argv[1]).parent

@@ -115,7 +115,7 @@ static partial class SuspendColdLowering
                 _memberAbstract = _isMember && _m.Abstract.OrDefault();
                 _memberOverride = _isMember && _m.Override.OrDefault();
                 _memberVirtual = _isMember && _m.Virtual.OrDefault();
-                _smType = (_ownerClass ?? _fileClass) + "_" + _name + named.StateMachineSuffix + "$sm";
+                _smType = module.AllocateTypeName((_ownerClass ?? _fileClass) + "_" + _name + named.StateMachineSuffix + "$sm");
                 _coldName = (_explicitClrName ?? _name) + "$dotkt_suspend";
                 var suspendReturn = _m.SuspendRet.OrDefault();
                 _resultNullableGeneric = _m.NullableGenericSuspendRet.OrDefault() ?? _m.NullableGenericRet.OrDefault();
@@ -171,9 +171,7 @@ static partial class SuspendColdLowering
             && !(nullable.Of is TypeNode.Fqn value && _isValueFqn(value)) ? nullable.Of : type;
         int NextLabel() => ++_label;
         bool IsEntryPoint => !_isLambda && _m.EntryPoint.OrDefault();
-        // A private body entry is only called from the suspend forwarding chain.
-        // It is not a second Kotlin declaration with a public Task surface.
-        bool PrivateBodyEntry => _m.LocalBodyEntry.HasValue && _m.Vis.OrDefault() == "private";
+        bool PrivateBodyEntry => NullableRepresentationViews.IsPrivateBodyEntry(_m);
         bool WantsBridge => !_isLambda && !IsEntryPoint && !_baseIsLocal && !PrivateBodyEntry;
         internal bool NeedsRootContinuation => !_memberAbstract && (IsEntryPoint || WantsBridge);
         BirThis StateMachineSelf()

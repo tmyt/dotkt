@@ -9,13 +9,27 @@ using DotKt.Cir;
 // local and imported uses share the same caller-side evaluation planner.
 static class DefaultEvaluatorPublishing
 {
-    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> files)
+    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> files, ReferenceMetadataIndex refs)
     {
         var order = new InnerApplicationOrder(files, null);
-        foreach (var file in files) Apply(file, order);
+        foreach (var file in files) Apply(file, order, refs);
     }
 
-    static void Apply(BirFileDeclaration file, InnerApplicationOrder order)
+    // A variant input cannot also be a typed virtual result. Erase the
+    // whole value, not the arguments of a CLR construction. Addresses and
+    // ref structs require the original typed slot in both directions.
+    static bool NeedsNeutralResult(IBirTypeDeclaration owner, TypeNode type, ReferenceMetadataIndex refs)
+    {
+        if (type is TypeNode.Nullable n) return NeedsNeutralResult(owner, n.Of, refs);
+        if (type is TypeNode.Oblivious o) return NeedsNeutralResult(owner, o.Of, refs);
+        if (type is not (TypeNode.Tv or TypeNode.Fqn or TypeNode.Fn or TypeNode.Array)) return false;
+        return TypeParameterFrame.Declarations(owner).Where((p, i) =>
+            p.Variance.OrDefault() is "in" or "out" && ClrTypeVariance.Mentions(type, i)
+            && !(type is TypeNode.Tv && p.SpecialConstraints.OrEmpty().Contains("allowsRefStruct"))).Any()
+            && !(type is TypeNode.Fqn named && refs.IsByRefLikeFqn(named));
+    }
+
+    static void Apply(BirFileDeclaration file, InnerApplicationOrder order, ReferenceMetadataIndex refs)
     {
         var facade = file.FileClass.OrDefault();
         if (facade == null) return;
@@ -127,36 +141,38 @@ static class DefaultEvaluatorPublishing
                         lifts.Add(lift);
                     }
                 }
+                // The evaluator is an external entry point. Allocate its operands from
+                // the declaration before visiting the expression: even two identical
+                // CLR types have distinct roles, and an unused input still has a slot.
                 var inputs = new List<(BirParameter Slot, IBirExpression Token)>();
                 var reads = new Dictionary<(string Kind, int Position), BirLocal>();
+                void AddInput(IBirExpression token, TypeNode type, OptionalField<bool> outer = default)
+                {
+                    var input = new BirParameter { Name = "dotkt$defaultInput$" + inputs.Count, Type = type, Outer = outer };
+                    inputs.Add((input, token));
+                    reads.Add(InputKey(token), new BirLocal { Binding = input.Binding, Sty = type, Outer = outer });
+                }
+                if (dispatch && !instance)
+                    AddInput(new BirDefaultReceiver { Kind = "dispatch" }, ownerType);
+                for (var i = 0; i < source.Index.Value; i++)
+                {
+                    var slot = parameters[i];
+                    IBirExpression token = slot.Outer.OrDefault() ? new BirDefaultReceiver { Kind = "enclosing" }
+                        : slot.Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true ? new BirDefaultReceiver { Kind = "extension" }
+                        : new BirDefaultParameter { Idx = i };
+                    AddInput(token, slot.Type.Value, slot.Outer);
+                }
+                static (string Kind, int Position) InputKey(IBirExpression token) => token switch {
+                    BirDefaultParameter read => ("argument", read.Idx.Value),
+                    BirDefaultReceiver read => (read.Kind.Value, -1),
+                    _ => throw new InvalidOperationException("Expected a default operand"),
+                };
                 BirGraphValue BindInputs(BirGraphValue node)
                 {
-                    var key = node switch {
-                        BirDefaultParameter read => ("argument", read.Idx.Value),
-                        BirDefaultReceiver read => (read.Kind.Value, -1),
-                        _ => default,
-                    };
-                    if (key.Item1 == null) return node.RewriteChildren(BindInputs);
-                    if (!inner && key.Item1 == receiver) return new BirThis();
-                    if (!reads.TryGetValue(key, out var local))
-                    {
-                        var name = "dotkt$defaultInput$" + inputs.Count;
-                        var selected = key.Item1 switch {
-                            "argument" => parameters[key.Item2],
-                            "extension" => parameters[0],
-                            "dispatch" when dispatch => null,
-                            "enclosing" when inner => enclosing,
-                            _ => throw new InvalidOperationException($"invalid receiver of default evaluator: {key.Item1}"),
-                        };
-                        var type = selected?.Type.Value ?? ownerType;
-                        // Preserve the selected enclosing slot's exact lexical application.
-                        // It is a value argument, but must not be projected to the star carrier.
-                        var outer = selected?.Outer ?? default;
-                        var input = new BirParameter { Name = name, Type = type, Outer = outer };
-                        inputs.Add((input, (IBirExpression)node));
-                        reads.Add(key, local = new BirLocal { Binding = input.Binding, Sty = type, Outer = outer });
-                    }
-                    return local.DeepClone();
+                    if (node is not (BirDefaultParameter or BirDefaultReceiver)) return node.RewriteChildren(BindInputs);
+                    var key = InputKey((IBirExpression)node);
+                    if (!inner && key.Kind == receiver) return new BirThis();
+                    return reads[key].DeepClone();
                 }
                 body = (IBirExpression)BindInputs((BirGraphValue)body);
                 var result = parameter.Type.Value;
@@ -203,10 +219,12 @@ static class DefaultEvaluatorPublishing
                         Args = forwardingArguments.ToArray(),
                     };
                 }
+                var variantResult = interfaceSlot && NeedsNeutralResult(evaluatorOwner, result, refs);
+                TypeNode entryResult = variantResult ? new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) : ReframeType(result);
                 var evaluator = new BirFunctionDeclaration {
                     Name = name, Generated = true, GeneratedNameCanMove = true, Static = !instance, Vis = "public",
                     Params = entryParameters.ToArray(),
-                    Ret = ReframeType(result), Body = ReturnDefault(body),
+                    Ret = entryResult, Body = ReturnDefault(body),
                 };
                 if (interfaceSlot)
                 {
@@ -221,6 +239,9 @@ static class DefaultEvaluatorPublishing
                 // Its application arguments (and the result at the use) still
                 // belong to the original constructor default's scope.
                 var signature = evaluator.Params.Value.Select(input => input.Type.Value).ToArray();
+                // CLR optional constants can still be read directly. Keep their
+                // evaluator for callers compiled against a non-constant default.
+                if (parameter.Default.HasValue) continue;
                 var arguments = entryArguments.ToArray();
                 if (instance)
                 {
@@ -230,7 +251,9 @@ static class DefaultEvaluatorPublishing
                         Recv = new BirDefaultReceiver { Kind = receiver },
                     };
                     if (methodArguments.Length != 0) use.TypeArgs = methodArguments;
-                    source.Body = use;
+                    source.Body = OptionalField<IBirExpression>.Of(variantResult
+                        ? FBoundStarProjectionErasure.AlignCallResultSource(use, entryResult, protectExactCast: true)
+                        : use);
                     continue;
                 }
                 var call = new BirCallStatic {

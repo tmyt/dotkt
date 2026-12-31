@@ -111,5 +111,9 @@ fun <A : NativeListRoot> takeNativeHead(xs: CsList<A>): A {
     return head
 }
 fun <A> clearNativeList(xs: CsList<A>) = xs.Clear()
+
+fun defaultCount() = 7
+fun <T> withDefault(xs: CsList<T>, count: Int = defaultCount()) = xs.Count + count
+fun withProjectedDefault(xs: CsList<*>) = withDefault(xs)
 fun <A : NativeListRoot> optionalNativeHead(xs: CsList<A>, other: CsList<A>?): A =
     (other ?: xs)[0]

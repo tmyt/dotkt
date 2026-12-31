@@ -2231,7 +2231,8 @@ data class BirDefaultCarrier(
 
 data class BirLocalFunction(
     val id: String,
-    val decl: BirFunctionDeclaration
+    val decl: BirFunctionDeclaration,
+    val binders: List<BirLexicalBinder>? = null
 ) : BirStatement() {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
     override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
@@ -2240,6 +2241,15 @@ data class BirLocalFunction(
         TypeNodeJson.writeString(id, output)
         output.append(",\"decl\":")
         decl.writeJson(output, localOrdinals)
+        binders?.let { value ->
+            output.append(",\"binders\":")
+            output.append('[')
+            value.forEachIndexed { index0, item0 ->
+                if (index0 > 0) output.append(',')
+                item0.writeJson(output, localOrdinals)
+            }
+            output.append(']')
+        }
         output.append('}')
     }
 }
@@ -3205,7 +3215,8 @@ data class BirClassDefinition(
     val richEnum: BirRichEnumDeclaration? = null,
     val clrClassAbi: Boolean? = null,
     val definitionKey: String? = null,
-    val stdlibType: String? = null
+    val stdlibType: String? = null,
+    val declaredTypeParameterCount: Int? = null
 ) : BirTypeDeclaration {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
     override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
@@ -3391,6 +3402,10 @@ data class BirClassDefinition(
         stdlibType?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"stdlibType\":")
             TypeNodeJson.writeString(value, output)
+        }
+        declaredTypeParameterCount?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declaredTypeParameterCount\":")
+            output.append(value)
         }
         output.append('}')
     }
@@ -5855,6 +5870,25 @@ data class BirSourceSpan(
         output.append(el)
         if (hasField) output.append(','); hasField = true; output.append("\"ec\":")
         output.append(ec)
+        output.append('}')
+    }
+}
+
+data class BirLexicalBinder(
+    val owner: TypeNode,
+    val identity: String,
+    val index: Int
+) : BirValue {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
+        owner.writeJson(output, localOrdinals)
+        if (hasField) output.append(','); hasField = true; output.append("\"identity\":")
+        TypeNodeJson.writeString(identity, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"index\":")
+        output.append(index)
         output.append('}')
     }
 }

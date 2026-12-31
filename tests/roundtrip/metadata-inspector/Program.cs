@@ -154,7 +154,10 @@ if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inherited
     var importedSlots = new MetadataAttributes(md).ReadSlotTable();
     SlotMetadata? Slot(string name, int sequence)
     {
-        var method = md.MethodDefinitions.Single(h => md.StringComparer.Equals(md.GetMethodDefinition(h).Name, name));
+        // Inspect the MethodDef linked by FIR, not a .NET adapter with the public name.
+        var link = attributes.ReadDeclarations().Parts.SelectMany(p => new FirCallableTypes(p.Message).Links())
+            .Single(l => l.Types.Name == name);
+        var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(link.Operand);
         var direct = attributes.FixtureSlot(md, method, sequence);
         var row = md.GetMethodDefinition(method).GetParameters().SingleOrDefault(h => md.GetParameter(h).SequenceNumber == sequence);
         var key = row.IsNil ? MetadataTokens.GetToken(method) : MetadataTokens.GetToken(row);
@@ -1002,7 +1005,7 @@ if (args.Length == 3 && args[0] == "--klib-no-flags-enum")
 if (args.Length == 3 && args[0] == "--default-witness-contract")
 {
     VerifyDefaultWitnessContract(args[1], args[2]);
-    Console.WriteLine("omitted defaults demand caller witnesses; explicit arguments do not: OK");
+    Console.WriteLine("published reified positions and private default evidence: OK");
     return;
 }
 
@@ -1124,16 +1127,27 @@ static void VerifySourceVariance(string implementation, string reference, string
 
 static void VerifyDefaultWitnessContract(string producerPath, string consumerPath)
 {
-    static void Check(string path, string facade, Dictionary<string, string[]> expected)
+    static void Check(string path, string facade, Dictionary<string, string[]> expected, params string[] projected)
     {
         using var stream = File.OpenRead(path);
         using var pe = new PEReader(stream);
         var md = MetadataAttributes.ReadImage(pe);
         var type = md.TypeDefinitions.Single(handle => DefinitionName(md, handle) == facade);
+        var metadata = new MetadataAttributes(md);
+        var methods = md.GetTypeDefinition(type).GetMethods();
         foreach (var (name, parameters) in expected)
         {
-            var handle = md.GetTypeDefinition(type).GetMethods().Single(candidate =>
-                md.GetString(md.GetMethodDefinition(candidate).Name) == name);
+            var handle = methods.Single(candidate => md.StringComparer.Equals(md.GetMethodDefinition(candidate).Name, name));
+            if (projected.Contains(name))
+            {
+                CheckParameters(handle, name, parameters[..^1]);
+                handle = methods.Single(candidate => metadata.DeclarationIdentity(candidate)?.DistinctName == name);
+            }
+            CheckParameters(handle, name, parameters);
+        }
+
+        void CheckParameters(MethodDefinitionHandle handle, string name, string[] parameters)
+        {
             var actual = md.GetMethodDefinition(handle).GetParameters()
                 .Select(parameter => md.GetParameter(parameter))
                 .Where(parameter => parameter.SequenceNumber > 0)
@@ -1145,19 +1159,19 @@ static void VerifyDefaultWitnessContract(string producerPath, string consumerPat
     }
     Check(producerPath, "roundtrip.defaultwitness.DefaultWitnessDemandKt", new()
     {
-        ["matchesDefault"] = new[] { "item", "block" },
-        ["ordinaryDefault"] = new[] { "item", "block" },
-        ["nullDefault"] = new[] { "block" },
-    });
+        ["matchesDefault"] = new[] { "item", "block", "dotkt$nullableWitness$0" },
+        ["ordinaryDefault"] = new[] { "item", "block", "dotkt$nullableWitness$0" },
+        ["nullDefault"] = new[] { "block", "dotkt$nullableWitness$0" },
+    }, "ordinaryDefault", "nullDefault");
     Check(consumerPath, "roundtriptests.defaultwitness.DefaultWitnessDemandTestsKt", new()
     {
         ["ordinaryForward"] = new[] { "item", "dotkt$nullableWitness$0" },
         ["transitiveForward"] = new[] { "item", "dotkt$nullableWitness$0" },
         ["secondForward"] = new[] { "item", "dotkt$nullableWitness$1" },
-        ["explicitForward"] = new[] { "item" },
+        ["explicitForward"] = new[] { "item", "dotkt$nullableWitness$0" },
         ["nullForward"] = new[] { "dotkt$nullableWitness$0" },
         ["inlineMixedForward"] = new[] { "dotkt$nullableWitness$0" },
-        ["inlineExplicitForward"] = Array.Empty<string>(),
+        ["inlineExplicitForward"] = new[] { "dotkt$nullableWitness$0" },
         ["inlineExtensionForward"] = new[] { "item", "dotkt$nullableWitness$0" },
         ["inlineLiftedForward"] = new[] { "dotkt$nullableWitness$0" },
         ["localInlineForward"] = new[] { "dotkt$nullableWitness$0" },
@@ -1172,12 +1186,19 @@ static void VerifyReifiedWitnessContract(string dllPath, string klibPath, string
         var md = MetadataAttributes.ReadImage(pe);
         var facade = md.TypeDefinitions.Single(handle =>
             DefinitionName(md, handle) == packageName + ".ReifiedNullabilityKt");
+        var metadata = new MetadataAttributes(md);
+        var methods = md.GetTypeDefinition(facade).GetMethods();
+        // Only the selected Kotlin row is linked to the source declaration.
+        MethodDefinitionHandle Method(string name) => methods.Single(handle =>
+            metadata.DeclarationIdentity(handle)?.DistinctName == name);
         int ParameterCount(string name)
         {
-            var method = md.GetTypeDefinition(facade).GetMethods().Single(handle =>
-                md.GetString(md.GetMethodDefinition(handle).Name) == name);
-            return md.GetMethodDefinition(method).GetParameters()
-                .Count(handle => md.GetParameter(handle).SequenceNumber > 0);
+            int Count(MethodDefinitionHandle handle) => md.GetMethodDefinition(handle).GetParameters()
+                .Count(parameter => md.GetParameter(parameter).SequenceNumber > 0);
+            var kotlin = Method(name);
+            var clr = methods.Single(handle => md.StringComparer.Equals(md.GetMethodDefinition(handle).Name, name));
+            Require(Count(clr) + 1 == Count(kotlin), $"{name} must not expose a CLR witness argument");
+            return Count(kotlin);
         }
         Require(ParameterCount("matches") == 2,
             "matches<T>(value) must carry one semantic value plus one nullable witness");
@@ -1185,8 +1206,9 @@ static void VerifyReifiedWitnessContract(string dllPath, string klibPath, string
             "transitive nullable-witness demand did not reach forwarded<T>");
         Require(ParameterCount("classifierName") == 1,
             "classifierName<T>() must receive the Kotlin classifier independently of CLR storage");
-        Require(ParameterCount("unusedReified") == 0,
-            "a reified parameter with no classifier operation must not receive a witness");
+        var unused = metadata.DeclarationIdentity(Method("unusedReified"));
+        Require(ParameterCount("unusedReified") == 1 && unused is { NullableWitness: [0], ReflectedWitness: [0] },
+            "an unused published reified parameter must keep its witness for replacement bodies");
     }
 
     using var archive = ZipFile.OpenRead(klibPath);
@@ -1202,18 +1224,14 @@ static void VerifyReifiedWitnessContract(string dllPath, string klibPath, string
     Require(fragments.Length == 1,
         $"expected one package fragment '{packageName}', found {fragments.Length}");
     var fragment = fragments[0];
-    foreach (var name in new[] { "matches", "forwarded", "classifierName" })
+    foreach (var name in new[] { "matches", "forwarded", "classifierName", "unusedReified" })
     {
         var function = fragment.Package.Function.Single(candidate => String(fragment, candidate.Name) == name);
         Require(function.TypeParameter.Count == 1 && function.TypeParameter[0].Reified,
             $"{name}<T> lost its semantic reified marker in DLL-to-KLIB projection");
+        Require(function.ValueParameter.Count == (name is "matches" or "forwarded" ? 1 : 0),
+            $"{name}<T> leaked its physical witness into KLIB");
     }
-    Require(fragment.Package.Function.Single(candidate => String(fragment, candidate.Name) == "matches")
-            .ValueParameter.Count == 1,
-        "matches<T> leaked its physical nullable-witness parameter into KLIB");
-    Require(fragment.Package.Function.Single(candidate => String(fragment, candidate.Name) == "classifierName")
-            .ValueParameter.Count == 0,
-        "classifierName<T> gained a source-visible witness parameter");
 }
 
 static void VerifyKlibClassSupertypes(string path, string className, IReadOnlyList<string> expectedNames)
@@ -2542,7 +2560,9 @@ static void VerifyOwnershipDll(string path)
     var shadowParameters = md.GetTypeDefinition(shadowEntry).GetGenericParameters()
         .Select(h => md.GetString(md.GetGenericParameter(h).Name))
         .ToArray();
-    Require(shadowParameters.Length == 4 && shadowParameters.Distinct(StringComparer.Ordinal).Count() == 4,
+    // The outer scalar needs no storage companion; Entry declares T and its own storage slot.
+    Require(md.GetTypeDefinition(shadowOwner).GetGenericParameters().Count == 1 && shadowParameters.Length == 3 &&
+            shadowParameters.Distinct(StringComparer.Ordinal).Count() == shadowParameters.Length,
         "shadowed inner type-parameter names collapsed distinct CLR generic slots");
     Require(shadowParameters[0].StartsWith("dotkt$outer", StringComparison.Ordinal),
         "captured outer generic slot does not use its compiler-owned physical name");
@@ -2555,7 +2575,8 @@ static void VerifyOwnershipDll(string path)
     var sparseSuspendSm = md.GetTypeDefinition(sparseSuspendOwner).GetNestedTypes().Single(h =>
         md.GetString(md.GetTypeDefinition(h).Name).Contains("$sm", StringComparison.Ordinal));
     var sparseSuspendParams = md.GetTypeDefinition(sparseSuspendSm).GetGenericParameters().ToArray();
-    Require(sparseSuspendParams.Length == 3,
+    Require(sparseSuspendParams.Length == 2 &&
+            sparseSuspendParams.Length == md.GetTypeDefinition(sparseSuspendOwner).GetGenericParameters().Count,
         "generic-owner suspend lambda did not capture the complete owner parameter prefix");
     var sparseCapturedBounds = md.GetGenericParameter(sparseSuspendParams[0]).GetConstraints()
         .Select(handle => TypeName(md, md.GetGenericParameterConstraint(handle).Type)).ToArray();

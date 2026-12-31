@@ -48,6 +48,16 @@ suspend fun refresh(): Unit       // CLR signature: Task refresh()
   implemented. Add the separate `dotktx.coroutines` library for structured concurrency APIs
   such as `Job`, `CoroutineScope`, `launch`, and `async`; they are not bundled in the stdlib.
 
+For a [supported concrete callback](#passing-a-callback-from-c), a suspend
+function value is a delegate, not an already started task. For example,
+`suspend () -> Int` maps to `Func<Task<int>>` and `suspend (Int) -> Unit`
+maps to `Func<int, Task>`. Passing the delegate does not run the operation.
+Each invocation calls it once. The returned task represents completion or
+failure; a callback may be nullable, but must not return a null task.
+Kotlin clients keep their original suspend function values. This projection
+applies to direct slots. A function value returned *inside* the task of a
+named suspend function retains its existing representation.
+
 ## Generics are real (reified) — and that mostly helps
 
 The CLR keeps physical type arguments at runtime, but those arguments do not always identify the
@@ -59,6 +69,25 @@ predicate; it follows captured lambdas, SAMs, suspend lambdas, delegates, and ob
 restriction on passing a non-reified type parameter into a reified function. `inline` is
 otherwise a no-op unless you pass a lambda literal (then it's really inlined, including non-local
 `return`, even cross-module).
+
+When a reified function has a [scalar C# entry](#calling-generic-methods-from-c),
+pass just its type arguments and values. For example, call
+`ApiKt.matches<int?>(null)` for `inline fun <reified T> matches(value: Any?): Boolean`.
+`int?` admits null; `string` and `string?` both mean a non-null Kotlin String
+because CLR type arguments do not retain nullable reference annotations.
+A foreign generic type keeps its CLR arguments, not Kotlin use-site variance.
+For a constructed DotKt type the CLR token does not identify which arguments
+are Kotlin arguments, so the reflected type omits them. For Kotlin-specific
+type projections, call from Kotlin.
+
+- `T : Any` projects as C# `notnull`. This is a nullable-analysis constraint,
+  not a runtime guard or a restriction to reference types.
+- For `E : Enum<E>`, the C# entry accepts CLR enums (`where E : struct, Enum`).
+  Use the Kotlin entry for class-based rich enums.
+- A bound such as `T : Number` has no equivalent CLR base class. Where Kotlin
+  provides an exact runtime type test, the reified entry checks the type
+  argument before executing the body. For example, `numeric<int>(42)` works;
+  `numeric<string>("text")` compiles in C# but throws `ArgumentException`.
 
 ## Collections use BCL storage and Kotlin type metadata
 
@@ -104,6 +133,42 @@ other CLR value types (including `Int?`), Kotlin collections, and explicit
 `value is Box<*>` recognizes any construction of `Box`; reading or writing
 its properties requires a concrete construction. Other Kotlin types in the
 same assembly keep their existing Kotlin ABI.
+
+## Calling generic methods from C#
+
+For a declaration such as `fun <T> echo(value: T): T = value`, use
+`ApiKt.echo(42)` or `ApiKt.echo<string>("text")`. The public C# signature
+uses one CLR type argument per Kotlin type parameter. Kotlin consumers use
+a separate compiler entry that can carry different storage types.
+
+This projection covers static and final methods on non-generic owners with
+direct scalar type parameters, when the constraints and storage slots can
+be represented by the supplied CLR types. It does not cover virtual slots,
+nested uses of a type parameter, or signatures that collide with another
+declaration. For a Kotlin `T : Comparable<T>` bound the projected method
+requires `System.IComparable<T>`. A CLR enum satisfies only the non-generic
+interface and therefore cannot be supplied through that entry. Kotlin
+callers retain the Kotlin constraint.
+
+C# performs normal overload resolution, including type inference. For
+example, with both `pick(object)` and `pick<T>(T)`, `pick(42)` selects the
+generic overload. Write `pick((object)42)` to select the non-generic one.
+
+## Passing a callback from C#
+
+For `fun visit(block: (String?) -> Unit)`, call
+`ApiKt.visit(text => Console.WriteLine(text ?? "empty"))`.
+The C# parameter is `Action<string?>`; a nullable callback is
+`Action<string?>?`. A callback such as `(Int) -> Int` uses `Func<int, int>`.
+
+This entry is available for non-generic static and final methods on
+non-generic owners with representable scalar callback slots and no signature
+collision. An array passed or returned alongside the callback keeps its
+existing CLR signature. Arrays and nested functions within the callback
+are not projected. Types
+without a single CLR representation, such as Kotlin `CharSequence`,
+can still require `object`. Conversion can wrap a delegate; do not rely on
+reference equality after passing it across the boundary.
 
 ## `value class` is a real class
 

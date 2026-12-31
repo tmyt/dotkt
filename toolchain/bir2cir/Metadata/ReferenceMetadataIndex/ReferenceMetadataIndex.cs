@@ -647,9 +647,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var matches = members.Where(member => member.IsStatic == isStatic && member.DeclarationId != null
             && (member.DeclarationSourceName ?? member.Name) == name
             && (member.NullableFrame?.SourceArity ?? member.MethodArity) == sourceArity
-            && member.ParamCount == sourceParameters.Count).Where(member => {
+            && member.SourceParameterCount == sourceParameters.Count).Where(member => {
                 var parameters = member.DeclarationSemanticParams ?? member.KotlinParameterTypes ?? member.ParamTypeNodes;
-                return parameters != null && parameters.Select((parameter, index) =>
+                return parameters != null && parameters.Take(member.SourceParameterCount).Select((parameter, index) =>
                     SourceDeclarationDescribesCall(member.DeclarationSemanticParams == null
                         ? member.NullableGenericParams?[index] ?? parameter : parameter,
                         sourceParameters[index])).All(match => match);
@@ -3291,8 +3291,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Late bridge selection compares physical constraints, even while local declarations still use Kotlin
     // classifier names. Lower both sides into the same vocabulary; early semantic selection remains exact.
-    internal TypeNode PhysicalConstraintType(TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(
-        BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(this), typeArg: true));
+    internal TypeNode PhysicalConstraintType(TypeNode type) =>
+        PhysicalConstraintType(type, new BirTypeLowering.PhysicalTypeContext(this));
+    static TypeNode PhysicalConstraintType(TypeNode type, BirTypeLowering.PhysicalTypeContext context) =>
+        BirTypeLowering.CanonicalPhysicalSlotType(BirTypeLowering.LowerPhysicalType(type, context, typeArg: true));
 
     // Initial selection for a compiler-authored static operation. The producer
     // supplies its exact TypeDef; only the overload on that provider is open.
@@ -4881,6 +4883,10 @@ sealed record UnavailableReferenceMethod(DeclaringReference Owner, int Token,
 // `Iterator<!0>` in the second, and only the second says what the call site's type argument completes.
 sealed record MemberBinding(string Owner, string Name, int ParamCount, string Intrinsic, bool IsAbstract, bool IsStatic, int PropertyAccess = 0, string PropertyName = null, int[] ByrefPositions = null, bool Suspend = false, bool Conv = false, TypeNode ConvTo = null, TypeNode ReturnType = null, int MethodArity = 0, TypeNode[] ParamTypeNodes = null, bool IsVirtual = false, TypeNode KotlinReturnType = null, TypeNode SuspendReturnType = null, TypeNode NullableGenericRet = null, TypeNode[] NullableGenericParams = null, TypeNode ReturnTypeNode = null, int MetadataToken = 0, string SourcePropertyName = null, string AccessorKind = null, string AssociatedPropertyName = null, bool IsPropertyBridge = false, bool IsPublic = false, string PropertyAssociation = null, string SourcePropertyAssociation = null, string SourceMethodName = null, BirTypeParameter[] MethodTypeParams = null, string DeclarationId = null, string DeclarationSourceName = null, string DeclarationPhysicalOwner = null, TypeNode[] DeclarationSemanticParams = null, TypeNode DeclarationSemanticReturn = null, string ArrayFactoryKind = null, string ArrayFactoryElementHint = null, int CountStart = -1, int CountEnd = -1, int[] SemanticReifiedTypeParameterIndices = null, int[] NullableWitnessTypeParameterIndices = null, TypeNode[] KotlinParameterTypes = null, string InnerConstructorOwner = null, string InnerConstructorDeclaration = null, int[] InnerConstructorTypeArguments = null, BirTypeParameter[] SemanticMethodTypeParams = null, NullableRepresentationFrame NullableFrame = null)
 {
+    // Match the source module index: the witness tail is physically present
+    // on the MethodDef but never an argument of a Kotlin operation.
+    public int SourceParameterCount => ParamCount - (NullableWitnessTypeParameterIndices?.Length ?? 0);
+
     // Capture the selected reference MethodDef while scanning it. A local type may shadow its owner
     // during stdlib self-compilation; resolving that owner again is not declaration identity.
     public DeclaringReference DeclaringReference { get; init; }

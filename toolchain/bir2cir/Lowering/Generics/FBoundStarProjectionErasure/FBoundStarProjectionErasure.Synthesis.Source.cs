@@ -27,12 +27,12 @@ static partial class FBoundStarProjectionErasure
         var seen = new HashSet<string>(StringComparer.Ordinal);
         if (definition.Methods.HasValue)
         {
-            var originals = definition.Methods.Value.ToArray();
-            var collisions = originals.Where(method => !method.Static.OrDefault())
+            var originals = definition.Methods.Value.Where(method => !method.Static.OrDefault()
+                && !NullableRepresentationViews.IsPrivateBodyEntry(method)).ToArray();
+            var collisions = originals
                 .GroupBy(SourceMethodKey).Where(group => group.Count() > 1).SelectMany(group => group).ToHashSet();
             foreach (var method in originals)
             {
-                if (method.Static.OrDefault()) continue;
                 var requiresBridge = ContainsOwnerTvInSourceSignature(method)
                     || method.Vis.OrDefault() is not (null or "public") || method.ExplicitClrName.HasValue
                     || collisions.Contains(method);

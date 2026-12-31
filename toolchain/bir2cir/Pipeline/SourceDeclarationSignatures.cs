@@ -171,7 +171,11 @@ sealed class SourceDeclarationSignatures
     internal BirFileDeclaration[] Capture(IReadOnlyList<BirFileDeclaration> roots)
     {
         static OptionalField<BirTypeParameter[]> MarkFrame(OptionalField<BirTypeParameter[]> frame) =>
-            frame.HasValue ? frame.Value.Select(parameter => parameter with { SlotBinderOrigin = new() }).ToArray() : frame;
+            frame.HasValue ? frame.Value.Select(parameter => parameter with {
+                SlotBinderOrigin = new() {
+                    Unconstrained = parameter.Constraints.OrEmpty().Length == 0 && parameter.SpecialConstraints.OrEmpty().Length == 0,
+                },
+            }).ToArray() : frame;
         static SlotBinderOrigin[] Origins(OptionalField<BirTypeParameter[]> frame) =>
             frame.OrEmpty().Select(parameter => parameter.SlotBinderOrigin).ToArray();
 

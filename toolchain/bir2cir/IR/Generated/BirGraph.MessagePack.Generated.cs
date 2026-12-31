@@ -10786,11 +10786,12 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         ulong seen = 0;
         OptionalField<string> field0 = default;
         OptionalField<BirFunctionDeclaration> field1 = default;
+        OptionalField<BirLexicalBinder[]> field2 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 2); if (IrMessagePack.ReadString(ref reader) != "localFun") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 3); if (IrMessagePack.ReadString(ref reader) != "localFun") throw new FormatException(); break;
                 case "id":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
@@ -10798,6 +10799,10 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                 case "decl":
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TryReadNil() ? OptionalField<BirFunctionDeclaration>.Null : OptionalField<BirFunctionDeclaration>.Of(ReadBirFunctionDeclaration(ref reader, bindings));
+                    break;
+                case "binders":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<BirLexicalBinder[]>.Null : OptionalField<BirLexicalBinder[]>.Of(ReadArray<BirLexicalBinder>(ref reader, (ref MessagePackReader reader) => ReadBirLexicalBinder(ref reader, bindings)));
                     break;
                 default: throw new FormatException();
             }
@@ -10807,6 +10812,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         {
             Id = field0,
             Decl = field1,
+            Binders = field2,
         };
     }
 
@@ -10814,7 +10820,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirLocalFunction(ref MessagePackWriter writer, BirLocalFunction value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.Id.IsPresent ? 1 : 0) + (value.Decl.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.Id.IsPresent ? 1 : 0) + (value.Decl.IsPresent ? 1 : 0) + (value.Binders.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("localFun");
         if (value.Id.IsPresent)
@@ -10833,6 +10839,20 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 WriteBirFunctionDeclaration(ref writer, value.Decl.Value, depth + 1, bindings);
+            }
+        }
+        if (value.Binders.IsPresent)
+        {
+            writer.Write("binders");
+            if (value.Binders.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.Binders.Value.Length);
+                foreach (var item0 in value.Binders.Value)
+                {
+                    WriteBirLexicalBinder(ref writer, item0, depth + 1 + 1, bindings);
+                }
             }
         }
     }
@@ -15935,21 +15955,22 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<bool> field30 = default;
         OptionalField<string> field31 = default;
         OptionalField<string> field32 = default;
-        OptionalField<SourceTypeFacts> field33 = default;
-        OptionalField<OwnerConstraintDispatchBounds> field34 = default;
-        OptionalField<bool> field35 = default;
-        OptionalField<BirStaticCarrier> field36 = default;
-        OptionalField<BirCompanionCarrier> field37 = default;
-        OptionalField<SourceTypeFacts> field38 = default;
-        OptionalField<bool> field39 = default;
-        OptionalField<SourceTypeVector> field40 = default;
-        OptionalField<bool> field41 = default;
+        OptionalField<int> field33 = default;
+        OptionalField<SourceTypeFacts> field34 = default;
+        OptionalField<OwnerConstraintDispatchBounds> field35 = default;
+        OptionalField<bool> field36 = default;
+        OptionalField<BirStaticCarrier> field37 = default;
+        OptionalField<BirCompanionCarrier> field38 = default;
+        OptionalField<SourceTypeFacts> field39 = default;
+        OptionalField<bool> field40 = default;
+        OptionalField<SourceTypeVector> field41 = default;
         OptionalField<bool> field42 = default;
         OptionalField<bool> field43 = default;
-        OptionalField<string> field44 = default;
-        OptionalField<BirTypeParameter[]> field45 = default;
-        OptionalField<TypeNode> field46 = default;
-        OptionalField<BirEnumEntryDeclaration[]> field47 = default;
+        OptionalField<bool> field44 = default;
+        OptionalField<string> field45 = default;
+        OptionalField<BirTypeParameter[]> field46 = default;
+        OptionalField<TypeNode> field47 = default;
+        OptionalField<BirEnumEntryDeclaration[]> field48 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -16086,65 +16107,69 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 32);
                     field32 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "kotlinSupertypesPre":
+                case "declaredTypeParameterCount":
                     Seen(ref seen, 1UL << 33);
-                    field33 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field33 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
+                case "kotlinSupertypesPre":
+                    Seen(ref seen, 1UL << 34);
+                    field34 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "_ownerConstraintDispatchBounds":
-                    Seen(ref seen, 1UL << 34);
-                    field34 = reader.TryReadNil() ? OptionalField<OwnerConstraintDispatchBounds>.Null : OptionalField<OwnerConstraintDispatchBounds>.Of(OwnerConstraintDispatchBounds.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, 1UL << 35);
+                    field35 = reader.TryReadNil() ? OptionalField<OwnerConstraintDispatchBounds>.Null : OptionalField<OwnerConstraintDispatchBounds>.Of(OwnerConstraintDispatchBounds.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "_syntheticFrameBound":
-                    Seen(ref seen, 1UL << 35);
-                    field35 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, 1UL << 36);
+                    field36 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "staticCarrier":
-                    Seen(ref seen, 1UL << 36);
-                    field36 = reader.TryReadNil() ? OptionalField<BirStaticCarrier>.Null : OptionalField<BirStaticCarrier>.Of(ReadBirStaticCarrier(ref reader, bindings));
+                    Seen(ref seen, 1UL << 37);
+                    field37 = reader.TryReadNil() ? OptionalField<BirStaticCarrier>.Null : OptionalField<BirStaticCarrier>.Of(ReadBirStaticCarrier(ref reader, bindings));
                     break;
                 case "companionCarrier":
-                    Seen(ref seen, 1UL << 37);
-                    field37 = reader.TryReadNil() ? OptionalField<BirCompanionCarrier>.Null : OptionalField<BirCompanionCarrier>.Of(ReadBirCompanionCarrier(ref reader, bindings));
+                    Seen(ref seen, 1UL << 38);
+                    field38 = reader.TryReadNil() ? OptionalField<BirCompanionCarrier>.Null : OptionalField<BirCompanionCarrier>.Of(ReadBirCompanionCarrier(ref reader, bindings));
                     break;
                 case "roundtripSupertypesPre":
-                    Seen(ref seen, 1UL << 38);
-                    field38 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, 1UL << 39);
+                    field39 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "roundtripTypeHeaderPending":
-                    Seen(ref seen, 1UL << 39);
-                    field39 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, 1UL << 40);
+                    field40 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "dotktKotlinMutableCollectionContract":
-                    Seen(ref seen, 1UL << 40);
-                    field40 = reader.TryReadNil() ? OptionalField<SourceTypeVector>.Null : OptionalField<SourceTypeVector>.Of(SourceTypeVector.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, 1UL << 41);
+                    field41 = reader.TryReadNil() ? OptionalField<SourceTypeVector>.Null : OptionalField<SourceTypeVector>.Of(SourceTypeVector.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "final":
-                    Seen(ref seen, 1UL << 41);
-                    field41 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "specialName":
                     Seen(ref seen, 1UL << 42);
                     field42 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "beforeFieldInit":
+                case "specialName":
                     Seen(ref seen, 1UL << 43);
                     field43 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "nestedIn":
+                case "beforeFieldInit":
                     Seen(ref seen, 1UL << 44);
-                    field44 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field44 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "nestedIn":
+                    Seen(ref seen, 1UL << 45);
+                    field45 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "capturedTypeParams":
-                    Seen(ref seen, 1UL << 45);
-                    field45 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 46);
+                    field46 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader, bindings)));
                     break;
                 case "underlying":
-                    Seen(ref seen, 1UL << 46);
-                    field46 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 47);
+                    field47 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "entries":
-                    Seen(ref seen, 1UL << 47);
-                    field47 = reader.TryReadNil() ? OptionalField<BirEnumEntryDeclaration[]>.Null : OptionalField<BirEnumEntryDeclaration[]>.Of(ReadArray<BirEnumEntryDeclaration>(ref reader, (ref MessagePackReader reader) => ReadBirEnumEntryDeclaration(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 48);
+                    field48 = reader.TryReadNil() ? OptionalField<BirEnumEntryDeclaration[]>.Null : OptionalField<BirEnumEntryDeclaration[]>.Of(ReadArray<BirEnumEntryDeclaration>(ref reader, (ref MessagePackReader reader) => ReadBirEnumEntryDeclaration(ref reader, bindings)));
                     break;
                 default: throw new FormatException();
             }
@@ -16185,21 +16210,22 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             ClrClassAbi = field30,
             DefinitionKey = field31,
             StdlibType = field32,
-            KotlinSupertypesPre = field33,
-            _ownerConstraintDispatchBounds = field34,
-            _syntheticFrameBound = field35,
-            StaticCarrier = field36,
-            CompanionCarrier = field37,
-            RoundtripSupertypesPre = field38,
-            RoundtripTypeHeaderPending = field39,
-            DotktKotlinMutableCollectionContract = field40,
-            Final = field41,
-            SpecialName = field42,
-            BeforeFieldInit = field43,
-            NestedIn = field44,
-            CapturedTypeParams = field45,
-            Underlying = field46,
-            Entries = field47,
+            DeclaredTypeParameterCount = field33,
+            KotlinSupertypesPre = field34,
+            _ownerConstraintDispatchBounds = field35,
+            _syntheticFrameBound = field36,
+            StaticCarrier = field37,
+            CompanionCarrier = field38,
+            RoundtripSupertypesPre = field39,
+            RoundtripTypeHeaderPending = field40,
+            DotktKotlinMutableCollectionContract = field41,
+            Final = field42,
+            SpecialName = field43,
+            BeforeFieldInit = field44,
+            NestedIn = field45,
+            CapturedTypeParams = field46,
+            Underlying = field47,
+            Entries = field48,
         };
     }
 
@@ -16207,7 +16233,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirClassDefinition(ref MessagePackWriter writer, BirClassDefinition value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Base.IsPresent ? 1 : 0) + (value.LocalClassifierName.IsPresent ? 1 : 0) + (value.CompanionCaptureOwner.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.Interfaces.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Ctors.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.StaticSemanticOwner.IsPresent ? 1 : 0) + (value.OuterTypeParamCount.IsPresent ? 1 : 0) + (value.OuterTypeParamOffset.IsPresent ? 1 : 0) + (value.KotlinCompanion.IsPresent ? 1 : 0) + (value.InheritedDefaultAccessors.IsPresent ? 1 : 0) + (value.InheritedDefaultMethods.IsPresent ? 1 : 0) + (value.InheritedClassMethods.IsPresent ? 1 : 0) + (value.IteratorImplementation.IsPresent ? 1 : 0) + (value.ClrEvents.IsPresent ? 1 : 0) + (value.ClrEventForwarders.IsPresent ? 1 : 0) + (value.EnumRich.IsPresent ? 1 : 0) + (value.RichEnum.IsPresent ? 1 : 0) + (value.ClrClassAbi.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0) + (value.StdlibType.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0) + (value._ownerConstraintDispatchBounds.IsPresent ? 1 : 0) + (value._syntheticFrameBound.IsPresent ? 1 : 0) + (value.StaticCarrier.IsPresent ? 1 : 0) + (value.CompanionCarrier.IsPresent ? 1 : 0) + (value.RoundtripSupertypesPre.IsPresent ? 1 : 0) + (value.RoundtripTypeHeaderPending.IsPresent ? 1 : 0) + (value.DotktKotlinMutableCollectionContract.IsPresent ? 1 : 0) + (value.Final.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.BeforeFieldInit.IsPresent ? 1 : 0) + (value.NestedIn.IsPresent ? 1 : 0) + (value.CapturedTypeParams.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.Entries.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Base.IsPresent ? 1 : 0) + (value.LocalClassifierName.IsPresent ? 1 : 0) + (value.CompanionCaptureOwner.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.Interfaces.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Ctors.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.StaticSemanticOwner.IsPresent ? 1 : 0) + (value.OuterTypeParamCount.IsPresent ? 1 : 0) + (value.OuterTypeParamOffset.IsPresent ? 1 : 0) + (value.KotlinCompanion.IsPresent ? 1 : 0) + (value.InheritedDefaultAccessors.IsPresent ? 1 : 0) + (value.InheritedDefaultMethods.IsPresent ? 1 : 0) + (value.InheritedClassMethods.IsPresent ? 1 : 0) + (value.IteratorImplementation.IsPresent ? 1 : 0) + (value.ClrEvents.IsPresent ? 1 : 0) + (value.ClrEventForwarders.IsPresent ? 1 : 0) + (value.EnumRich.IsPresent ? 1 : 0) + (value.RichEnum.IsPresent ? 1 : 0) + (value.ClrClassAbi.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0) + (value.StdlibType.IsPresent ? 1 : 0) + (value.DeclaredTypeParameterCount.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0) + (value._ownerConstraintDispatchBounds.IsPresent ? 1 : 0) + (value._syntheticFrameBound.IsPresent ? 1 : 0) + (value.StaticCarrier.IsPresent ? 1 : 0) + (value.CompanionCarrier.IsPresent ? 1 : 0) + (value.RoundtripSupertypesPre.IsPresent ? 1 : 0) + (value.RoundtripTypeHeaderPending.IsPresent ? 1 : 0) + (value.DotktKotlinMutableCollectionContract.IsPresent ? 1 : 0) + (value.Final.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.BeforeFieldInit.IsPresent ? 1 : 0) + (value.NestedIn.IsPresent ? 1 : 0) + (value.CapturedTypeParams.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.Entries.IsPresent ? 1 : 0));
         if (value.Name.IsPresent)
         {
             writer.Write("name");
@@ -16563,6 +16589,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 IrMessagePack.WriteString(ref writer, value.StdlibType.Value);
+            }
+        }
+        if (value.DeclaredTypeParameterCount.IsPresent)
+        {
+            writer.Write("declaredTypeParameterCount");
+            if (value.DeclaredTypeParameterCount.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.DeclaredTypeParameterCount.Value);
             }
         }
         if (value.KotlinSupertypesPre.IsPresent)
@@ -27003,6 +27038,76 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 writer.Write(value.Ec.Value);
+            }
+        }
+    }
+
+    internal BirLexicalBinder ReadBirLexicalBinder(ref MessagePackReader reader) => ReadBirLexicalBinder(ref reader, new BirLocalBindings.Reader());
+    BirLexicalBinder ReadBirLexicalBinder(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<TypeNode> field0 = default;
+        OptionalField<string> field1 = default;
+        OptionalField<int> field2 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "owner":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "identity":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "index":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirLexicalBinder
+        {
+            Owner = field0,
+            Identity = field1,
+            Index = field2,
+        };
+    }
+
+    internal void WriteBirLexicalBinder(ref MessagePackWriter writer, BirLexicalBinder value, int depth) => WriteBirLexicalBinder(ref writer, value, depth, new BirLocalBindings.Writer());
+    void WriteBirLexicalBinder(ref MessagePackWriter writer, BirLexicalBinder value, int depth, BirLocalBindings.Writer bindings)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Identity.IsPresent ? 1 : 0) + (value.Index.IsPresent ? 1 : 0));
+        if (value.Owner.IsPresent)
+        {
+            writer.Write("owner");
+            if (value.Owner.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Owner.Value, depth + 1);
+            }
+        }
+        if (value.Identity.IsPresent)
+        {
+            writer.Write("identity");
+            if (value.Identity.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.Identity.Value);
+            }
+        }
+        if (value.Index.IsPresent)
+        {
+            writer.Write("index");
+            if (value.Index.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.Index.Value);
             }
         }
     }

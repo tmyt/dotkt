@@ -105,8 +105,11 @@ static partial class NullableRepresentationMaterialization
                     (NullableRepresentationViews.TypeFacts(synthetic) ?? SourceTypeFacts.Empty).MergeNullableFrame(frame));
             }
         }
-        if (node is BirGraphNode && NullableRepresentationViews.MethodFrameId(node) is string id
-            && methods.TryGetValue(id, out var calledFrame) && calledFrame.RequiresMetadata)
+        var calledFrame = node is BirGraphNode && NullableRepresentationViews.MethodFrameId(node) is string id
+            ? methods.GetValueOrDefault(id)
+            : node is BirCallInstance inherited && inherited.Target.Kind.OrDefault() == "inherited"
+                ? selected?.MethodFrame : null;
+        if (calledFrame?.RequiresMetadata == true)
         {
             if (arguments == null) throw new InvalidOperationException("Nullable-frame call has no source type arguments");
             closedArguments = mapping.CloseMethod(calledFrame, arguments, qualifiedReified);
@@ -136,6 +139,10 @@ static partial class NullableRepresentationMaterialization
             if (NullableRepresentationDemand.ReifiedArrayTarget(node, role, type, mapping.ElementArgument) is { } arrayTarget)
                 return arrayTarget;
             if (NullableRepresentationDemand.IsOpenArrayComponent(node, role, type)) return mapping.ElementArgument(type);
+            // Classifier operands identify the declared type, not its value storage. In particular a
+            // private body can use erased storage even while it has the actual generic type in scope.
+            if (role == BirRepresentationRole.ValueType && type is TypeNode.Tv
+                && node is BirClassReference or BirEnumValues or BirEnumParse) return mapping.Argument(type);
             if (node is BirCallLocal or BirLocalFunctionReference && role == BirRepresentationRole.Declaration) return type;
             if (role == BirRepresentationRole.DeclaredMemberType)
                 return mapping.IsNativeField(node) ? (member ?? mapping).Argument(type)

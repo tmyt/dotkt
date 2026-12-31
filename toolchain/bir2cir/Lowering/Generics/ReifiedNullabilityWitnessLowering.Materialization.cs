@@ -161,24 +161,31 @@ static partial class ReifiedNullabilityWitnessLowering
         SourceBody(node.Body, new(methodWitnesses, typeWitnesses), walk);
     }
 
-    static IReadOnlyDictionary<int, IBirExpression> MaterializeSourceType(IBirTypeDeclaration type, int[] indices, TypeNode witnessType)
+    sealed record SourceTypeWitnesses(IReadOnlyDictionary<int, IBirExpression> Fields,
+        IReadOnlyDictionary<BirConstructor, Dictionary<int, IBirExpression>> ConstructorArguments);
+
+    static SourceTypeWitnesses MaterializeSourceType(IBirTypeDeclaration type, int[] indices, TypeNode witnessType)
     {
         var name = type.Name.OrDefault() ?? throw new InvalidOperationException("bir2cir: nullable-sensitive generated type has no name");
         var fields = type.Fields.OrEmpty().ToList();
         var witnesses = new Dictionary<int, IBirExpression>();
+        var constructorArguments = type.Ctors.OrEmpty().ToDictionary<BirConstructor, BirConstructor, Dictionary<int, IBirExpression>>(
+            ctor => ctor, _ => new(), ReferenceEqualityComparer.Instance);
         var used = fields.Select(field => field.Name.OrDefault()).Where(value => value != null).ToHashSet(StringComparer.Ordinal);
         foreach (var index in indices)
         {
             var storage = new BirFieldDeclaration { Name = SourceWitnessName(index, used), Type = BirGraphValue.CopyType(witnessType) };
             fields.Add(storage);
-            AppendSourceWitnessConstructors(type, name, storage);
+            AppendSourceWitnessConstructors(type, name, storage,
+                (ctor, witness) => constructorArguments[ctor].Add(index, new BirLocal { Binding = witness.Binding }));
             witnesses[index] = SourceWitnessField(name, storage);
         }
         type.Fields = fields.ToArray();
-        return witnesses;
+        return new(witnesses, constructorArguments);
     }
 
-    static void AppendSourceWitnessConstructors(IBirTypeDeclaration type, string name, BirFieldDeclaration storage)
+    static void AppendSourceWitnessConstructors(IBirTypeDeclaration type, string name, BirFieldDeclaration storage,
+        Action<BirConstructor, BirParameter> bind = null)
     {
         var field = storage.Name.Value;
         var constructors = type.Ctors.OrEmpty();
@@ -188,12 +195,14 @@ static partial class ReifiedNullabilityWitnessLowering
         {
             var witness = new BirParameter { Name = field, Type = BirGraphValue.CopyType(storage.Type.Value) };
             ctor.Params = ctor.Params.OrEmpty().Append(witness).ToArray();
+            bind?.Invoke(ctor, witness);
             if (ctor.ThisArgs.HasValue)
             {
                 ctor.ThisArgs = ctor.ThisArgs.Value.Append<IBirExpression>(new BirLocal { Binding = witness.Binding }).ToArray();
                 ctor.DelegationSig = ctor.DelegationSig.OrEmpty().Append(BirGraphValue.CopyType(storage.Type.Value)).ToArray();
             }
-            else ctor.Body = ctor.Body.OrEmpty().Append<IBirStatement>(LocalFieldDefinitions.Select(new BirSetField {
+            // Captured evidence predates construction, even when the base constructor dispatches to this type.
+            else ctor.PreStmts = ctor.PreStmts.OrEmpty().Prepend<IBirStatement>(LocalFieldDefinitions.Select(new BirSetField {
                 OwnerType = new TypeNode.Fqn(name), Recv = new BirThis(), Name = field, Value = new BirLocal { Binding = witness.Binding },
             }, storage)).ToArray();
         }

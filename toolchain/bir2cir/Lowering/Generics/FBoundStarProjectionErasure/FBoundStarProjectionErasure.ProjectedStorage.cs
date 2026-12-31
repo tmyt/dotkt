@@ -414,8 +414,11 @@ static partial class FBoundStarProjectionErasure
         }
         string Place(string name)
         {
+            // Lexical nesting alone does not capture the enclosing frame. An
+            // independent binder may receive !0 without being that owner's !0.
             if (definition(name) is not { } original || original.NestedIn.OrDefault() is not { } parent ||
-                !names.TryGetValue(parent, out var projectedParent)) return null;
+                !names.TryGetValue(parent, out var projectedParent) ||
+                original.CapturedTypeParams.OrEmpty().Length < prefix) return null;
             if (names.TryGetValue(name, out var projected)) return projected;
             projected = allocate("closure");
             names.Add(name, projected);
