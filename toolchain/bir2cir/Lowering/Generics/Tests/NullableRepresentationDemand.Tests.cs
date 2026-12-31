@@ -203,12 +203,10 @@ static partial class NullableRepresentationDemand
         // Static implementation demand propagates through calls without changing a fixed instance/virtual slot.
         var freeArray = Method("freeArray", new TypeNode.Fqn("kotlin.Unit"), new BirNewArraySized { Elem = NullableTv("method") });
         freeArray.Static = true;
-        freeArray.Vis = "private";
         var freeCaller = Method("freeCaller", new TypeNode.Fqn("kotlin.Unit"), new BirCallStatic {
             Target = BirStaticTarget.Kotlin("freeArray"), TypeArgs = new[] { Tv("method") },
         });
         freeCaller.Static = true;
-        freeCaller.Vis = "private";
         var fixedCaller = Method("fixedCaller", new TypeNode.Fqn("kotlin.Unit"), new BirCallStatic {
             Target = BirStaticTarget.Kotlin("freeCaller"), TypeArgs = new[] { Tv("method") },
         });
@@ -224,12 +222,6 @@ static partial class NullableRepresentationDemand
         Check(fixedDemand.Frame.PhysicalArity == 1
             && fixedDemand.Body.For("method", NullableRepresentationFrame.Role.NullableElement).SetEquals(new[] { 0 }),
             "static body-only propagation must not grow an instance dispatch slot");
-        freeCaller.Vis = "public";
-        var publishedDemand = Collect(new[] { freeFile }).Single().Methods.Single(m => ReferenceEquals(m.Declaration, freeCaller));
-        Check(publishedDemand.Frame.PhysicalArity == 1
-            && publishedDemand.Body.For("method", NullableRepresentationFrame.Role.NullableElement).SetEquals(new[] { 0 }),
-            "public static entry is independent of private callee body demand");
-        freeCaller.Vis = "private";
         freeCaller.Static = false;
         var instanceDemand = Collect(new[] { freeFile }).Single().Methods
             .Single(m => ReferenceEquals(m.Declaration, freeCaller));
@@ -243,7 +235,6 @@ static partial class NullableRepresentationDemand
             Target = BirStaticTarget.Kotlin("publishedThin"), TypeArgs = new[] { Tv("method") },
         });
         thinCaller.Static = true;
-        thinCaller.Vis = "private";
         var published = Collect(new[] { new BirFileDeclaration {
             FileClass = "PublishedFrame", Methods = new[] { publishedThin, thinCaller },
         } }, declaredMethods: new Dictionary<string, NullableRepresentationFrame> {
@@ -344,13 +335,13 @@ static partial class NullableRepresentationDemand
           {"name":"virtualUse","declarationId":"virtual-use","virtual":true,"typeParams":[{"name":"T"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
             {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"forward"},"typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
-          {"name":"forward","vis":"private","declarationId":"forward","typeParams":[{"name":"T"}],"params":[],
+          {"name":"forward","declarationId":"forward","typeParams":[{"name":"T"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
             {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"leaf"},"typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
-          {"name":"leaf","vis":"private","declarationId":"leaf","typeParams":[{"name":"T"}],"params":[],
+          {"name":"leaf","declarationId":"leaf","typeParams":[{"name":"T"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
             {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"storage-source"},"typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
-          {"name":"nullableForward","vis":"private","typeParams":[{"name":"T"}],"params":[],
+          {"name":"nullableForward","typeParams":[{"name":"T"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
             {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"storage-source"},"typeArgs":[
               {"t":"nullable","of":{"t":"tv","scope":"method","i":0}}]}}]}],
@@ -384,8 +375,9 @@ static partial class NullableRepresentationDemand
         var nullableUse = calls.Single(method => method.View.Name == "nullableForward");
         Check(nullableUse.Frame.StorageIndices.Count == 0
             && nullableUse.Frame.NullableStorageIndices.SequenceEqual(new[] { 0 })
-            && nullableUse.Frame.NullableIndices.SequenceEqual(new[] { 0 }),
-            "storage of a nullable argument demands nullable-storage alongside its ordinary nullable form");
+            && nullableUse.Body.Method.SetEquals(new[] { 0 })
+            && nullableUse.Frame.NullableIndices.Count == 0,
+            "a caller supplies nullable storage; the ordinary nullable argument is local to the implementation");
         var indirect = demands.Single(owner => owner.View.Name == "StorageIndirect");
         Check(indirect.Frame.StorageIndices.SequenceEqual(new[] { 0 })
             && indirect.Frame.NullableStorageIndices.SequenceEqual(new[] { 0 }), "type application fixed point retains roles");
@@ -398,7 +390,7 @@ static partial class NullableRepresentationDemand
             "method and owner source index zero remain independent");
         Check(root.StructurallyEquals(original), "role analysis does not rewrite declarations");
         var localRoot = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""
-        {"fileClass":"LocalStorage","methods":[{"name":"entry","vis":"private","typeParams":[{"name":"U"}],"params":[],
+        {"fileClass":"LocalStorage","methods":[{"name":"entry","typeParams":[{"name":"U"}],"params":[],
           "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
             {"k":"localFun","id":"local-storage","decl":{"name":"local","typeParams":[{"name":"T"}],
               "_syntheticTypeArgs":[{"t":"tv","scope":"method","i":0}],"params":[],

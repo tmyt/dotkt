@@ -1137,12 +1137,13 @@ sealed class Pipeline
                 aliasTransitions.AdmitMaterializedTypes(file, new[] { type });
                 genericRepresentations.AdmitMaterializedNativeTypes(file, new[] { type });
             });
+        void AdmitMaterializedTypes(BirFileDeclaration file, IReadOnlyList<IBirTypeDeclaration> appended)
+        {
+            aliasTransitions.AdmitMaterializedTypes(file, appended);
+            genericRepresentations.AdmitMaterializedNativeTypes(file, appended);
+        }
         FBoundStarProjectionErasure.RealizeCarriersSource(captured, carrierRealization, sharedCells,
-            (type, actual) => valueRepresentations.ComponentPredicate(type, actual),
-            (file, appended) => {
-                aliasTransitions.AdmitMaterializedTypes(file, appended);
-                genericRepresentations.AdmitMaterializedNativeTypes(file, appended);
-            });
+            (type, actual) => valueRepresentations.ComponentPredicate(type, actual), AdmitMaterializedTypes);
 
         if (!referenceBuild)
             foreach (var source in captured)
@@ -1199,13 +1200,26 @@ sealed class Pipeline
         }, BindBridgeMethods, aliasTransitions);
         ConstructedMemberReturnSubstitution.ApplyAll(captured);
 
+        var generatedTypeNames = carrierSurface.Demand;
+        generatedTypeNames.ReserveTypeNames(inventory.EmittedTypeFqns);
+        generatedTypeNames.ReserveTypeNames(SuspendColdLowering.SuspendModuleContext.CurrentTypeNames(captured));
+        if (appBuild && !referenceBuild)
+            clrScalarFacades.PrepareTaskCallbacks(captured,
+                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValueFqn, localTypes: inventory.EmittedTypeFqns),
+                generatedTypeNames.AllocateTypeName,
+                (file, adapter) => {
+                    currentDeclarations.GetSource(adapter);
+                    foreach (var ctor in adapter.Ctors.OrEmpty()) currentDeclarations.GetSource(ctor);
+                    BindBridgeMethods(adapter, adapter.Methods.Value);
+                    AdmitMaterializedTypes(file, new[] { adapter });
+                });
         var suspendTransitions = new SuspendColdLowering.SourcePipelineTransitions(captured,
             currentDeclarations, nativeProofs, genericRepresentations, aliasTransitions,
             RetireDeclaration, retiredDeclarations);
         var suspendModule = new SuspendColdLowering.SuspendModuleContext(captured, refs,
             inventory.EmittedTypeFqns, appBuild, localExistentialOwners, isValueFqn, signatures,
             scalarSlots.Parameters, carrierRealization.Declarations.PhysicalDeclarationSources,
-            suspendTransitions, SelectedStdlibDeclaration, _options.Diagnostic);
+            suspendTransitions, SelectedStdlibDeclaration, _options.Diagnostic, generatedTypeNames.AllocateTypeName);
         // Named Cold also runs in reference builds: the selected id|cold
         // MethodDef must exist in the reference twin before bodies are squashed.
         // Lambda bodies need no reference-build state-machine materialization.
@@ -1477,7 +1491,7 @@ sealed class Pipeline
             interfaceMarkers: valueRepresentations.InterfaceMarkers);
         declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
-                scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, signatures,
+                scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,
             appBuild ? (source, physical) => ClrGenericScalarFacades.Nominal(source, physical, surfaceCarriers,
                 finalCarrierTypes, surfaceTypes) : null);
         DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,

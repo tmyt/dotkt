@@ -16,9 +16,14 @@ static partial class NullableRepresentationDemand
         internal bool CanCaptureOwner => !IsLocal && View.Body != null
             && !View.Function.PayloadLift.OrDefault() && View.Function.Mods.OrDefault()?.Inline.OrDefault() != true;
         internal BirTypeParameter[] TypeParameters => View.Parameters.OrEmpty();
-        internal bool OwnsBodyFrame => IsLocal || View.CanExtendBodyFrame;
+        internal bool OwnsBodyFrame => IsLocal || !View.HasDispatchContract;
+        // Only the nullable companion is a function of the ordinary CLR
+        // argument. In particular the array element is selected by the caller:
+        // a bound or erased value type is not evidence of the actual component.
+        bool Carries(RepresentationRole role) => OwnsBodyFrame
+            && (role != RepresentationRole.Nullable || IsLocal || View.IsImplementationOrInline);
         IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
-            .Concat(OwnsBodyFrame ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
+            .Concat(Carries(role) ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
         internal NullableRepresentationFrame Frame => new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
             storageIndices: Indices(RepresentationRole.Storage), nullableStorageIndices: Indices(RepresentationRole.NullableStorage),
                 elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
@@ -243,7 +248,7 @@ static partial class NullableRepresentationDemand
                             // Kotlin type. Actual body and forwarding uses are scanned
                             // separately, including native, array and byref positions.
                             if (physical is TypeNode.Fqn { Name: "object" }
-                                && method.View.Function?.Vis.OrDefault() == "private" && method.View.CanExtendBodyFrame
+                                && method.View.Function?.Vis.OrDefault() == "private" && method.OwnsBodyFrame
                                 && method.TypeParameters[variable.I].SlotBinderOrigin?.Unconstrained == true) return;
                             method.Signature.Add(variable, RepresentationRole.Storage);
                         }

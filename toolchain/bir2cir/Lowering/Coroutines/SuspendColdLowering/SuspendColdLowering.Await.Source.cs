@@ -57,8 +57,10 @@ static partial class SuspendColdLowering
                 BirCallInstance call => call.AwaitResult.OrDefault(), BirCallStatic call => call.AwaitResult.OrDefault(), _ => null,
             };
             var resultType = CloseAwaitTemplate(declaredResult ?? UnitTn, awaitableType, methodArguments);
-            var hasResult = resultType is not TypeNode.Fqn { Name: "kotlin.Unit" };
             var chain = configured ? plan.Configured : plan.Direct;
+            // A generic GetResult can return a real Unit reference, including
+            // null. Only a void MethodDef permits discarding the result.
+            var hasResult = chain.ReturnsValue;
             var awaiterType = CloseAwaitTemplate(chain.AwaiterTemplate, awaitableType, methodArguments);
             var receiver = source is BirCallInstance callInstance ? callInstance.Recv.OrDefault() : arguments.FirstOrDefault();
             var awaitable = Rewrite(receiver, output, awaitableType);

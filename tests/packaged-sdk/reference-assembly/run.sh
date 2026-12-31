@@ -35,6 +35,26 @@ fun <T> echo(value: T): T {
     check(queue.Dequeue() == null && queue.Dequeue() == value)
     return value
 }
+fun passAction(callback: (String?) -> Unit): (String?) -> Unit = callback
+fun passOptional(callback: ((String?) -> Unit)?): ((String?) -> Unit)? = callback
+fun passNumber(callback: (Int) -> Int): (Int) -> Int = callback
+fun acceptAction(callback: (String?) -> Unit) = callback(null)
+fun visit(items: Array<String>, callback: (String?) -> Unit): Array<String> {
+    callback(items[0])
+    return items
+}
+fun makeAction(prefix: String): (String?) -> Unit = { value ->
+    if (value != null) throw System.InvalidOperationException(prefix + value)
+}
+fun passSuspend(block: suspend () -> Int): suspend () -> Int = block
+fun passOptionalUnit(block: (suspend (Int) -> Unit)?): (suspend (Int) -> Unit)? = block
+suspend fun useSuspend(block: suspend () -> Int): Int = block()
+fun optionalResult(block: suspend (CharSequence) -> Unit?): suspend (CharSequence) -> Unit? = block
+class CallbackOwner {
+    enum class Phase { READY }
+    fun roundtrip(block: (Phase?) -> Unit): (Phase?) -> Unit = block
+}
+
 inline fun <reified T> matches(value: Any?): Boolean = value is T
 inline fun <reified T : Number> numeric(value: T): T = value
 inline fun <reified E : Enum<E>> parse(name: String): E = enumValueOf<E>(name)
@@ -254,6 +274,16 @@ private fun <E> checkErasedBox(values: Array<Any?>) {
     check(star === box && star.value === values && star.accesses == 1)
 }
 
+private fun checkCallbacks() {
+    var calls = 0
+    val action: (String?) -> Unit = refprobe.passAction { value -> check(value == null); calls++ }
+    refprobe.acceptAction(action)
+    check(calls == 1 && refprobe.passOptional(null) == null)
+    check(refprobe.passNumber { it + 1 }(41) == 42)
+    val deferred: suspend () -> Int = { 42 }
+    check(refprobe.passSuspend(deferred) === deferred)
+}
+
 fun main() {
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
@@ -277,6 +307,7 @@ fun main() {
     val written = replaceCell(replacement = next(), cell = kotlin.clr.byref(slot))
     check(calls == 1 && slot === written && slot.n == 17)
     checkErasedBox<String>(arrayOf<Any?>("retained"))
+    checkCallbacks()
     val inherited = InheritedEcho()
     // Kotlin dispatch, including super, must not cast the original Object[] to String[].
     check(refprobe.preservesErasedArray(inherited) && inherited.overrideCalls == 1 && inherited.baseCalls == 1)
@@ -290,7 +321,9 @@ using System.IO;
 using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Threading.Tasks;
 using refprobe;
+using Phase = refprobe.CallbackOwner.Phase;
 
 // CLR type arguments are the only evidence a C# caller supplies.
 var description = DefaultsKt.describe<string, int?>();
@@ -344,6 +377,8 @@ if (current != 7 || mutable.accesses != 4)
     throw new Exception("The typed CLR getter must observe the Kotlin write through the same body.");
 
 CheckVirtualEcho();
+CheckCallbacks();
+await CheckSuspendCallbacks();
 if (args.Length == 0) return; // Same client, replacement implementation only.
 using var stream = File.OpenRead(args[0]);
 using var pe = new PEReader(stream);
@@ -398,6 +433,76 @@ if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribut
     !implPlacement.Any(row => row.Attribute == "KotlinDotKtAbiAttribute") ||
     !refPlacement.SequenceEqual(implPlacement))
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
+
+#nullable enable
+static async Task CheckSuspendCallbacks()
+{
+    int calls = 0;
+    var pending = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+    Func<Task<int>> operation = ApiKt.passSuspend(() => { calls++; return pending.Task; });
+    if (calls != 0) throw new Exception("Storing a suspend value started it.");
+    var result = operation();
+    if (result.IsCompleted) throw new Exception("The callback did not await its input.");
+    pending.SetResult(42);
+    if (await result.WaitAsync(TimeSpan.FromSeconds(10)) != 42 ||
+        await ApiKt.useSuspend(operation).WaitAsync(TimeSpan.FromSeconds(10)) != 42 || calls != 2)
+        throw new Exception("A callback invocation must start one fresh operation.");
+    Func<int, Task>? action = ApiKt.passOptionalUnit(n => { calls += n; return Task.CompletedTask; });
+    await action!(3);
+    if (calls != 5 || ApiKt.passOptionalUnit(null) != null)
+        throw new Exception("Nullable callback and Unit result must be independent.");
+    var nullableResult = ApiKt.optionalResult(text =>
+        Task.FromResult<kotlin.Unit?>(text is string s && s == "text" ? null : throw new Exception("Lost text identity")));
+    if (await nullableResult("text") != null)
+        throw new Exception("A nullable Unit result must not be discarded.");
+    var failure = new InvalidOperationException("failed operation");
+    try {
+        await ApiKt.useSuspend(() => Task.FromException<int>(failure));
+        throw new Exception("Lost callback failure.");
+    } catch (InvalidOperationException ex) when (ReferenceEquals(ex, failure)) { }
+}
+
+static void CheckCallbacks()
+{
+    var inputs = new List<string?>();
+    Action<string?> action = ApiKt.passAction((string? item) => inputs.Add(item));
+    action(null);
+    Action<string?>? optional = ApiKt.passOptional(action);
+    optional?.Invoke("optional");
+    ApiKt.acceptAction(action);
+    if (ApiKt.passOptional(null) is not null || !inputs.SequenceEqual(new string?[] { null, "optional", null }))
+        throw new Exception("Action callbacks must preserve nullability, arguments, and call counts.");
+
+    string[] items = ["sibling"];
+    if (!ReferenceEquals(ApiKt.visit(items, action), items) || inputs.Last() != "sibling")
+        throw new Exception("An unchanged array slot must not change the callback or copy the array.");
+
+    var phases = new List<Phase?>();
+    Action<Phase?> phaseAction = new CallbackOwner().roundtrip(phases.Add);
+    phaseAction(null);
+    phaseAction(Phase.READY);
+    if (!phases.SequenceEqual(new Phase?[] { null, Phase.READY }))
+        throw new Exception("The instance callback must preserve nullable enum arguments.");
+
+    int calls = 0;
+    Func<int, int> increment = ApiKt.passNumber(item => { calls++; return item + 1; });
+    if (increment(41) != 42 || calls != 1)
+        throw new Exception("The typed integer callback must run once.");
+
+    var failure = new InvalidOperationException("C# callback");
+    try {
+        ApiKt.acceptAction(_ => throw failure);
+        throw new Exception("The callback exception did not propagate.");
+    } catch (InvalidOperationException actual) when (ReferenceEquals(actual, failure)) { }
+
+    Action<string?> fromKotlin = ApiKt.makeAction("Kotlin callback: ");
+    fromKotlin(null);
+    try {
+        fromKotlin("failed");
+        throw new Exception("The Kotlin-created action did not execute.");
+    } catch (InvalidOperationException actual) when (actual.Message == "Kotlin callback: failed") { }
+}
+#nullable restore
 
 static void CheckVirtualEcho()
 {
@@ -646,7 +751,7 @@ dotnet "$exe" | tee "$ws/kotlin-original.log"
 grep -Fxq 'witness:unused' "$ws/kotlin-original.log"
 
 # Compile against both reference images, without rebuilding the already validated Kotlin projects.
-build csharp "$ws/csharp/Consumer.csproj" -p:UseSharedCompilation=false -p:BuildProjectReferences=false
+build csharp "$ws/csharp/Consumer.csproj" -p:UseSharedCompilation=false -p:BuildProjectReferences=false -p:WarningsAsErrors=nullable
 grep -F '/reference:' "$ws/csharp.log" | grep -F "$ref" >/dev/null
 grep -F '/reference:' "$ws/csharp.log" | grep -F "$exe_ref" >/dev/null
 cmp "$exe" "$ws/csharp/bin/Debug/net10.0/KotlinConsumer.dll"
