@@ -83,7 +83,8 @@ static partial class ClosureSynthesis
                 if (conversion.Type.OrDefault() is not TypeNode.Fqn target || refs?.IsClrDelegate(target) != true
                     || !conversion.E.HasValue)
                     throw new InvalidOperationException("SAM conversion has no projected CLR delegate target or operand");
-                if (ClrMemberResolution.MarkDelegateSlot((BirGraphValue)conversion.E.Value, target, refs, new HashSet<string>(), sourceProjection: true))
+                if (!BirTypeLowering.IsWideFunction(conversion.FuncType.OrDefault())
+                    && ClrMemberResolution.MarkDelegateSlot((BirGraphValue)conversion.E.Value, target, refs, new HashSet<string>(), sourceProjection: true))
                 {
                     node = (BirGraphValue)conversion.E.Value;
                     slot.Replace(node);
@@ -166,7 +167,7 @@ static partial class ClosureSynthesis
         }
     }
 
-    static BirNewClosure LowerClrDelegateSam(BirNewSam node, ReferenceMetadataIndex refs)
+    static BirGraphValue LowerClrDelegateSam(BirNewSam node, ReferenceMetadataIndex refs)
     {
         var source = node.SynthClass.Value;
         if (ProjectedDelegateSamTarget(source.Interfaces.OrEmpty(), source.Methods.OrEmpty().Length, refs) is not { } target
@@ -184,6 +185,11 @@ static partial class ClosureSynthesis
                 _syntheticFrameBound = source._syntheticFrameBound,
             },
         };
+        // The synthetic body remains the selected typed callable. At wide
+        // arity its natural Kotlin closure has a vector entry, so keep the
+        // explicit CLR conversion instead of retargeting that construction.
+        if (BirTypeLowering.IsWideFunction(closure.FuncType.Value))
+            return new BirSamConversion { Type = target, FuncType = closure.FuncType, E = closure };
         ClrMemberResolution.MarkDelegateSlot(closure, target, refs, new HashSet<string>(), sourceProjection: true);
         return closure;
     }

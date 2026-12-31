@@ -2,7 +2,7 @@
 
 package kotlin.collections
 
-import System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute
+import System.Diagnostics.CodeAnalysis.DynamicDependencyMemberTypesTypeNameAssemblyName as DynamicDependencyByName
 import System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes
 import DotKt.Runtime.CompilerServices.StarProjectionType
 import DotKt.Runtime.CompilerServices.invokeObservedInterface
@@ -46,7 +46,7 @@ internal fun clrMapViewPreference(key: Any?, keyVariance: Int, value: Any?, valu
 // A view is a preference, not an invariant cast. Preserve partial source constraints and
 // choose an exact or uniquely compatible implemented face; a sole actual face remains usable
 // through Kotlin's erased views. Argument values and reflection order never choose a face.
-@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IDictionary`2", "System.Runtime")
+@DynamicDependencyByName(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IDictionary`2", "System.Runtime")
 private fun nativeMapView(source: Any, preferred: ClrNativeMapViewPreference?, failOnAmbiguity: Boolean = true): StarProjectionType? {
     var match: StarProjectionType? = null
     var ambiguous = false
@@ -156,7 +156,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
         else invokeObservedInterface(erasedProjectedMethod(view!!, "Remove", 1), source, arrayOf(k))
     }
 
-    @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.ICollection`1", "System.Runtime")
+    @DynamicDependencyByName(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.ICollection`1", "System.Runtime")
     fun rawClear() {
         if (raw != null) { raw.rawClear(); return }
         if (direct != null) { (source as DictionaryCollection<ClrAuthoredMapPair<K, V>>).Clear(); return }

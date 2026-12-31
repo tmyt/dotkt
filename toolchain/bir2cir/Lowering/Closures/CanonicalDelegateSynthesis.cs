@@ -84,20 +84,7 @@ static class CanonicalDelegateSynthesis
     static CirTypeDeclaration Delegate(string family, int kotlinArity, bool returnsValue, int methodSlot)
     {
         var genericArity = kotlinArity + (returnsValue ? 1 : 0);
-        var typeParams = new List<CirTypeParameter>();
-        var parameters = new List<CirParameter>();
-        for (var i = 0; i < kotlinArity; i++)
-        {
-            typeParams.Add(new CirTypeParameter { Name = "T" + (i + 1), Variance = "in" });
-            parameters.Add(new CirParameter
-            {
-                Name = "p" + (i + 1), Type = new TypeNode.Tv("type", i),
-            });
-        }
-        if (returnsValue) typeParams.Add(new CirTypeParameter { Name = "TResult", Variance = "out" });
-
-        return PhysicalDelegateDeclarations.Define(Ns + family + "`" + genericArity, "public", typeParams.ToArray(),
-            parameters.ToArray(), returnsValue ? new TypeNode.Tv("type", genericArity - 1) : new TypeNode.Fqn("System.Void"),
-            shared: true, methodSlot: methodSlot);
+        return PhysicalDelegateDeclarations.DefineVariantDelegate(Ns + family + "`" + genericArity, kotlinArity,
+            returnsValue, methodSlot, shared: true);
     }
 }

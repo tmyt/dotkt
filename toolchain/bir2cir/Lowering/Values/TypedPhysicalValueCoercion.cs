@@ -363,9 +363,11 @@ static partial class TypedPhysicalValueCoercion
         for (var i = 0; i < expressions.Length; i++) expressions[i] = Expression(Rewrite(Graph(expressions[i]), scope, index));
     }
 
-    static BirCast Cast(BirGraphValue expression, TypeNode type) => new() { Type = type, E = Field(Expression(expression)) };
+    static BirCast Cast(BirGraphValue expression, TypeNode type) => new() { Type = type, E = Field(Expression(expression)),
+        WideFunctionValueArity = Underlying(type) is TypeNode.Fqn { Name: BirTypeLowering.WideFunction }
+            ? expression.WideFunctionValueArity : null };
     static IBirExpression CoerceExpression(IBirExpression value, TypeNode target, Scope scope, Index index, TypeNode selected = null,
-        bool nativeExport = false)
+        bool nativeExport = false, bool preserveFunctionCarrier = false)
     {
         if (value == null) return null;
         if (target is TypeNode.ByRef or TypeNode.Mod && SignatureValueTypes.Of(target) is TypeNode.ByRef to)
@@ -395,7 +397,7 @@ static partial class TypedPhysicalValueCoercion
             if (RepresentationOperand(Graph(value), source, selected, index) is IBirExpression view)
                 return index.DelegateAdapters.AdaptFunctionView(index.Document, view, selectedFunction, slot, nativeExport: nativeExport);
         }
-        return Expression(Coerce(Graph(value), target, scope, index, nativeExport));
+        return Expression(Coerce(Graph(value), target, scope, index, nativeExport, preserveFunctionCarrier));
     }
 
     // A fixed ref slot cannot accept a covariant reference or a converted
@@ -464,7 +466,8 @@ static partial class TypedPhysicalValueCoercion
         return expression is BirThrowExpression or BirReturnExpression;
     }
 
-    static BirGraphValue Coerce(BirGraphValue value, TypeNode target, Scope scope, Index index, bool nativeExport = false)
+    static BirGraphValue Coerce(BirGraphValue value, TypeNode target, Scope scope, Index index, bool nativeExport = false,
+        bool preserveFunctionCarrier = false)
     {
         if (TransfersControl(value)) return value;
         target = SignatureValueTypes.Of(target);
@@ -474,8 +477,10 @@ static partial class TypedPhysicalValueCoercion
             && (Underlying(target) is TypeNode.Fn { Suspend: false }
                 || ArmNeedsConversion(conditional.Then.OrDefault()) || ArmNeedsConversion(conditional.Else.OrDefault())))
         {
-            if (conditional.Then.HasValue) conditional.Then = Field(CoerceExpression(conditional.Then.Value, target, scope, index, nativeExport: nativeExport));
-            if (conditional.Else.HasValue) conditional.Else = Field(CoerceExpression(conditional.Else.Value, target, scope, index, nativeExport: nativeExport));
+            if (conditional.Then.HasValue) conditional.Then = Field(CoerceExpression(conditional.Then.Value, target, scope, index,
+                nativeExport: nativeExport, preserveFunctionCarrier: preserveFunctionCarrier));
+            if (conditional.Else.HasValue) conditional.Else = Field(CoerceExpression(conditional.Else.Value, target, scope, index,
+                nativeExport: nativeExport, preserveFunctionCarrier: preserveFunctionCarrier));
             conditional.Type = target;
             return conditional;
         }
@@ -496,7 +501,7 @@ static partial class TypedPhysicalValueCoercion
         if (value is IBirExpression expression
             && index.DelegateAdapters?.AdaptUnitDelegateValue(index.LocalCarriers, index.Document, expression, got, target) is { } adapter)
             return Graph(adapter);
-        if (RepresentationOperand(value, got, target, index) is { } view) return Cast(view, target);
+        if (RepresentationOperand(value, got, target, index, preserveFunctionCarrier) is { } view) return Cast(view, target);
         return NeedsConversion(got, target, index) ? Cast(value, target) : value;
     }
 
@@ -530,9 +535,10 @@ static partial class TypedPhysicalValueCoercion
             throw new InvalidOperationException($"Cannot pass this location by reference: its CLR storage type '{FieldLegality.Render(storage)}' differs from the required pointee '{FieldLegality.Render(requested)}'");
     }
 
-    static BirGraphValue RepresentationOperand(BirGraphValue value, TypeNode source, TypeNode target, Index index)
+    static BirGraphValue RepresentationOperand(BirGraphValue value, TypeNode source, TypeNode target, Index index,
+        bool preserveFunctionCarrier = false)
     {
-        var view = FunctionViewOperand(value, source, target, index);
+        var view = preserveFunctionCarrier ? null : FunctionViewOperand(value, source, target, index);
         if (index.Boxes == null || index.ReferenceBuild || value == null || source == null
             || !NeedsBox(source, index.IsValue) || !IsReferenceSlot(target, index.IsValue)) return view;
         var slot = Underlying(ClrDeclarationMatching.StructuralNullable(source, index.References));
@@ -552,6 +558,10 @@ static partial class TypedPhysicalValueCoercion
     {
         if (index.References == null || index.ReferenceBuild || value == null || source == null) return null;
         var from = Underlying(source); var to = Underlying(target);
+        bool WideCarrier(TypeNode type) => type is TypeNode.Fqn { Name: BirTypeLowering.WideFunction } f
+            && index.References.SameNominalTypeDefinition(f,
+                index.References.CompilerRuntimePhysicalDeclaration(BirTypeLowering.WideFunction));
+        var fromWide = value.WideFunctionValueArity.HasValue && WideCarrier(from);
         if ((to is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" } or TypeNode.Tv)
             && value is IBirExpression produced && index.DelegateAdapters?.ImportNestedFunction(index.Document,
                 produced, SelectedFunctionResult(value), from) is {} imported)
@@ -566,7 +576,7 @@ static partial class TypedPhysicalValueCoercion
             && !ClrMemberResolution.SameDelegate(physical, delegateSlot, index.References)
             && ClrMemberResolution.PhysicalFunctionShape(index.References, physical) is { } native)
             return Graph(index.DelegateAdapters.AdaptFunctionView(index.Document, operand, selected, delegateSlot, native, nativeSource: true));
-        if (to is TypeNode.Tv slot && from != to && (from is TypeNode.Tv or TypeNode.Fn { Suspend: false }
+        if (to is TypeNode.Tv slot && from != to && (fromWide || from is TypeNode.Tv or TypeNode.Fn { Suspend: false }
             || from is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" }))
         {
             if (value is BirCallStatic { RuntimeStaticSlot: {
@@ -585,7 +595,7 @@ static partial class TypedPhysicalValueCoercion
             return RuntimeFunctionCall(RuntimeFunctionCall(value, null, index), next.DelegateParams.Count(), index);
         if (from is TypeNode.Tv && to is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" })
             return RuntimeFunctionCall(value, null, index);
-        if (from is TypeNode.Fn { Suspend: false } && to is TypeNode.Fqn nominal
+        if ((fromWide || from is TypeNode.Fn { Suspend: false }) && to is TypeNode.Fqn nominal && !WideCarrier(nominal)
             && !index.References.IsClrDelegate(nominal, includeDelegateBase: true))
             return RuntimeFunctionCall(value, null, index);
         return null;
@@ -734,7 +744,8 @@ static partial class TypedPhysicalValueCoercion
         foreach (var part in spread.Parts.OrEmpty())
             statements.Add(new BirExpressionStatement { Expr = ArrayRuntimeCall("appendProjectedSpread", Void,
                 [Object, Object, flag], Local(), CoerceExpression(part.E.Value, Object, scope, index,
-                    nativeExport: part.Spread.OrDefault()),
+                    nativeExport: part.Spread.OrDefault(),
+                    preserveFunctionCarrier: Graph(part.E.Value).WideFunctionValueArity.HasValue),
                 new BirConstant { Type = flag, Value = new BirLiteral.BooleanLiteral(part.Spread.OrDefault()) }) });
         var length = ArrayRuntimeCall("projectedSpreadSize", NativeIndex, [Object], Local());
         IBirExpression allocation = witness != null ? AllocateWithWitness(witness, vector, length, index)
@@ -851,11 +862,17 @@ static partial class TypedPhysicalValueCoercion
                     : TypedGenericArrayStorageLowering.Read(vector, position, element, index.References, node.ArrayReadWitness);
                 switch (node)
                 {
-                    case BirArrayGet read: return Graph(ReadAt(array, read.Index.Value));
+                    case BirArrayGet read:
+                        var loaded = Graph(ReadAt(array, read.Index.Value));
+                        loaded.WideFunctionValueArity = read.WideFunctionValueArity;
+                        return loaded;
                     case BirArraySet write: return plain
                         ? TypedGenericArrayStorageLowering.PlainClassAccess(array, write.Index.Value, write.Value.Value,
                             element, index.References)
-                        : TypedGenericArrayStorageLowering.Store(write, CoerceExpression(write.Value.Value, Object, scope, index), index.References);
+                        // The runtime selects the physical component. Give it the
+                        // selected view so a shared FunctionN slot retains its arity.
+                        : TypedGenericArrayStorageLowering.Store(write, CoerceExpression(write.Value.Value, Object, scope, index,
+                            preserveFunctionCarrier: Graph(write.Value.Value).WideFunctionValueArity.HasValue), index.References);
                     case BirForArray loop: return TypedGenericArrayStorageLowering.Loop(loop, array, index.References, ReadAt);
                 }
             }
@@ -1490,6 +1507,9 @@ static partial class TypedPhysicalValueCoercion
                 else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index) is {} collectionView)
                     value.E = Field(collectionView);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
+            case BirVariable value when value.BoxPhysical && value.Init.HasValue && value.Type.HasValue:
+                value.BoxPhysical = false;
+                value.Init = Field(CoerceExpression(value.Init.Value, value.Type.Value, scope, index, preserveFunctionCarrier: true)); break;
             case BirVariable value: value.Init = C(value.Init, value.Type.OrDefault()); break;
             case BirSetLocal value:
                 if (value.Binding.HasValue && scope.Locals.TryGetValue(value.Binding.Value, out var type)) value.Value = C(value.Value, type); break;
@@ -1598,6 +1618,7 @@ static partial class TypedPhysicalValueCoercion
 
     static BirGraphValue CoerceDeclaredResult(BirGraphValue node, Scope scope, Index index, bool resultUsed, bool location)
     {
+        var wideArity = node.WideFunctionValueArity;
         var declared = DeclaredResult(node);
         var plainCall = node is BirCallStatic or BirCallInstance or BirConstrainedCall;
         var invocation = plainCall || node is BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance;
@@ -1638,6 +1659,12 @@ static partial class TypedPhysicalValueCoercion
         { ReplaceResultStamps(node, actual); return node; }
         if (IsVoid(declared) && actual != null && !IsVoid(actual))
         { ReplaceResultStamps(node, actual, includeSty: false); return node; }
+        if (resultUsed && invocation && wideArity is int arity
+            && Underlying(actual) is TypeNode.Tv or TypeNode.Fqn { Name: "object" or "System.Object", Args: null })
+        {
+            ReplaceResultStamps(node, actual);
+            return FunctionValueRepresentation.PhysicalWideFunctionView(Expression(node), arity, index.References);
+        }
         // An erased result can be the original Kotlin function object, not a CLR delegate.
         // Leave the call at its physical return type until its function view is obtained.
         if (resultUsed && invocation && Underlying(declared) is TypeNode.Fn { Suspend: false }

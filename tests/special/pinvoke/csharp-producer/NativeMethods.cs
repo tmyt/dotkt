@@ -24,7 +24,7 @@ public class OverloadProbeAttribute : Attribute
 {
     protected OverloadProbeAttribute() { }
     public OverloadProbeAttribute(int Value) { }
-    public OverloadProbeAttribute(string text) { }
+    public OverloadProbeAttribute(string Value) { }
     public int Value;
     public string? Name { get; set; }
 }
@@ -46,4 +46,22 @@ public class NamedOrObjectAttribute : Attribute
     public NamedOrObjectAttribute() { }
     public NamedOrObjectAttribute(object value) { Name = "ctor:" + value; }
     public string Name { get; set; } = "";
+}
+
+public sealed class ChainProbeAttribute : Attribute
+{
+    public ChainProbeAttribute() { }
+    public ChainProbeAttribute(string text) { }
+    public ChainProbeAttribute(string text, bool enabled, int code = 42) { }
+    public string? Name { get; set; }
+}
+
+public static class AttributeHost
+{
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    public sealed class ChoiceAttribute : Attribute
+    {
+        public ChoiceAttribute(int code) { }
+        public ChoiceAttribute(string label) { }
+    }
 }

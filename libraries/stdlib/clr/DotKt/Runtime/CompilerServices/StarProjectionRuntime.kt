@@ -2,7 +2,7 @@
 
 package DotKt.Runtime.CompilerServices
 
-import System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute
+import System.Diagnostics.CodeAnalysis.DynamicDependencyMemberTypesTypeNameAssemblyName as DynamicDependencyByName
 import System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes
 import kotlin.clr.ClrRef
 import kotlin.clr.byref
@@ -1361,7 +1361,7 @@ internal fun projectedMembershipContainsErased(receiver: Any, sourceWitness: Any
     return invokeObservedInterface(selected, receiver, arrayOf(physical)) as Boolean
 }
 
-@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerable`1", "System.Runtime")
+@DynamicDependencyByName(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerable`1", "System.Runtime")
 internal fun projectedFamilyEnumeratorMethod(family: StarProjectionType): StarProjectionMethod {
     var enumerable: StarProjectionType? = null
     for (parent in family.getInterfaces()) {
@@ -1406,7 +1406,7 @@ internal class ProjectedEnumeratorCurrent internal constructor(
     }
 }
 
-@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerator`1", "System.Runtime")
+@DynamicDependencyByName(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerator`1", "System.Runtime")
 internal fun projectedEnumeratorCurrent(enumerator: Any, selectedGetEnumerator: StarProjectionMethod): ProjectedEnumeratorCurrent =
     ProjectedEnumeratorCurrent(enumerator, erasedProjectedMethod(selectedGetEnumerator.returnType, "get_Current", 0))
 
@@ -1472,7 +1472,7 @@ internal fun projectedMutableSetCountErased(receiver: Any): Int {
 
 // Follow the selected family to its actual parent Count declaration. Unrelated Collection
 // implementations on the original receiver cannot change that family's size.
-@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IReadOnlyCollection`1", "System.Runtime")
+@DynamicDependencyByName(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IReadOnlyCollection`1", "System.Runtime")
 private fun projectedParentCountGetter(view: StarProjectionType, collectionType: StarProjectionType): StarProjectionMethod {
     if (view.isGenericType && view.getGenericTypeDefinition() == collectionType)
         return erasedProjectedMethod(view, "get_Count", 0)
@@ -1488,7 +1488,7 @@ private fun projectedParentCountGetter(view: StarProjectionType, collectionType:
     return getter ?: throw IllegalStateException("Missing parent Count slot")
 }
 
-@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.ICollection`1", "System.Runtime")
+@DynamicDependencyByName(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.ICollection`1", "System.Runtime")
 internal fun projectedParentCollectionCount(receiver: Any, view: StarProjectionType): Int {
     return try {
         projectedViewCountGetter(view).invoke(receiver, projectedNoArguments) as Int
@@ -1498,7 +1498,7 @@ internal fun projectedParentCollectionCount(receiver: Any, view: StarProjectionT
 }
 
 // A read-only family counts through its read-only parent, and every other one through ICollection<T>.
-@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.ICollection`1", "System.Runtime")
+@DynamicDependencyByName(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.ICollection`1", "System.Runtime")
 internal fun projectedViewCountGetter(view: StarProjectionType): StarProjectionMethod =
     projectedParentCountGetter(view, when (view.getGenericTypeDefinition()) {
         (System.Collections.Generic.IReadOnlyCollection::class as StarProjectionType), (System.Collections.Generic.IReadOnlyList::class as StarProjectionType),
@@ -1514,7 +1514,7 @@ private fun projectedViewCount(receiver: Any, selection: ProjectedViewSelection)
 }
 
 // Read-only access can also select IList<T>, even if the application never uses a mutable-list operation.
-@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IList`1", "System.Runtime")
+@DynamicDependencyByName(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IList`1", "System.Runtime")
 internal fun projectedListItemGetter(list: StarProjectionType): StarProjectionMethod =
     erasedProjectedMethod(list, "get_Item", 1)
 
@@ -1552,7 +1552,7 @@ private fun projectedListItem(receiver: Any, selection: ProjectedViewSelection, 
 // NativeAOT can remember the target of an interface call per calling method and receiver type, although two objects
 // with dynamic interfaces can implement it differently. Keep the raw getter calls of the two list views apart.
 @PublishedApi
-@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IReadOnlyList`1", "System.Runtime")
+@DynamicDependencyByName(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IReadOnlyList`1", "System.Runtime")
 internal fun projectedListViewGetErased(receiver: Any, preferredView: Any?, index: Int): Any? {
     val selection = projectedViewSelection(receiver, preferredView as StarProjectionType?, 3)
     if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) return receiver.get(index)

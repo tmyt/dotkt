@@ -372,6 +372,19 @@ static void WritePropertySlots(string path, string refPack, bool reverseAttribut
     AddConstructor(MethodAttributes.Family, "wrong", required: true);
     AddConstructor(MethodAttributes.Public, "value", required: false);
     annotation.CreateType();
+    // Neither row order nor an occupied type-based spelling can select a different overload.
+    mod.DefineType("Views.ChoiceInt32Attribute", TypeAttributes.Public).CreateType();
+    var choice = mod.DefineType("Views.ChoiceAttribute", TypeAttributes.Public, attributeBase);
+    foreach (var type in reverseAttributeTypes ? new[] { text, integer } : new[] { integer, text })
+    {
+        var constructor = choice.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [type]);
+        constructor.DefineParameter(1, ParameterAttributes.None, "value");
+        var body = constructor.GetILGenerator();
+        body.Emit(OpCodes.Ldarg_0);
+        body.Emit(OpCodes.Call, baseConstructor);
+        body.Emit(OpCodes.Ret);
+    }
+    choice.CreateType();
     asm.Save(path);
 
     void AddConstructor(MethodAttributes access, string name, bool required)
