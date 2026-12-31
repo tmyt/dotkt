@@ -28,6 +28,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   before the body runs instead of ignoring excess arguments or failing
   during array access.
 
+- Ordinary Kotlin function types with 23 or more arguments can now cross
+  assembly boundaries. Each invocation uses an argument array; parameters
+  and results must support boxing. Smaller arities keep their delegates.
+
 - C# callers can pass typed delegates to supported Kotlin methods, e.g.
   `Action<string?>` for `(String?) -> Unit`. **Breaking:** rebuild .NET
   clients that called the erased signature and check overload selection.

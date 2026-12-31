@@ -91,7 +91,11 @@ static class CallableReferenceLowering
                 BooleanValue(shape.Suspend), token,
                 // The declaration is the same across activations, but the
                 // invocation must keep the environment from this activation.
-                BooleanValue(!reference.HasLexicalCaptures.OrDefault()),
+                // System.Type cannot distinguish two applications whose
+                // nested functions erase to the same IFunctionN. Their
+                // declaration can compare equal but their adapters differ.
+                BooleanValue(!reference.HasLexicalCaptures.OrDefault()
+                    && !application.Any(FunctionValueRepresentation.ContainsWideFunction)),
                 Vector(reflectionType, token is BirConstant { Value.Value: BirLiteral.NullLiteral } ? [] :
                     application.Select(type => type is null or TypeNode.Star
                         ? (IBirExpression)new BirConstant { Type = reflectionType, Value = new BirLiteral.NullLiteral() }
