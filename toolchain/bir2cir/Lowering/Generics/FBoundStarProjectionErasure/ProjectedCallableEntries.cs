@@ -393,7 +393,7 @@ sealed partial class ProjectedCallableEntries
             .ToLookup(t => t.Name.Value, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First().Kind.OrDefault(), StringComparer.Ordinal);
 
-    string BoundKind(TypeNode.Fqn bound) => BoundKind(bound, kinds, references);
+    string BoundKind(TypeNode.Fqn bound) => values.IsMethodProofBound(bound) ? BoundKind(bound, kinds, references) : null;
 
     internal static string BoundKind(TypeNode.Fqn bound, IReadOnlyDictionary<string, string> kinds,
         ReferenceMetadataIndex references)

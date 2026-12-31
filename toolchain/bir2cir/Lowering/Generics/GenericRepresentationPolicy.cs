@@ -27,14 +27,16 @@ sealed partial class GenericRepresentationPolicy
     IReadOnlyDictionary<string, SupertypeGraph.Def> _sourceHierarchy = new Dictionary<string, SupertypeGraph.Def>();
     readonly HashSet<string> _existentialOwners = new(StringComparer.Ordinal);
     readonly HashSet<FieldDefinitionIdentity> _nativeFields = new();
+    readonly Func<TypeNode, bool> _erasesRuntimeBound;
     bool _sourceContinuationPending;
 
     GenericRepresentationPolicy(IReadOnlyDictionary<string, string> aliases,
-        ReferenceMetadataIndex references, bool sourceOwned)
+        ReferenceMetadataIndex references, bool sourceOwned, Func<TypeNode, bool> erasesRuntimeBound = null)
     {
         _referenceAliases = aliases;
         _references = references;
         _sourceContinuationPending = sourceOwned;
+        _erasesRuntimeBound = erasesRuntimeBound;
     }
 
     public GenericRepresentationPolicy(IReadOnlyDictionary<string, string> aliases,
@@ -207,6 +209,11 @@ sealed partial class GenericRepresentationPolicy
         (classBound.DeclarationAssembly != null || !_localOwners.Contains(classBound.Name)) &&
         _references?.ResolvesToCoreType(classBound.Name, classBound.DeclarationAssembly) == true;
 
+    // A source constraint can survive in metadata without belonging to the
+    // shipped callable's proof frame. Classify roles using the selected CLR
+    // representation, without changing the constraint emitted in either image.
+    internal bool IsMethodProofBound(TypeNode bound) => _erasesRuntimeBound?.Invoke(bound) != true;
+
     // An entry cannot know which native application its next implementation
     // will construct. A projected value can be unrelated to its nominal class
     // witness. Even a single storage-safe interface can require a material
@@ -215,6 +222,7 @@ sealed partial class GenericRepresentationPolicy
     {
         bool InterfaceProof(TypeNode.Fqn bound)
         {
+            if (!IsMethodProofBound(bound)) return false;
             var facts = StorageOwner(bound);
             var isInterface = bound.DeclarationAssembly != null || facts.Alias != null
                 ? _references?.PhysicalOwnerDefinition(bound)?.IsInterface == true
@@ -224,7 +232,7 @@ sealed partial class GenericRepresentationPolicy
         }
         foreach (var constraint in constraints)
         {
-            if (StorageConstraint(constraint) is not TypeNode.Fqn bound) continue;
+            if (!IsMethodProofBound(constraint) || StorageConstraint(constraint) is not TypeNode.Fqn bound) continue;
             if (FBoundStarProjectionErasure.IsReferenceRoot(bound, _references) || AdmitsValueArgument(bound))
                 continue;
             var nominal = IsNominalStorageBound(bound);
