@@ -1470,20 +1470,20 @@ sealed class Pipeline
         var overrideDisplacements = new Dictionary<string, string>(collisionDisplacements, StringComparer.Ordinal);
         if (appBuild)
             declarationPhysicalNames = clrScalarFacades.PlanPropertyCores(captured, declarationPhysicalNames, overrideDisplacements, refs);
-        DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,
-            suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
-            descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), overrideDisplacements, declarationPhysicalNames);
-        nativeProofs.ApplyRefLikeOverrideRows();
         var surfaceCarriers = FBoundStarProjectionErasure.CarrierProjectionContext.ForCurrentSource(
             carrierRealization, finalCarrierTypes, aliasTransitions);
         var surfaceTypes = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: referenceBuild, isValue: isValueFqn,
             localTypes: physicalPreparation.EmittedLocalTypes, nullableFrames: physicalTypeFrames,
             interfaceMarkers: valueRepresentations.InterfaceMarkers);
-        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, refs, referenceBuild,
+        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
                 scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, signatures,
             appBuild ? (source, physical) => ClrGenericScalarFacades.Nominal(source, physical, surfaceCarriers,
                 finalCarrierTypes, surfaceTypes) : null);
+        DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,
+            suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
+            descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), overrideDisplacements, declarationPhysicalNames);
+        nativeProofs.ApplyRefLikeOverrideRows();
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, (file, owner, method, id) => {
                 suspendTransitions.ReportPhysicalIdentityConsumption(file, owner, method, id);

@@ -15,6 +15,14 @@ sealed partial class ClrGenericScalarFacades
     {
         internal string Name => Type == null ? File.FileClass.OrDefault() : Type.Name.OrDefault();
         internal BirFunctionDeclaration[] Methods => Type == null ? File.Methods.OrEmpty() : Type.Methods.OrEmpty();
+        internal TypeNode.Fqn Self()
+        {
+            var arity = Type == null ? 0 : TypeParameterFrame.Count(Type);
+            return arity == 0
+                ? new TypeNode.Fqn(Name) { LocalDefinition = true }
+                : new TypeNode.Fqn(Name, Enumerable.Range(0, arity)
+                    .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
+        }
         internal void Append(BirFunctionDeclaration[] methods)
         {
             if (Type == null) File.Methods = Methods.Concat(methods).ToArray();
@@ -143,7 +151,7 @@ sealed partial class ClrGenericScalarFacades
         foreach (var owner in Owners(roots))
         foreach (var method in owner.Methods)
         {
-            if (!Eligible(method) || method.DeclarationId.OrDefault() is not string id
+            if (!Eligible(owner, method) || method.DeclarationId.OrDefault() is not string id
                 || !signatures.TryGetValue(id, out var signature)) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
             if (method.TypeParams.OrEmpty() is not { Length: > 0 } parameters)
@@ -174,8 +182,13 @@ sealed partial class ClrGenericScalarFacades
         !method.Static.OrDefault() && (method.SourceCallableVirtual || method.Override.OrDefault()
             || method.Abstract.OrDefault() || method.Virtual.OrDefault() || method.Overrides.OrEmpty().Length != 0);
 
-    static bool Eligible(BirFunctionDeclaration method) =>
-        (method.RoundtripCallableVisibility.OrDefault() ?? method.Vis.OrDefault()) is null or "public"
+    static bool Eligible(Owner owner, BirFunctionDeclaration method) =>
+        ((method.RoundtripCallableVisibility.OrDefault() ?? method.Vis.OrDefault()) switch {
+            "public" => true,
+            "protected" => VirtualSlot(method),
+            null => owner.Type is BirInterfaceDefinition,
+            _ => false,
+        })
         && !method.Generated.OrDefault()
         && (!VirtualSlot(method) || method.TypeParams.OrEmpty().Length > 0)
         && !method.RequiresClrOverride.OrDefault() && !method.HasNativeOverrideSlot && !method.Extern.OrDefault()
@@ -187,7 +200,8 @@ sealed partial class ClrGenericScalarFacades
         && !method.PropertyName.HasValue && !method.SpecialName.OrDefault();
 
     internal IReadOnlyDictionary<string, string> Plan(IEnumerable<BirFileDeclaration> roots,
-        IReadOnlyDictionary<string, string> allocatedNames, ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
+        IReadOnlyDictionary<string, string> allocatedNames, IDictionary<string, string> overrideDisplacements,
+        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
         IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions,
         SourceDeclarationSignatures signatures, Func<TypeNode, TypeNode, TypeNode> projectNominal)
     {
@@ -210,7 +224,8 @@ sealed partial class ClrGenericScalarFacades
         foreach (var selected in methods)
         {
             if (selected.Method.DeclarationId.OrDefault() is not { } id
-                || (selected.Owner.Type is { } type && TypeParameterFrame.Count(type) != 0)) continue;
+                || (selected.Owner.Type is { } type && TypeParameterFrame.Count(type) != 0
+                    && !VirtualSlot(selected.Method))) continue;
             if (nominal.Contains(id) && projectNominal != null && signatures.TryGetValue(id, out var signature)
                 && !companionSignatures.ContainsKey(id)
                 && ForNominal(selected, signature, refs, referenceBuild, projectNominal) is { } entry)
@@ -260,6 +275,9 @@ sealed partial class ClrGenericScalarFacades
             }
             if (VirtualSlot(selected.Method))
             {
+                // The selected implementation may also own an implicit
+                // projected slot on the class's existential interface.
+                overrideDisplacements[selected.Method.DeclarationId.Value] = kotlinName;
                 var bodyStem = "dotkt$base$" + selected.Name;
                 var bodyName = bodyStem;
                 for (var suffix = 1; !coreKeys.Add(Key(selected.Owner, selected.Method, bodyName, refs)); suffix++)
@@ -316,7 +334,7 @@ sealed partial class ClrGenericScalarFacades
             (source.Reified.Length == 0 ? null : new NullableRepresentationFrame(source.Arity, []));
         var originalParameters = target.Params.OrEmpty();
         var targetRows = target.TypeParams.OrEmpty();
-        if (!Eligible(target) || !target.NullableWitnessIndices.OrEmpty().SequenceEqual(source.Reified)
+        if (!Eligible(owner, target) || !target.NullableWitnessIndices.OrEmpty().SequenceEqual(source.Reified)
             || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
             || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage)
             || originalParameters.Length != source.Parameters.Length + source.Reified.Length || !target.Ret.HasValue) return null;
@@ -393,6 +411,18 @@ sealed partial class ClrGenericScalarFacades
                     .Except(proved.Constraints.OrEmpty().Select(BoundKey)).Any()) return null;
         }
 
+        // Virtual dispatch also calls the CLR slot from the Kotlin entry.
+        // A bound valid only in the CLR-to-Kotlin direction (e.g. an enum
+        // or IComparable<T> projection) cannot be imposed on that slot.
+        if (VirtualSlot(target))
+            for (var i = 0; i < rows.Length; i++)
+            {
+                var ordinary = targetRows[frame.SourcePosition(i)];
+                if (rows[i].SpecialConstraints.OrEmpty().Except(ordinary.SpecialConstraints.OrEmpty()).Any()
+                    || rows[i].Constraints.OrEmpty().Select(BoundKey)
+                        .Except(ordinary.Constraints.OrEmpty().Select(InFacade).Select(BoundKey)).Any()) return null;
+            }
+
         var targetReturn = target.Ret.Value;
         var targetSignature = originalParameters.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         if (!Adaptable(source.Return, targetReturn)
@@ -416,7 +446,7 @@ sealed partial class ClrGenericScalarFacades
     {
         var target = selected.Method;
         var original = target.Params.OrEmpty();
-        if (!Eligible(target) || !target.Ret.HasValue || original.Length != signature.Parameters.Count
+        if (!Eligible(selected.Owner, target) || !target.Ret.HasValue || original.Length != signature.Parameters.Count
             || target.TypeParams.OrEmpty().Length != 0) return null;
         var slots = original.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         var projected = signature.Parameters.Zip(slots, project).ToArray();
@@ -461,11 +491,7 @@ sealed partial class ClrGenericScalarFacades
             return castParameters[i] ? new BirCast { Type = targetSignature[i], E = local,
                 BoxPhysical = true } : (IBirExpression)local;
         }).Concat(evidence).ToArray();
-        var arity = owner.Type == null ? 0 : TypeParameterFrame.Count(owner.Type);
-        var selectedOwner = arity == 0
-            ? new TypeNode.Fqn(owner.Name) { LocalDefinition = true }
-            : new TypeNode.Fqn(owner.Name, Enumerable.Range(0, arity)
-                .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
+        var selectedOwner = owner.Self();
         var selection = RuntimeMethodDefinitions.IdentityOf(target);
         IBirExpression call = facade.Static.Value
             ? new BirCallStatic { Target = BirStaticTarget.Lowered(selectedOwner), LocalMethodDefinition = selection,
