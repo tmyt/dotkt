@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Hot Reload can switch between an expression body and a block containing
+  a single explicit return when the declaration and returned code still
+  correspond, including retained callbacks.
+
 - **Breaking:** supported concrete suspend callbacks now use delegates
   returning `Task` or `Task<T>` at the C# boundary, instead of opaque
   `object` slots. Rebuild .NET callers. Storing a callback does not start it.
