@@ -13,6 +13,7 @@ static partial class NullableRepresentationMaterialization
         IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> localBindings,
         IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> inheritedBindings,
         IReadOnlyList<(NullableRepresentationViews.Owner Owner, BirFunctionDeclaration Method, NullableRepresentationFrame Frame)> helpers,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> applicationFrames,
         IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references, GenericRepresentationPolicy policy)
     {
         if (policy == null) return;
@@ -20,7 +21,10 @@ static partial class NullableRepresentationMaterialization
         var methods = new Dictionary<string, BirTypeParameter[]>(StringComparer.Ordinal);
         var types = new Dictionary<string, BirTypeParameter[]>(StringComparer.Ordinal);
         var referenceTypes = new Dictionary<(string Name, string KotlinAssembly, string ClrAssembly), BirTypeParameter[]>();
-        TypeNode ProofKey(TypeNode proof) => references?.WitnessConstraintKey(proof) ?? proof;
+        // Proofs here already contain the materialized local arguments, even
+        // before the compiler's own alias declarations exist in a reference DLL.
+        var context = new BirTypeLowering.PhysicalTypeContext(references, nullableFrames: applicationFrames);
+        TypeNode ProofKey(TypeNode proof) => references?.WitnessConstraintKey(proof, context) ?? proof;
         void Register(BirTypeParameter[] rows, NullableRepresentationFrame frame, string scope)
         {
             foreach (var index in frame.StorageIndices)
@@ -42,7 +46,7 @@ static partial class NullableRepresentationMaterialization
             {
                 var rows = method.View.Parameters.OrEmpty();
                 if (method.View.Id is string id) methods[id] = rows;
-                if (method.View.CanExtendBodyFrame) Register(rows, methodFrames[method.Declaration], "method");
+                if (method.OwnsBodyFrame) Register(rows, methodFrames[method.Declaration], "method");
             }
         }
         foreach (var (_, method, frame) in helpers)

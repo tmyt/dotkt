@@ -3291,8 +3291,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Late bridge selection compares physical constraints, even while local declarations still use Kotlin
     // classifier names. Lower both sides into the same vocabulary; early semantic selection remains exact.
-    internal TypeNode PhysicalConstraintType(TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(
-        BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(this), typeArg: true));
+    internal TypeNode PhysicalConstraintType(TypeNode type) =>
+        PhysicalConstraintType(type, new BirTypeLowering.PhysicalTypeContext(this));
+    static TypeNode PhysicalConstraintType(TypeNode type, BirTypeLowering.PhysicalTypeContext context) =>
+        BirTypeLowering.CanonicalPhysicalSlotType(BirTypeLowering.LowerPhysicalType(type, context, typeArg: true));
 
     // Initial selection for a compiler-authored static operation. The producer
     // supplies its exact TypeDef; only the overload on that provider is open.

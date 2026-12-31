@@ -219,6 +219,8 @@ static partial class NullableRepresentationMaterialization
                         AppendParameters(helper, helperFrame, policy: policy, bodyOnlyStorage: true,
                             enclosingParameters: view.Parameters.OrDefault(), enclosingFrame: frame);
                         helper.NullableRepresentationFrame = helperFrame;
+                        if (entry.DeclarationId.OrDefault() is { } origin)
+                            witnesses?.BindBody(helper.DeclarationId.Value, origin);
                         helpers.Add((view, helper, helperFrame));
                     }, references, finishStorage.Add);
                 }
@@ -233,7 +235,7 @@ static partial class NullableRepresentationMaterialization
             catch (Exception error) when (error is ArgumentException or InvalidOperationException)
             { throw new InvalidOperationException("Nullable owner " + view.Name + ": " + error.Message, error); }
         }
-        ForwardStorageProofs(demands, methodFrames, owners, localBindings, inheritedBindings, helpers, roots, references, policy);
+        ForwardStorageProofs(demands, methodFrames, owners, localBindings, inheritedBindings, helpers, applicationTypes, roots, references, policy);
         foreach (var finish in finishStorage) finish();
         foreach (var (destination, declaration, slot) in captures)
         {

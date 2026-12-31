@@ -84,7 +84,7 @@ static partial class ReifiedNullabilityWitnessLowering
         {
             var semantic = method.TypeParams.OrEmpty().Select((parameter, index) => (parameter, index))
                 .Where(entry => entry.parameter.Reified.OrDefault()).Select(entry => entry.index).ToArray();
-            var identity = method.DeclarationId.OrDefault();
+            var identity = demand.BinderOf(method.DeclarationId.OrDefault());
             if (semantic.Length != 0 && identity != null) method.SemanticReifiedIndices = semantic;
             var indices = identity != null && demand.LocalDeclarations.TryGetValue(identity, out var required)
                 ? required : Array.Empty<int>();
@@ -214,7 +214,7 @@ static partial class ReifiedNullabilityWitnessLowering
             }
             if (node is BirCallStatic or BirCallInstance or BirConstrainedCall && node.DeclarationIdentityFact.HasValue)
             {
-                var id = node.DeclarationIdentityFact.Value;
+                var id = demand.BinderOf(node.DeclarationIdentityFact.Value);
                 var indices = demand.LocalDeclarations.TryGetValue(id, out var local) ? local : refs?.NullableWitnessTypeParameterIndices(id);
                 if (indices?.Length > 0)
                 {

@@ -7,7 +7,10 @@ private class StorageFrameOwner<T : StorageFrameNamed> {
     var calls: Int = 0
     fun use(value: T) { storageFrameSink(value); calls++ }
 }
-private fun <T : StorageFrameNamed> makeStorageFrameOwner() { StorageFrameOwner<T>() }
+private fun <T : StorageFrameNamed> makeStorageFrameOwner() {
+    fun local() { StorageFrameOwner<T>() }
+    local()
+}
 
 private class StorageFrameCell<T>(val value: T)
 private class StorageFrameHolder<T : StorageFrameNamed> {

@@ -28,7 +28,13 @@ import kotlin.reflect.typeOf
 // A Kotlin main in a library is an ordinary method, not a PE startup method.
 fun main() = Unit
 
-fun <T> echo(value: T): T = value
+fun <T> echo(value: T): T {
+    val queue = System.Collections.Generic.Queue<T?>()
+    queue.Enqueue(null)
+    queue.Enqueue(value)
+    check(queue.Dequeue() == null && queue.Dequeue() == value)
+    return value
+}
 fun passAction(callback: (String?) -> Unit): (String?) -> Unit = callback
 fun passOptional(callback: ((String?) -> Unit)?): ((String?) -> Unit)? = callback
 fun passNumber(callback: (Int) -> Int): (Int) -> Int = callback
@@ -213,7 +219,7 @@ import refprobe.via
 
 fun result(): Int {
     val value = Bound(41)
-    check(refprobe.echo(value) === value && refprobe.echo<Int?>(null) == null)
+    check(refprobe.echo(value) === value && refprobe.echo(42) == 42 && refprobe.echo<Int?>(null) == null)
     val box = Box(value)
     // Without the inline carrier on the reference image, this return is illegal.
     supplied { return box.echo().number + 1 }
@@ -698,6 +704,8 @@ cp "$impl" "$ws/replacement.dll"
 # Compile clients against a direct getter. Changing only the replacement's
 # getter to call an erased helper must not change the public owner frame.
 sed -i 's/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
+# Only the replacement echo body needs a nullable CLR generic argument.
+sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 

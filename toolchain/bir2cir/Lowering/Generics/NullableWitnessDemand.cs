@@ -19,6 +19,13 @@ sealed partial class NullableWitnessDemand
     bool reflectedOnly;
     internal NullableWitnessDemand Reflected { get; private set; }
 
+    // An implementation helper owns a different MethodDef, not a new
+    // declaration of the lexical Kotlin binders. Keep the association local
+    // to this compilation, with source positions shared by every helper.
+    readonly Dictionary<string, string> bodyBinders = new(StringComparer.Ordinal);
+    internal void BindBody(string helper, string declaration) => bodyBinders.Add(helper, declaration);
+    internal string BinderOf(string id) => id != null && bodyBinders.TryGetValue(id, out var source) ? source : id;
+
     internal int[] Indices(string id) => _localDeclarations.TryGetValue(id, out var local) ? local
         : (reflectedOnly ? _refs?.ReflectedWitnessIndices(id) : _refs?.NullableWitnessTypeParameterIndices(id)) ?? [];
 

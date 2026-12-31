@@ -127,9 +127,11 @@ static partial class MemberCallSubstitution
     };
 
     internal static bool ProjectedCollectionReceiver(TypeNode.Fqn owner, TypeNode receiver, bool projectedLocal,
-        IReadOnlyDictionary<string, List<TypeNode>> constraints, ReferenceMetadataIndex refs)
+        IReadOnlyDictionary<string, List<TypeNode>> constraints, ReferenceMetadataIndex refs,
+        IReadOnlyList<string> sourceVariances = null)
     {
-        if (ContainsCollectionProjection(owner) || refs != null && AliasVarianceRepresentation.RequiresErasure(owner, refs)) return true;
+        if (ContainsCollectionProjection(owner) || refs != null
+            && AliasVarianceRepresentation.RequiresErasureFromSource(owner, refs, sourceVariances)) return true;
         if (projectedLocal) return true;
         if (receiver == null) return false;
         if (StarProjectionLowering.IsNonGenericCollectionFacade(receiver)) return true;
