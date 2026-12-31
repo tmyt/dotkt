@@ -120,7 +120,9 @@ static partial class FunctionValueRepresentation
                         $"'{FieldLegality.Render(slot)}' in the variadic calling convention.");
         return new(false, Carrier(function.Ret, isByRefLike),
             function.Params.Select(parameter => Carrier(parameter, isByRefLike)).ToArray(),
-            function.Recv == null ? null : Carrier(function.Recv, isByRefLike));
+            function.Recv == null ? null : Carrier(function.Recv, isByRefLike)) {
+                Reflective = BirTypeLowering.IsWideFunction(function) ? function.Reflective : null,
+            };
 
         bool CanBoxSlot(TypeNode type) => type switch {
             TypeNode.Mod mod => CanBoxSlot(mod.Of),

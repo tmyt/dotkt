@@ -57,6 +57,25 @@ sealed class TypedPhysicalDelegateAdapter
             plan, from, compatible, export, physicalSlot: true);
     }
 
+    internal IBirExpression AdaptWideFunctionView(BirFileDeclaration document, IBirExpression operand,
+        TypeNode.Fqn carrier, TypeNode.Fqn slot, BirMemberReference constructor, TypeNode.Fn target,
+        BirMemberReference invoke, bool nativeExport)
+    {
+        // A closed signature needs no extra generic frame. For an open one,
+        // capture whole slots, just as in the ordinary delegate adapter.
+        bool open = false;
+        BirGraphNameFields.VisitTypeNodes(target, type => open |= type is TypeNode.Tv);
+        var plan = open ? ClrMemberResolution.BoxedDelegateAdapterPlan(target, target, references)
+            : new ClrMemberResolution.DelegateAdapterPlan(target, target.DelegateParams.Length,
+                target.Ret, target.DelegateParams, 0, []);
+        plan = plan with {
+            PublishReturn = nativeExport && TypedPhysicalValueCoercion.MayHoldArray(target.Ret, references),
+            WideInvoke = invoke,
+        };
+        return AdaptValue(document, operand, carrier, slot, slot, plan, null,
+            nativeExport: nativeExport, constructor: constructor);
+    }
+
     internal IBirExpression ImportNestedFunction(BirFileDeclaration document, IBirExpression operand,
         TypeNode.Fn selected, TypeNode physical, TypeNode.Fqn destination = null)
     {
@@ -96,7 +115,7 @@ sealed class TypedPhysicalDelegateAdapter
 
     IBirExpression AdaptValue(BirFileDeclaration document, IBirExpression expression, TypeNode source,
         TypeNode target, TypeNode.Fqn slot, ClrMemberResolution.DelegateAdapterPlan plan, TypeNode.Fn view, TypeNode.Fqn compatible = null,
-        bool nativeExport = false, bool physicalSlot = false)
+        bool nativeExport = false, bool physicalSlot = false, BirMemberReference constructor = null)
     {
         var temporary = new BirVariable { Type = source, Init = OptionalField<IBirExpression>.Of(expression) };
         BirLocal Read() => new() { Binding = temporary.Binding };
@@ -105,9 +124,9 @@ sealed class TypedPhysicalDelegateAdapter
             ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",
             LocalMethodDefinition = adapter.ClosureInvokeDefinition,
             Captures = new IBirExpression[] { view == null ? Read() : new BirCast { Type = view, E = Read() } }, FuncType = slot,
-            DelegateCtorRef = physicalSlot || plan.NominalSource != null
+            DelegateCtorRef = constructor ?? (physicalSlot || plan.NominalSource != null
                 ? ClrMemberResolution.PhysicalDelegateMember(localTypes, references, slot, constructor: true)
-                : ClrMemberResolution.DelegateConstructorReference(localTypes, references, slot),
+                : ClrMemberResolution.DelegateConstructorReference(localTypes, references, slot)),
         };
         if (plan.Parameters != null || plan.Arguments.Length != 0) adapted.TypeArgs = plan.Arguments.ToArray();
         var obj = new TypeNode.Fqn("System.Object");
@@ -140,7 +159,8 @@ sealed class TypedPhysicalDelegateAdapter
                 },
                 // CLR covariance can make the outer delegate assignable while
                 // its Invoke still returns a native rather than a Kotlin callable.
-                Then = Null(), Else = view == null && plan.NominalSource == null ? adapted : OptionalField<IBirExpression>.Of(new BirConditional {
+                Then = Null(), Else = plan.WideInvoke != null ? OptionalField<IBirExpression>.Of(NativeView(false))
+                    : view == null && plan.NominalSource == null ? adapted : OptionalField<IBirExpression>.Of(new BirConditional {
                     Type = target, Cond = new BirIsInstance { Type = compatible ?? slot, E = Read() },
                     Then = OptionalField<IBirExpression>.Of(NativeView(true)), Else = OptionalField<IBirExpression>.Of(NativeView(false)) }),
             },

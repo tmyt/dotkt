@@ -980,7 +980,7 @@ sealed class Pipeline
         }
         // Collect demands across files before mutating any target. Reflow the
         // declaring file with the same source visibility it owned above.
-        var aligned = uncheckedDeclarations.AlignDelegateTargets(captured, isValueFqn);
+        var aligned = uncheckedDeclarations.AlignDelegateTargets(captured, isValueFqn, refs);
         for (var index = 0; index < captured.Length; index++)
         {
             var source = captured[index];
@@ -1039,7 +1039,7 @@ sealed class Pipeline
             NullableTvErasureCallRealign.ApplyMaterialized(materializedEventHandles, sourceUses, isValueFqn, refs);
             var eventClosures = ClosureSynthesis.ApplyMaterialized(source, materializedEventHandles, refs, scalarSlots.ProjectMethod, origins);
             aliasTransitions.AdmitMaterializedTypes(source, eventClosures.AppendedTypes);
-            if (DelegateTargetSlotAlignment.ApplyMaterialized(eventClosures, isValueFqn))
+            if (DelegateTargetSlotAlignment.ApplyMaterialized(eventClosures, isValueFqn, refs))
                 foreach (var owner in eventClosures.AppendedTypes)
                     NullableTvErasureCallRealign.ApplyAfterDelegateSlotAlignment(owner, sourceUses, isValueFqn, refs);
             // SharedSyntheticSynthesis already consumed the original classes.

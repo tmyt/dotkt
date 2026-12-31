@@ -61,10 +61,15 @@ static partial class FunctionValueRepresentation
             node = slot.Call(wide.Recv.Value, [new TypeNode.Array(Object)],
                 [new BirNewArray { Elem = Object, Elems = wide.Args }], Object);
         }
+        return RestoreFunctionSlot((IBirExpression)node, RepresentType(invocationResult, isByRefLike), refs);
+    }
+
+    internal static BirGraphValue RestoreFunctionSlot(IBirExpression value, TypeNode type, ReferenceMetadataIndex refs)
+    {
         var restoration = new BirCast {
-            Type = RepresentType(invocationResult, isByRefLike),
+            Type = type,
             _exactBridgeCast = true, FunctionValueRestoration = true,
-            E = OptionalField<IBirExpression>.Of((IBirExpression)node),
+            E = OptionalField<IBirExpression>.Of(value),
         };
         return refs == null ? restoration : LowerWideTypeOperation(restoration, refs);
     }
