@@ -398,6 +398,19 @@ substitution makes a bound disappear. For example, `<R : T>` closed over
 If the family requires independent material proofs, choose its public
 contract at the family boundary; projecting just one override cannot
 satisfy that obligation. This also applies when the ancestor is imported.
+The declaring module must make the same choice as the consuming module:
+a class bound plus an interface facet can require a split proof frame even
+when no enclosing type parameter occurs. Its material implementation and
+its exact call entry form **one** family, not two independent abstract
+slots. Keeping the existing proof ABI intact is necessary but not enough
+to freeze it: require a C# implementation that supplies only source
+arguments whenever the constraint is expressible on the CLR.
+
+Kotlin abstractness is a property of the selected declaration. A concrete
+Kotlin forwarder to an abstract CLR method does not discharge a Kotlin
+abstract obligation. Recover that obligation when importing an intermediate
+abstract class even if FIR omits the inherited declaration. Use the same
+modality facts for admission and for the declaration actually published.
 
 A covariant implementation may have a generated forwarding MethodDef
 between the selected declaration and its source body. Carry the typed
@@ -423,6 +436,17 @@ exception behavior and a single evaluation. A suspend delegate starts a fresh
 cold operation per invocation via the existing Task bridge; reverse adapters
 await the selected CLR operation. Never expose a continuation, invent a
 cancellation token or swallow synchronous completion.
+
+For example, `(suspend (String?) -> String?)?` is
+`Func<string?, Task<string?>>?`. The outer callback and the result may
+be null; the intervening task never is. A non-null Unit result maps to
+`Task`, not `Task<Unit>`. These are contracts on the selected **physical**
+slots: a Kotlin nominal classifier alone does not establish that an
+ordinary CLR delegate can carry its values. In particular, a nullable
+value type must stay nullable in the adapter's Invoke signature, and
+a specialized array requires a representation conversion, not a cast.
+Never re-lower selected CLR delegate arguments using a different set of
+local value types.
 
 **C# reified convention.** Supply no evidence argument at the public
 entry. Its adapter must supply the full capabilities of the corresponding
