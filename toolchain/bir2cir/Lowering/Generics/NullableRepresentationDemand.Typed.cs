@@ -338,6 +338,8 @@ static partial class NullableRepresentationDemand
             // later in the fixed point can disqualify the proposed cut.
             Scan(node, initializer.Demand, types, methods, selectedFrames, policy, witnesses);
             if (!initializer.Demand.OwnerNullableOnly) initializer.Demand.CopyTo(result);
+            else foreach (var operand in initializer.Inputs.Arguments)
+                Scan((BirGraphValue)operand, result, types, methods, selectedFrames, policy, witnesses);
             return;
         }
         var application = node.ApplicationTypeArguments.OrDefault();

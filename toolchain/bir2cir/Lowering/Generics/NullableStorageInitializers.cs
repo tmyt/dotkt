@@ -7,8 +7,9 @@ using DotKt.Cir;
 // flow in the constructor. Only a closed, receiverless value may move.
 static class NullableStorageInitializers
 {
+    internal sealed record Operands(TypeNode[] Types, IBirExpression[] Arguments, Action<IBirExpression[]> Substitute);
     internal sealed record Plan(BirGraphValue Owner, IBirExpression Value, Action<OptionalField<IBirExpression>> Replace,
-        TypeNode Storage, BirParameter[] Inputs)
+        TypeNode Storage, Operands Inputs)
     {
         internal NullableRepresentationDemand.Variables Demand { get; } = new();
     }
@@ -25,12 +26,12 @@ static class NullableStorageInitializers
             if (selected.Count == 0) continue;
             foreach (var field in owner.Fields)
                 if (field.LocalFieldDefinition is { } slot && selected.Contains(slot))
-                    Value(field.Init.OrDefault(), replacement => field.Init = replacement, storage[slot], []);
+                    Value(field.Init.OrDefault(), replacement => field.Init = replacement, storage[slot]);
             foreach (var constructor in owner.Constructors)
                 foreach (var statement in constructor.PreStmts.OrEmpty().Concat(constructor.Body.OrEmpty()))
-                    Stores((BirGraphValue)statement, constructor.Params.OrEmpty());
+                    Stores((BirGraphValue)statement);
 
-            void Stores(BirGraphValue node, BirParameter[] parameters)
+            void Stores(BirGraphValue node)
             {
                 if (node is IBirExecutablePayload or BirLocalFunction or BirInlineLambda or BirNewSuspendLambda) return;
                 if (node.LocalFieldDefinition is { } slot && selected.Contains(slot))
@@ -38,19 +39,19 @@ static class NullableStorageInitializers
                     switch (node)
                     {
                         case BirSetField { Recv.Value: BirThis } store:
-                            Value(store.Value.OrDefault(), replacement => store.Value = replacement, storage[slot], parameters);
+                            Value(store.Value.OrDefault(), replacement => store.Value = replacement, storage[slot]);
                             return;
                         case BirFieldSetExpression { Recv.Value: BirThis } store:
-                            Value(store.Value.OrDefault(), replacement => store.Value = replacement, storage[slot], parameters);
+                            Value(store.Value.OrDefault(), replacement => store.Value = replacement, storage[slot]);
                             return;
                     }
                 }
                 node.VisitOwnChildSlots((_, role, child) => {
-                    if (!NullableRepresentationViews.Frozen(role)) Stores(child.Value, parameters);
+                    if (!NullableRepresentationViews.Frozen(role)) Stores(child.Value);
                 });
             }
 
-            void Value(IBirExpression value, Action<OptionalField<IBirExpression>> replace, TypeNode physical, BirParameter[] parameters)
+            void Value(IBirExpression value, Action<OptionalField<IBirExpression>> replace, TypeNode physical)
             {
                 // Keep each branch and value-block prefix at its original
                 // evaluation point, even when the producer itself can move.
@@ -59,48 +60,61 @@ static class NullableStorageInitializers
                     case null:
                         return;
                     case BirConditional branch:
-                        Value(branch.Then.OrDefault(), v => branch.Then = v, physical, parameters);
-                        Value(branch.Else.OrDefault(), v => branch.Else = v, physical, parameters);
+                        Value(branch.Then.OrDefault(), v => branch.Then = v, physical);
+                        Value(branch.Else.OrDefault(), v => branch.Else = v, physical);
                         return;
                     case BirValueBlock block:
-                        Value(block.Result.OrDefault(), v => block.Result = v, physical, parameters);
+                        Value(block.Result.OrDefault(), v => block.Result = v, physical);
                         return;
                 }
                 var expression = (BirGraphValue)value;
-                if (Inputs(expression, parameters) is { } inputs)
+                if (Inputs(expression) is { } inputs)
                     plans.Add(expression, new(owner.Node, value, replace, physical, inputs));
             }
         }
         return plans;
     }
 
-    static BirParameter[] Inputs(BirGraphValue expression, BirParameter[] parameters)
+    // A local use is not necessarily a read. The selected operation can take
+    // its address, including for a mutable struct receiver. Leave evaluation
+    // of the actual operands at the store and lift the result-producing
+    // operation only. Its helper receives values, never copies of locations.
+    static Operands Inputs(BirGraphValue expression)
     {
-        // Snapshot only immutable constructor arguments: copying a fresh
-        // local or a ref would decouple the initializer from its storage.
-        var reads = new HashSet<BirLocalBinding>();
+        if (Closed(expression)) return new([], [], null);
+        if (ErasedElementValues.SourceAddressParameters(expression)?.Any(type =>
+            SignatureValueTypes.Of(type) is TypeNode.ByRef) != false) return null;
+        // Constructor argument types are lexical. A static signature is in the
+        // selected declaration's frame, not the new helper's lexical frame.
+        Operands operands = expression switch {
+            BirNew n => new(n.ArgTypes.OrDefault(), n.Args.OrDefault(), args => n.Args = args),
+            BirCallStatic s => new(s.Sig.OrDefault()?.Select(type => FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(
+                type, ((s.OwnerType.OrDefault() ?? s.Owner.OrDefault()) as TypeNode.Fqn)?.Args ?? [], s.TypeArgs.OrEmpty())).ToArray(),
+                s.Args.OrDefault(), args => s.Args = args),
+            _ => null,
+        };
+        if (operands?.Arguments == null || operands.Types?.Length != operands.Arguments.Length ||
+            operands.Types.Any(type => SignatureValueTypes.Of(type) is TypeNode.ByRef)) return null;
+        return Closed(expression, operands.Arguments) ? operands : null;
+    }
+
+    static bool Closed(BirGraphValue expression, IBirExpression[] excluded = null)
+    {
         bool closed = true;
         Walk(expression);
-        if (!closed) return null;
-        var inputs = parameters.Where(parameter => parameter.Binding.HasValue && reads.Contains(parameter.Binding.Value)).ToArray();
-        return inputs.Length == reads.Count && inputs.All(p => p.Type.HasValue && SignatureValueTypes.Of(p.Type.Value) is not TypeNode.ByRef)
-            ? inputs : null;
+        return closed;
 
         void Walk(BirGraphValue node)
         {
-            if (!closed) return;
+            if (!closed || excluded != null && excluded.Any(arg => ReferenceEquals(node, arg))) return;
             if (node is BirThis or IBirStatement or IBirExecutablePayload or BirReturnExpression or BirCallLocal
                 or BirLocalFunctionReference or BirBindingReference or BirByRefOf or BirInlineLambda or BirNewSuspendLambda
-                or BirLocal { Binding.HasValue: false }
-                or BirStackAllocation or BirStackGet or BirStackSet or BirStackAsSpan)
+                or BirLocal or BirStackAllocation or BirStackGet or BirStackSet or BirStackAsSpan)
             {
                 closed = false;
                 return;
             }
-            node.VisitLocalBindings((role, binding) => {
-                if (node is BirLocal && role == BirLocalBindingRole.Use) reads.Add(binding);
-                else closed = false;
-            });
+            node.VisitLocalBindings((_, _) => closed = false);
             node.VisitOwnChildSlots((_, role, child) => {
                 if (!NullableRepresentationViews.Frozen(role)) Walk(child.Value);
             });
@@ -130,15 +144,14 @@ static class NullableStorageInitializers
                 string name;
                 do { name = "$storageInitializer$" + suffix++; } while (!names.Add(name));
                 var id = DeclarationIdentityBinding.PhysicalOnlyId(owner.View.Name, name);
-                var variables = plan.Inputs.ToDictionary(parameter => parameter.Binding.Value, _ => new BirLocalBinding());
-                ((BirGraphValue)plan.Value).Visit(node =>
-                    node.RewriteLocalBindingsInPlace((_, binding) => variables.GetValueOrDefault(binding, binding)));
+                var parameters = plan.Inputs.Types.Select((type, i) => new BirParameter {
+                    Name = "$input" + i, Type = type, Binding = new BirLocalBinding(),
+                }).ToArray();
+                plan.Inputs.Substitute?.Invoke(parameters.Select(p => (IBirExpression)new BirLocal { Binding = p.Binding }).ToArray());
                 var function = new BirFunctionDeclaration {
                     Name = name, DeclarationId = id, Static = true, Vis = "private", Generated = true,
                     Ret = plan.Storage, TypeParams = Array.Empty<BirTypeParameter>(),
-                    Params = plan.Inputs.Select(parameter => new BirParameter {
-                        Name = parameter.Name, Type = parameter.Type, Binding = variables[parameter.Binding.Value],
-                    }).ToArray(),
+                    Params = parameters,
                     Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(plan.Value) } },
                 };
                 methods.Add(function);
@@ -146,8 +159,7 @@ static class NullableStorageInitializers
                 plan.Replace(OptionalField<IBirExpression>.Of(new BirCallStatic {
                     Target = BirStaticTarget.Kotlin(id, owner: application), Method = name,
                     LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(function),
-                    Sig = plan.Inputs.Select(parameter => parameter.Type.Value).ToArray(),
-                    Args = plan.Inputs.Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding }).ToArray(),
+                    Sig = plan.Inputs.Types, Args = plan.Inputs.Arguments,
                     DynRet = plan.Storage, Sty = plan.Storage,
                 }));
             }

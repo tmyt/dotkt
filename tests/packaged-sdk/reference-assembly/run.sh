@@ -87,13 +87,23 @@ open class StarBase {
     fun <R : Comparable<Int>> label(value: R): String = "number"
 }
 class InvariantBox<T>(initial: T) : StarBase() {
+    private inner class Initialized<U>(n: Int) {
+        private val cell = Cell<U?>(System.Threading.Interlocked.Increment(kotlin.clr.byref(n)))
+        private val queue = System.Collections.Generic.Queue<T?>()
+        private val observed = n
+        fun verify() {
+            check(cell.n == 42 && observed == 42)
+            queue.Enqueue(null)
+            check(queue.Dequeue() == null)
+        }
+    }
     private var storageInitializations = 0
     private val unfilled: Array<T?>? = if (++storageInitializations == 1) null else null
     private val retained = if (++storageInitializations == 2) System.Collections.Generic.Queue<T?>() else error("initialization order")
-    private val privateCell = Cell<T?>(42)
     private inline fun inspect(item: Any? = unfilled, checkItem: (Any?) -> Boolean) = checkItem(item)
     private fun readPrivate(): T {
-        check(storageInitializations == 2 && inspect { it == null } && privateCell.n == 42)
+        check(storageInitializations == 2 && inspect { it == null })
+        Initialized<String>(41).verify()
         retained.Enqueue(null)
         check(retained.Dequeue() == null)
         return value
