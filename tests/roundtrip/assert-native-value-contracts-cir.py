@@ -18,6 +18,7 @@ def nodes(value):
 producer, native, dependent = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:]]
 cell = "roundtrip.constructorcarrier.ExportedNativeCell"
 definition = next(item for item in producer["types"] if item["name"] == cell)
+assert [parameter["name"] for parameter in definition["typeParams"]] == ["T"]
 field = next(item for item in definition["fields"] if item["name"] == "value")
 assert field["type"] == {"t": "tv", "scope": "type", "i": 0}
 carrier = next(item for item in producer["types"] if item["name"] == cell + "$star")
@@ -50,8 +51,10 @@ addresses = [field_location(arg) for arg in addresses]
 assert addresses[0] == addresses[1], "both refs must address the same original field, not distinct spills"
 address = addresses[0]
 assert address["k"] == "field" and address["name"] == field["name"]
+# The exported field uses the ordinary owner variable, not an auxiliary storage
+# variable. Only the instantiated declaring TypeSpec uses the caller's binder.
 assert address["memberRef"]["declaringType"] == {
-    "t": "fqn", "name": cell + "`2", "args": [tv, {"t": "tv", "scope": "method", "i": 1}]}
+    "t": "fqn", "name": cell + "`1", "args": [tv]}
 assert address["memberRef"]["assembly"] == "RoundtripProducer"
 assert address["ownerType"] == {**address["memberRef"]["declaringType"], "assembly": "RoundtripProducer"}
 assert address["memberRef"]["kind"] == "field" and address["memberRef"]["returnType"] == field["type"]
@@ -63,27 +66,38 @@ ordinary = next(item for item in nodes(native)
 assert any(item.get("k") == "callInstance" and item.get("method") == getter["name"]
            and item.get("ownerType", {}).get("name") == carrier["name"] for item in nodes(ordinary["body"]))
 
-bounded = next(item for item in native["types"] if item["name"].endswith(".StoredNativeBoundedValueEcho"))
-entry = next(item for item in bounded["methods"] if item["name"] == "Echo")
 exact = {"t": "fqn", "name": "roundtrip.constructorcarrier.BoundCounter`1",
          "args": [{"t": "fqn", "name": "System.Int32"}], "assembly": "RoundtripProducer"}
-assert entry["typeParams"][0]["constraints"] == [exact]
-helpers = [item for item in bounded["methods"] if item["vis"] == "private"]
-assert len(helpers) == 1 and len(helpers[0]["typeParams"]) == 2
-assert helpers[0]["typeParams"][0]["constraints"] == [
-    {"t": "fqn", "name": "roundtrip.constructorcarrier.BoundCounter$star", "assembly": "RoundtripProducer"}]
-assert "constraints" not in helpers[0]["typeParams"][1]
-
-for suffix in (".GenericStoredNativeBoundedValueEcho", ".GenericStoredNativeBoundedValueEcho$star"):
-    generic = next(item for item in native["types"] if item["name"].endswith(suffix))
-    public = next(item for item in generic["methods"] if item["name"] == "Echo")
-    assert public["typeParams"][0]["constraints"] == [exact]
-    bodies = [item for item in generic["methods"] if "$nullableBody$" in item["name"]]
-    assert len(bodies) == (1 if suffix.endswith("$star") else 2)
-    for body in bodies:
-        assert body["typeParams"][0]["constraints"] == [
-            {"t": "fqn", "name": "roundtrip.constructorcarrier.BoundCounter$star", "assembly": "RoundtripProducer"}]
-        assert "constraints" not in body["typeParams"][1]
+native_echo = {"t": "fqn", "name": "GenericValueInterop.NativeBoundedValueEcho", "assembly": "GenericValueInterop"}
+stored = next(item for item in native["types"] if item["name"].endswith(".Stored"))
+stored_carrier = next(item for item in native["types"] if item["name"] == stored["name"] + "$star")
+stored_getter, = stored_carrier["methods"]
+# Native-bound overrides keep their exact binder in the authored body instead
+# of forwarding into a detached storage frame. Stored<T> itself still erases.
+for suffix in (".StoredNativeBoundedValueEcho", ".GenericStoredNativeBoundedValueEcho",
+               ".GenericStoredNativeBoundedValueEcho$star"):
+    bounded = next(item for item in native["types"] if item["name"].endswith(suffix))
+    entry, = bounded["methods"]
+    projected = suffix.endswith("$star")
+    assert native_echo in bounded["interfaces"]
+    assert entry["name"] == "Echo" and entry["vis"] == "public" and entry["virtual"] is True
+    assert entry["abstract"] is projected
+    binder, = entry["typeParams"]
+    assert binder["name"] == "T" and binder["constraints"] == [exact]
+    assert [parameter["type"] for parameter in entry["params"]] == [tv] and entry["ret"] == tv
+    if projected:
+        assert member_payloads(bounded)[id(entry)]["projection"] == generic_echo_id
+        continue
+    if suffix == ".GenericStoredNativeBoundedValueEcho":
+        generic_echo_id = entry["definitionKey"]
+    storage_get, = (item for item in nodes(entry["body"])
+                    if item.get("k") == "callInstance"
+                    and item.get("localMethodDefinitionSlot") == stored_getter["localMethodDefinitionSlot"])
+    assert storage_get["ownerType"] == {"t": "fqn", "name": stored_carrier["name"]}
+    assert storage_get["ret"] == stored_getter["ret"] == {"t": "fqn", "name": "object"}
+    storage = storage_get["recv"]
+    assert storage["k"] == "new" and storage["localCtorIndex"] == 0
+    assert storage["type"] == {"t": "fqn", "name": stored["name"], "args": [tv]}
 
 proof = {"t": "fqn", "name": "roundtrip.dependentnative.ForeignBoundBase`1",
          "args": [{"t": "fqn", "name": "System.String"}], "assembly": "RoundtripProducer"}

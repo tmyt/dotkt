@@ -32,13 +32,14 @@ constructed_box = {
         {"t": "fqn", "name": "System.Object"}
     ],
 }
+# The outer owner needs its full frame, but the box stores the tag in
+# an erased scalar field. Its two declared binders take only A and B.
 mixed_box = {
     "t": "fqn",
     "name": "MaterializedMixedBox",
     "args": [
         {"t": "fqn", "name": "System.Object"},
         owner_t,
-        {"t": "tv", "scope": "type", "i": 1},
     ],
 }
 

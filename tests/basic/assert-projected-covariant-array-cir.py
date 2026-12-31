@@ -241,8 +241,7 @@ transient_leaks = [
 if transient_leaks:
     raise SystemExit(f"lexical-receiver BIR facts leaked into CIR: {transient_leaks[:3]!r}")
 
-owner_tv = fqn("VariantLexicalOwner", {"t": "tv", "scope": "type", "i": 0},
-               {"t": "tv", "scope": "type", "i": 1})
+owner_tv = fqn("VariantLexicalOwner", {"t": "tv", "scope": "type", "i": 0})
 reader = type_def("VariantLexicalOwner.Reader")
 outer_fields = [field for field in reader.get("fields", []) if field.get("name") == "__outer"]
 if len(outer_fields) != 1 or outer_fields[0].get("type") != owner_tv:
