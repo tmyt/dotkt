@@ -35,6 +35,9 @@ static partial class FBoundStarProjectionErasure
             // Its operation belongs to the selected field, not to the accessor.
             var localFields = definition.Fields.OrEmpty().Where(field => field.Vis.OrDefault() == "private")
                 .Select(LocalFieldDefinitions.IdentityOf).ToHashSet();
+            // A class supplies this implementation to every subtype. Do not add
+            // an inaccessible base to an interface: a separate C# compiler can
+            // copy that base into its implementing type's InterfaceImpl table.
             bool ProducerOnly(BirFunctionDeclaration method) =>
                 definition is BirClassDefinition && method.Vis.OrDefault() == "private" &&
                 (method.LocalMethodDefinition?.ProjectedField is not { } field || localFields.Contains(field));
@@ -63,8 +66,9 @@ static partial class FBoundStarProjectionErasure
                 PublishNativeCarrierSlot(method, slot, owner.Name);
                 var selectedId = method.DeclarationId.OrDefault()
                     ?? method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
+                var producerOnly = ProducerOnly(method);
                 if (CreateReferenceContractSource(owner, method.Params.OrEmpty(), selectedId,
-                    slot, context) is { } reference)
+                    slot, context, producerOnly: producerOnly) is { } reference)
                 {
                     row.ReferenceContract = reference; row.EmittedSlot = slot;
                     context.NativeProofs.TransferIndependentMethodProofs(method, slot);
@@ -73,7 +77,7 @@ static partial class FBoundStarProjectionErasure
                     context.AttachMethod(definition, bridge, method);
                     continue;
                 }
-                if (ProducerOnly(method))
+                if (producerOnly)
                 {
                     privateOwner ??= new TypeNode.Fqn(context.Demand.AllocateTypeName(owner.Name + "$access"));
                     row.PrivateOwner = privateOwner;

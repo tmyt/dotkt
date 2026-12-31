@@ -8,7 +8,7 @@ static partial class FBoundStarProjectionErasure
 {
     static SourceReferenceContract CreateReferenceContractSource(Owner owner, BirParameter[] originals,
         OptionalField<string> declaration, BirFunctionDeclaration slot, CarrierRealizationContext context,
-        TypeNode.ByRef referenceResult = null)
+        TypeNode.ByRef referenceResult = null, bool producerOnly = false)
     {
         var dependencies = SourceReferenceOwnerSlots(originals);
         if (referenceResult != null) VisitSourceReferenceVariables(referenceResult.Of, dependencies);
@@ -41,7 +41,7 @@ static partial class FBoundStarProjectionErasure
         var name = owner.ErasedName + "$ref$" + Convert.ToHexString(Encoding.UTF8.GetBytes(slot.Name.OrDefault()));
         var allocated = context.Demand.AllocateTypeName(name);
         var invoker = ReferenceInvokerSource(allocated, indices.Length, slot);
-        if (referenceResult != null) invoker.Vis = "internal";
+        if (producerOnly || referenceResult != null) invoker.Vis = "internal";
         var slotId = slot.DeclarationId.OrDefault() ?? slot.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault()
             ?? DeclarationIdentityBinding.PhysicalOnlyId(allocated, "reference-slot");
         if (!slot.DeclarationId.HasValue && !slot.RoundtripDeclarationIdentity.HasValue)
@@ -62,7 +62,7 @@ static partial class FBoundStarProjectionErasure
         var root = context.Root(owner);
         var (scope, visibility) = context.ExistentialPlacement(root, source);
         if (scope != null) definition.NestedIn = scope;
-        if (referenceResult != null) definition.Vis = "internal";
+        if (producerOnly || referenceResult != null) definition.Vis = "internal";
         else if (visibility != null) definition.Vis = visibility;
         context.AttachType(root, definition);
         var implemented = new TypeNode.Fqn(allocated, indices.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());

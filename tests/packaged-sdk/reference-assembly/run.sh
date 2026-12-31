@@ -86,7 +86,8 @@ open class StarBase {
     fun <R : Comparable<Int>> label(value: R): String = "number"
 }
 class InvariantBox<T>(initial: T) : StarBase() {
-    private fun unrelated(): Int = 17
+    private fun readPrivate(): T = value
+    fun readPeer(other: InvariantBox<*>): Any? = other::readPrivate.invoke()
     fun scale(x: Int, @IntroducedAt("2") y: String = "S"): Int = x + y.length
     fun scale(x: Int, @IntroducedAt("3") y: Int = 0): Int = x + y
     inner class Entry {
@@ -312,6 +313,7 @@ fun main() {
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
+    check(InvariantBox("different T").readPeer(InvariantBox(42)) == 42)
     check(refprobe.previous(42) == 42)
     check(refprobe.Colliding("a", listOf<Int?>(null)).code == 1)
     check(refprobe.Colliding("a", listOf<Long?>(null)).code == 2)
@@ -753,9 +755,11 @@ cp "$impl" "$ws/replacement.dll"
 # must not change the public owner frame or add a second obligation.
 sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
         s/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
-# A private insertion in the replacement must not renumber the published
-# star.current() call in the already compiled Kotlin consumer.
-sed -i '/^    private fun unrelated(): Int = 17$/d' "$lib/Api.kt"
+# The replacement needs its own private access path on a peer with a
+# different T. Neither add an obligation to the public interface nor
+# renumber the published star.current() call in the existing consumer.
+sed -i '/^    private fun readPrivate(): T = value$/d;
+        s/other::readPrivate.invoke()/other.value/' "$lib/Api.kt"
 # The same old client also calls both overloads on the projected receiver.
 # Reverse the two inner constructor rows in the original relative to the replacement.
 sed -i '/^        constructor(value: Int) { code = value }$/{h;d;};
