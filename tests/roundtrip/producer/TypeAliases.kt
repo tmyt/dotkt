@@ -8,6 +8,7 @@ public typealias AnyValues = List<*>
 public typealias Callback<T> = T.(String) -> T
 public typealias Suspended<T> = suspend T.(String) -> T
 public typealias TextChain = Text
+public typealias IntegerDefault = System.ComponentModel.DefaultValueInt32
 
 @Target(AnnotationTarget.TYPEALIAS, AnnotationTarget.TYPE_PARAMETER, AnnotationTarget.TYPE)
 @Retention(AnnotationRetention.BINARY)

@@ -10,7 +10,8 @@ namespace DotKt.Bir.Lowering;
 
 internal enum ExistentialCallableRole { None, Slot, Forwarder }
 
-internal sealed record CallbackConversionPlan(TypeNode.Fn Selected, TypeNode.Fn From, TypeNode.Fqn To, bool Export);
+internal sealed record CallbackConversionPlan(TypeNode.Fn Selected, TypeNode.Fn From, TypeNode.Fqn To, bool Export,
+    BirMemberReference? WideConstructor = null);
 
 // These are owning values, not a view over JSON. Phase-specific facts are explicit
 // properties generated from source and physical profiles. Presence is retained
@@ -74,6 +75,10 @@ internal abstract record BirGraphValue
     // For a native producer, keep the Kotlin callable contract before value
     // erasure. The closed CLR return slot still comes from the selected member.
     internal TypeNode.Fn? ProjectedFunctionResult { get; set; }
+    // Selected ordinary Kotlin wide value, not an authored use of the raw
+    // IFunctionN ABI. Arity survives an erased result and supplies the view;
+    // the same evidence authorizes restoring Kotlin identity at an Any edge.
+    internal int? WideFunctionValueArity { get; set; }
     // Reference spreads keep their array operands until physical value lowering.
     internal bool LogicalSpreadOperands { get; set; }
     // A phase-local block carrying a fresh allocation and its ordinary CLR

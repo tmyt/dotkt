@@ -156,7 +156,7 @@ static partial class ClrMemberResolution
         TypeNode[] Parameters, int? GenericArity, TypeNode[] Arguments, bool PublishReturn = false,
         ReturnedFunction ResultFunction = null, bool PublishArguments = false,
         TypeNode.Fqn NominalSource = null, BirTypeParameter[] LexicalFrame = null,
-        UnsignedArrayCallableBoundary UnsignedArrayBoundary = null);
+        UnsignedArrayCallableBoundary UnsignedArrayBoundary = null, BirMemberReference WideInvoke = null);
     internal sealed record ReturnedFunction(TypeNode.Fn Selected, TypeNode.Fqn Slot, TypeNode.Fn Source, bool NativeSource);
 
     internal static UnsignedArrayCallableBoundary SelectUnsignedArrayCallbackBoundary(ReferenceMetadataIndex refs,
@@ -283,7 +283,8 @@ static partial class ClrMemberResolution
         + (plan.ResultFunction is {} result ? "|function-result:" + result.NativeSource + ":" + TypeNode.ToJson(result.Selected) : "")
         + (plan.UnsignedArrayBoundary is { } unsigned ? "|unsigned-array:" + Unsigned(unsigned.Result) + ":" +
             string.Join(";", unsigned.Parameters.Select(Unsigned)) : "")
-        + (plan.PublishReturn ? "|native-array-return" : "") + (plan.PublishArguments ? "|native-array-arguments" : "");
+        + (plan.PublishReturn ? "|native-array-return" : "") + (plan.PublishArguments ? "|native-array-arguments" : "")
+        + (plan.WideInvoke != null ? "|kotlin-vector" : "");
 
     static string Unsigned(UnsignedArrayView view) => view == null ? "" : TypeNode.ToJson(view.Classifier);
 

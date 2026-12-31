@@ -84,27 +84,55 @@ static partial class FunctionValueRepresentation
 
     static bool IsKotlinFunctionEdge(TypeNode type) => type is TypeNode.Fn { Clr: null };
 
-    internal static bool ContainsOrdinaryFunction(TypeNode type) => type switch {
-        TypeNode.Fqn { Name: FunctionPointerVocabulary.Pointer } => false,
-        TypeNode.Fqn f => f.Args?.Any(ContainsOrdinaryFunction) == true,
-        TypeNode.Fn { Suspend: false, Clr: null } => true,
-        TypeNode.Fn f => ContainsOrdinaryFunction(f.Ret) || f.Params.Any(ContainsOrdinaryFunction)
-            || ContainsOrdinaryFunction(f.Recv) || f.Ctx?.Any(ContainsOrdinaryFunction) == true,
-        TypeNode.Array a => ContainsOrdinaryFunction(a.Elem),
-        TypeNode.Nullable n => ContainsOrdinaryFunction(n.Of),
-        TypeNode.Oblivious o => ContainsOrdinaryFunction(o.Of),
-        TypeNode.Projection p => ContainsOrdinaryFunction(p.Of),
-        TypeNode.ByRef b => ContainsOrdinaryFunction(b.Of),
-        TypeNode.Ptr p => ContainsOrdinaryFunction(p.Of),
-        TypeNode.FnPtr f => ContainsOrdinaryFunction(f.Ret) || f.Params.Any(ContainsOrdinaryFunction),
-        TypeNode.Mod m => ContainsOrdinaryFunction(m.M) || ContainsOrdinaryFunction(m.Of),
-        _ => false,
-    };
+    internal static bool ContainsOrdinaryFunction(TypeNode type) => ContainsFunction(type, wideOnly: false);
+    internal static bool ContainsWideFunction(TypeNode type) => ContainsFunction(type, wideOnly: true);
 
-    internal static TypeNode.Fn OrdinaryView(TypeNode.Fn function, ValueTypeOracle isByRefLike) =>
-        new(false, Carrier(function.Ret, isByRefLike),
+    static bool ContainsFunction(TypeNode root, bool wideOnly)
+    {
+        return Contains(root);
+        bool Contains(TypeNode type) => type switch {
+            TypeNode.Fqn { Name: FunctionPointerVocabulary.Pointer } => false,
+            TypeNode.Fqn f => f.Args?.Any(Contains) == true,
+            TypeNode.Fn { Suspend: false, Clr: null } fn when !wideOnly || BirTypeLowering.IsWideFunction(fn) => true,
+            TypeNode.Fn f => Contains(f.Ret) || f.Params.Any(Contains)
+                || Contains(f.Recv) || f.Ctx?.Any(Contains) == true,
+            TypeNode.Array a => Contains(a.Elem),
+            TypeNode.Nullable n => Contains(n.Of),
+            TypeNode.Oblivious o => Contains(o.Of),
+            TypeNode.Projection p => Contains(p.Of),
+            TypeNode.ByRef b => Contains(b.Of),
+            TypeNode.Ptr p => Contains(p.Of),
+            TypeNode.FnPtr f => Contains(f.Ret) || f.Params.Any(Contains),
+            TypeNode.Mod m => Contains(m.M) || Contains(m.Of),
+            _ => false,
+        };
+    }
+
+    internal static TypeNode.Fn OrdinaryView(TypeNode.Fn function, ValueTypeOracle isByRefLike)
+    {
+        // Check before erasure: neither the argument vector nor the result
+        // can represent a managed reference, a pointer or a stack-only value.
+        if (BirTypeLowering.IsWideFunction(function))
+            foreach (var slot in function.DelegateParams.Append(function.Ret))
+                if (!CanBoxSlot(slot))
+                    throw new InvalidOperationException(
+                        $"a {function.DelegateParams.Length}-argument Kotlin function cannot box " +
+                        $"'{FieldLegality.Render(slot)}' in the variadic calling convention.");
+        return new(false, Carrier(function.Ret, isByRefLike),
             function.Params.Select(parameter => Carrier(parameter, isByRefLike)).ToArray(),
-            function.Recv == null ? null : Carrier(function.Recv, isByRefLike));
+            function.Recv == null ? null : Carrier(function.Recv, isByRefLike)) {
+                Reflective = BirTypeLowering.IsWideFunction(function) ? function.Reflective : null,
+            };
+
+        bool CanBoxSlot(TypeNode type) => type switch {
+            TypeNode.Mod mod => CanBoxSlot(mod.Of),
+            TypeNode.Nullable n => CanBoxSlot(n.Of),
+            TypeNode.Oblivious o => CanBoxSlot(o.Of),
+            TypeNode.ByRef or TypeNode.Ptr or TypeNode.FnPtr or TypeNode.Fqn { Name: FunctionPointerVocabulary.Pointer } => false,
+            TypeNode.Fqn named => !isByRefLike(named),
+            _ => true,
+        };
+    }
 
     static TypeNode Carrier(TypeNode type, ValueTypeOracle isByRefLike) => type switch
     {

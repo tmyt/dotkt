@@ -8,6 +8,7 @@ sealed partial class PhysicalDelegateDeclarations
 {
     readonly Dictionary<(string Scope, string Role), int> nextAdapter = new();
     internal HostedDefinitionOrigins Origins { get; init; }
+    internal Func<string, string> AllocateTypeName { get; init; } = static name => name;
     readonly HashSet<string> nativeResultTargets = new(StringComparer.Ordinal);
     internal bool PublishesResult(string name) => nativeResultTargets.Contains(name);
 
@@ -18,7 +19,7 @@ sealed partial class PhysicalDelegateDeclarations
         var key = (scope, role);
         int index = nextAdapter.GetValueOrDefault(key);
         nextAdapter[key] = index + 1;
-        return $"dotkt${scope}${role}{index}";
+        return AllocateTypeName($"dotkt${scope}${role}{index}");
     }
 
     internal BirClassDefinition CreateAdapter(IReadOnlySet<string> localTypes, string scope, ClrMemberResolution.DelegateAdapterPlan plan,
@@ -30,8 +31,8 @@ sealed partial class PhysicalDelegateDeclarations
         var arity = plan.GenericArity ?? plan.Arity;
         var self = new TypeNode.Fqn(name, arity == 0 ? null : Enumerable.Range(0, arity)
             .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
-        TypeNode captured = (TypeNode)plan.NominalSource ?? plan.Frame;
-        var storage = new BirFieldDeclaration { Name = "d", Type = captured };
+        TypeNode captured = plan.WideInvoke?.SelectedOwner() ?? (TypeNode)plan.NominalSource ?? plan.Frame;
+        var storage = new BirFieldDeclaration { Name = "d", Type = captured, Vis = "private" };
         var capture = new BirParameter { Name = "d", Type = captured };
         var parameters = Enumerable.Range(0, plan.Arity).Select(i => new BirParameter {
             Name = "p" + i, Type = plan.Parameters?[i] ?? new TypeNode.Tv("type", i),
@@ -50,10 +51,15 @@ sealed partial class PhysicalDelegateDeclarations
         var receiver = LocalFieldDefinitions.Select(new BirFieldGet {
             OwnerType = self, Recv = new BirThis(), Name = storage.Name,
         }, storage);
-        var invokeRef = plan.NominalSource is {} named
+        var invokeRef = plan.WideInvoke != null ? (BirMemberReference)plan.WideInvoke.DeepClone()
+            : plan.NominalSource is {} named
             ? ClrMemberResolution.PhysicalDelegateMember(localTypes, references, named, constructor: false)
             : ClrMemberResolution.DelegateInvokeReference(localTypes, references, captured);
-        IBirExpression call = plan.NominalSource != null ? new BirNativeInstance {
+        IBirExpression call = plan.WideInvoke != null
+            ? ClrMemberResolution.SelectedPhysicalInstanceCall(invokeRef, receiver,
+                [new BirNewArray { Elem = new TypeNode.Fqn("System.Object"), Elems = arguments }], invokeRef.ReturnType)
+                with { Virtual = true, Sig = invokeRef.ParameterTypes }
+            : plan.NominalSource != null ? new BirNativeInstance {
             Type = plan.NominalSource, Method = "Invoke", MemberRef = invokeRef, Recv = receiver,
             Dispatch = "callvirt", ArgTypes = plan.Frame.DelegateParams, Ret = plan.Frame.Ret, Args = arguments,
         } : new BirDelegateInvoke {
@@ -86,15 +92,16 @@ sealed partial class PhysicalDelegateDeclarations
         else
             body = new IBirStatement[] { new BirReturn {
                 Value = OptionalField<IBirExpression>.Of(plan.ResultFunction is {} result ? adaptResult(call, result)
-                    : plan.NominalSource != null || plan.Frame.Ret.Equals(plan.Return) ? call : new BirCast { Type = plan.Return, E = OptionalField<IBirExpression>.Of(call) }),
+                    : plan.WideInvoke == null && (plan.NominalSource != null || plan.Frame.Ret.Equals(plan.Return)) ? call
+                    : new BirCast { Type = plan.Return, E = OptionalField<IBirExpression>.Of(call) }),
             } };
         var invoke = new BirFunctionDeclaration {
-            Name = "invoke", Static = false, Override = false, Virtual = false,
+            Name = "invoke", Vis = "internal", Static = false, Override = false, Virtual = false,
             Params = parameters,
             Ret = plan.Return, Body = body, BodyTerminates = true, SourceClrBoundary = plan.PublishReturn,
         };
         var constructor = new BirConstructor {
-            Params = new[] { capture },
+            Vis = "internal", Params = new[] { capture },
             BaseArgs = OptionalField<IBirExpression[]>.Null,
             Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
                 OwnerType = self, Recv = new BirThis(), Name = storage.Name, Value = new BirLocal { Binding = capture.Binding },
@@ -102,7 +109,7 @@ sealed partial class PhysicalDelegateDeclarations
         };
         BirFunctionDeclaration entry = null;
         var declaration = new BirClassDefinition {
-            Name = name, Kind = "class", Generated = true,
+            Name = name, Kind = "class", Generated = true, Vis = "internal",
             Base = OptionalField<TypeNode>.Null, Interfaces = Array.Empty<TypeNode>(),
             Fields = new[] { storage },
             Ctors = new[] { constructor },
@@ -123,7 +130,7 @@ sealed partial class PhysicalDelegateDeclarations
         }
         if (arity != 0)
             declaration.TypeParams = plan.LexicalFrame ?? Enumerable.Range(0, arity).Select(i => new BirTypeParameter {
-                Name = "T" + i, SpecialConstraints = new[] { "allowsRefStruct" },
+                Name = "T" + i, SpecialConstraints = plan.WideInvoke == null ? new[] { "allowsRefStruct" } : Array.Empty<string>(),
             }).ToArray();
         Origins?.MaterializeAdapter(document, valueFlow, key, declaration, storage, constructor, invoke, entry);
         return declaration;

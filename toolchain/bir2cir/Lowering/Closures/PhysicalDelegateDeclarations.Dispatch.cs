@@ -55,10 +55,15 @@ sealed partial class PhysicalDelegateDeclarations
     }
 
     internal CirFileDeclaration IncludeDispatchDelegates(BirFileDeclaration source, CirFileDeclaration output,
-        Func<TypeNode, TypeNode> projectPhysicalType) =>
-        dispatchDelegates.TryGetValue(source, out var declarations)
-            ? output with { Types = output.Types.Concat(declarations.Values.Select(
-                definition => ProjectDispatchDeclaration(definition, projectPhysicalType))).ToArray() } : output;
+        Func<TypeNode, TypeNode> projectPhysicalType)
+    {
+        dispatchDelegates.TryGetValue(source, out var dispatch);
+        publishedWideDelegates.TryGetValue(source, out var wide);
+        if (dispatch == null && wide == null) return output;
+        var added = (dispatch?.Values.AsEnumerable() ?? []).Concat(wide ?? []);
+        return output with { Types = output.Types.Concat(added.Select(
+            definition => ProjectDispatchDeclaration(definition, projectPhysicalType))).ToArray() };
+    }
 
     static CirTypeDeclaration ProjectDispatchDeclaration(CirTypeDeclaration definition, Func<TypeNode, TypeNode> project) =>
         definition with { Methods = definition.Methods.Value.Select(method => method with {

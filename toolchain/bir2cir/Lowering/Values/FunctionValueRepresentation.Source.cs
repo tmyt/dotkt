@@ -9,6 +9,7 @@ static partial class FunctionValueRepresentation
     public static BirGraphValue Apply(BirGraphValue root, ValueTypeOracle isByRefLike, ReferenceMetadataIndex refs = null)
     {
         FunctionSignatureIdentity.Capture(root);
+        if (refs != null) LowerWideValueEdges(root, refs);
         return WalkSource(root, isByRefLike, refs);
     }
 
@@ -53,11 +54,24 @@ static partial class FunctionValueRepresentation
         });
         // Do not visit this freshly-created cast again in this pass. Its inner
         // invocation is the same evaluated occurrence, not a duplicated call.
-        return invocationResult == null ? node : new BirCast {
-            Type = RepresentType(invocationResult, isByRefLike),
+        if (invocationResult == null) return refs == null ? node : LowerWideTypeOperation(node, refs);
+        if (node is BirDelegateInvoke wide && BirTypeLowering.IsWideFunction(wide.FuncType.Value))
+        {
+            var slot = refs.CompilerRuntimeInstanceSlot(BirTypeLowering.WideFunction, "Invoke", 1);
+            node = slot.Call(wide.Recv.Value, [new TypeNode.Array(Object)],
+                [new BirNewArray { Elem = Object, Elems = wide.Args }], Object);
+        }
+        return RestoreFunctionSlot((IBirExpression)node, RepresentType(invocationResult, isByRefLike), refs);
+    }
+
+    internal static BirGraphValue RestoreFunctionSlot(IBirExpression value, TypeNode type, ReferenceMetadataIndex refs)
+    {
+        var restoration = new BirCast {
+            Type = type,
             _exactBridgeCast = true, FunctionValueRestoration = true,
-            E = OptionalField<IBirExpression>.Of((IBirExpression)node),
+            E = OptionalField<IBirExpression>.Of(value),
         };
+        return refs == null ? restoration : LowerWideTypeOperation(restoration, refs);
     }
 
     // Keep only which Invoke results are Kotlin functions, not a generic frame

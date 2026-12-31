@@ -2,6 +2,7 @@ package kotc.backend
 
 import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import kotc.bir.*
+import kotc.pipeline.clrAnnotationPlan
 import org.jetbrains.kotlin.backend.common.collectTailRecursionCalls
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.InlineClassRepresentation
@@ -2182,6 +2183,14 @@ internal fun BirEmitter.sourceAttributes(anns: List<IrConstructorCall>): List<Bi
 		if (ann.isSourceOnlyAnnotation()) return@mapNotNull null
 		val clr = clrName(ac)
 		val attrClr = true.takeIf { clr != null }
+		val plan = ann.symbol.owner.clrAnnotationPlan()
+		val selected = plan?.let {
+			it.select((0 until it.arity).filterTo(hashSetOf()) { index -> ann.arguments.getOrNull(index) != null })
+		}
+		if (plan != null && selected == null) {
+			invariantBroken(ann, "a CLR annotation application has no selected original constructor")
+			return@mapNotNull null
+		}
 		fun namedRole(parameter: IrValueParameter): Pair<String, String>? {
 			val markers = parameter.annotations.filter { it.isClrAttributeNamedArgument() }
 			if (markers.isEmpty()) return null
@@ -2201,12 +2210,20 @@ internal fun BirEmitter.sourceAttributes(anns: List<IrConstructorCall>): List<Bi
 		val types = mutableListOf<TypeNode>()
 		val args = mutableListOf<BirExpression>()
 		val named = mutableListOf<BirAttributeNamedArgument>()
+		var fixedIndex = 0
 		for ((index, parameter) in ann.symbol.owner.parameters.withIndex()) {
 			if (!isValueParameter(parameter)) continue
 			val supplied = ann.arguments.getOrNull(index)
 			val role = namedRole(parameter)
 			if (role != null) {
 				if (supplied != null) named += BirAttributeNamedArgument(role.first, role.second, birType(parameter.type), expr(supplied))
+				continue
+			}
+			if (selected != null && fixedIndex++ >= selected.arity) continue
+			if (selected != null && supplied == null) {
+				// Defaults belong to the selected physical constructor, not the view.
+				args += BirDefaultArgument()
+				types += birType(parameter.type)
 				continue
 			}
 			val value = supplied ?: parameter.defaultValue?.expression
@@ -2220,8 +2237,8 @@ internal fun BirEmitter.sourceAttributes(anns: List<IrConstructorCall>): List<Bi
 		BirAttribute(attr = birType(ac.defaultType), attrClr = attrClr,
 			argTypes = types, args = args,
 			namedArgs = named.takeIf { it.isNotEmpty() }?.toList(),
-			constructorDeclarationId = declarationIdForPhysicalAllocation(ann.symbol.owner),
-			constructorNativeKey = nativeConstructorKey(ann.symbol.owner))
+			constructorDeclarationId = if (selected == null) declarationIdForPhysicalAllocation(ann.symbol.owner) else null,
+			constructorNativeKey = selected?.key ?: nativeConstructorKey(ann.symbol.owner))
 	}
 }
 

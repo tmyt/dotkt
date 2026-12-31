@@ -419,8 +419,12 @@ private class ClrKlibSymbolProvider(
                 }
                 fun argument(name: String) = binding?.argumentList?.firstOrNull {
                     part.rawNames.getString(it.nameId) == name
-                }?.value?.let { part.rawNames.getString(it.stringValue) }
-                val native = if (argument("declaringAssembly") == assembly) argument("physicalOwner") else null
+                }?.value
+                fun string(name: String) = argument(name)?.let { part.rawNames.getString(it.stringValue) }
+                // An exported alias to a constructor view must retain the selected
+                // KLIB classifier. Remapping to the native TypeDef erases that choice.
+                val native = if (argument("annotationOnly")?.intValue != 1L &&
+                    string("declaringAssembly") == assembly) string("physicalOwner") else null
                 classifierIds.bind(symbol, logical, assembly, native)
             }
             deserializeClassToSymbol(classId, proto, symbol, part.names, session, part.module,
