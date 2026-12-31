@@ -2513,6 +2513,11 @@ function variance therefore preserves the original function object's identity ac
 DLL boundaries. Metadata retains the source signature. Metadata-proven byref-like types cannot be boxed and retain
 their exact physical slots. A nominal CLR delegate crossing uses its own declared signature instead of this carrier.
 
+For supported concrete callbacks, the separate [C# entry](user/kotlin-on-clr-differences.md#passing-a-callback-from-c)
+uses typed delegates. A non-null `Unit` result maps to `void` there, not in the Kotlin carrier.
+Each crossing can create an adapter; importing the same C# delegate twice does not guarantee
+identical Kotlin function objects. Kotlin-to-Kotlin calls bypass these conversions.
+
 A C# slot can also use a wide `KFunc` or `KAction` with native value-type parameters. Passing a Kotlin
 function to that slot leaves the original Kotlin value unchanged. CLR code can receive a separate
 delegate to convert arguments or check the result, even when the delegate types are assignable.

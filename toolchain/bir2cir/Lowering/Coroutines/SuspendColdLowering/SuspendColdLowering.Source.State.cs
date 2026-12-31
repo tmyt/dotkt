@@ -115,7 +115,7 @@ static partial class SuspendColdLowering
                 _memberAbstract = _isMember && _m.Abstract.OrDefault();
                 _memberOverride = _isMember && _m.Override.OrDefault();
                 _memberVirtual = _isMember && _m.Virtual.OrDefault();
-                _smType = (_ownerClass ?? _fileClass) + "_" + _name + named.StateMachineSuffix + "$sm";
+                _smType = module.AllocateTypeName((_ownerClass ?? _fileClass) + "_" + _name + named.StateMachineSuffix + "$sm");
                 _coldName = (_explicitClrName ?? _name) + "$dotkt_suspend";
                 var suspendReturn = _m.SuspendRet.OrDefault();
                 _resultNullableGeneric = _m.NullableGenericSuspendRet.OrDefault() ?? _m.NullableGenericRet.OrDefault();

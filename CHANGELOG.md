@@ -5,6 +5,15 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking:** supported concrete suspend callbacks now use delegates
+  returning `Task` or `Task<T>` at the C# boundary, instead of opaque
+  `object` slots. Rebuild .NET callers. Storing a callback does not start it.
+
+- C# callers can pass typed delegates to supported Kotlin methods, e.g.
+  `Action<string?>` for `(String?) -> Unit`. **Breaking:** rebuild .NET
+  clients that called the erased signature and check overload selection.
+  Kotlin callers continue to use the original Kotlin entry.
+
 - Published Kotlin reified methods retain complete type information when a
   replacement library starts using a previously unused type parameter.
   For supported scalar methods, C# callers pass only CLR type arguments and

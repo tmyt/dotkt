@@ -74,7 +74,7 @@ static partial class SuspendLambdaLowering
                 foreach (var capture in captures)
                     if (!capture.Type.HasValue)
                         throw new NotSupportedException($"bir2cir: suspend-lambda lowering: the capture `{capture.Name.OrDefault()}` carries no type — an earlier lowering dropped it.");
-                var name = context + "_lambda" + ++counter + "$sm";
+                var name = module.AllocateTypeName(context + "_lambda" + ++counter + "$sm");
                 var restricted = lambda.RestrictedSuspension.OrDefault();
                 var built = new SuspendColdLowering.SourceFunGen(module, new SuspendColdLowering.SourceFunctionInput.Lambda(
                     file, owner, lambda, name, parameters, prefix, restricted)).Build();

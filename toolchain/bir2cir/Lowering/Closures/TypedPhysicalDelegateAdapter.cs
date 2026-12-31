@@ -45,6 +45,18 @@ sealed class TypedPhysicalDelegateAdapter
         return AdaptValue(document, view, new TypeNode.Fqn("System.Object"), slot, slot, plan, natural, compatible, nativeExport);
     }
 
+    // Both sides were closed by the declaration planner in the module's
+    // physical type context. Re-lowering here would lose local value types.
+    internal IBirExpression AdaptCallback(BirFileDeclaration document, IBirExpression operand, CallbackConversionPlan conversion)
+    {
+        var (selected, from, to, export) = conversion;
+        var plan = ClrMemberResolution.PhysicalFunctionViewPlan(references, localTypes, selected, to, from,
+            out var compatible, nativeSource: !export, nativeExport: export);
+        if (plan == null) return new BirCast { Type = to, E = OptionalField<IBirExpression>.Of(operand) };
+        return AdaptValue(document, operand, new TypeNode.Fqn("System.Object"), to, to,
+            plan, from, compatible, export, physicalSlot: true);
+    }
+
     internal IBirExpression ImportNestedFunction(BirFileDeclaration document, IBirExpression operand,
         TypeNode.Fn selected, TypeNode physical, TypeNode.Fqn destination = null)
     {
@@ -84,7 +96,7 @@ sealed class TypedPhysicalDelegateAdapter
 
     IBirExpression AdaptValue(BirFileDeclaration document, IBirExpression expression, TypeNode source,
         TypeNode target, TypeNode.Fqn slot, ClrMemberResolution.DelegateAdapterPlan plan, TypeNode.Fn view, TypeNode.Fqn compatible = null,
-        bool nativeExport = false)
+        bool nativeExport = false, bool physicalSlot = false)
     {
         var temporary = new BirVariable { Type = source, Init = OptionalField<IBirExpression>.Of(expression) };
         BirLocal Read() => new() { Binding = temporary.Binding };
@@ -93,7 +105,8 @@ sealed class TypedPhysicalDelegateAdapter
             ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",
             LocalMethodDefinition = adapter.ClosureInvokeDefinition,
             Captures = new IBirExpression[] { view == null ? Read() : new BirCast { Type = view, E = Read() } }, FuncType = slot,
-            DelegateCtorRef = plan.NominalSource != null ? ClrMemberResolution.PhysicalDelegateMember(localTypes, references, slot, constructor: true)
+            DelegateCtorRef = physicalSlot || plan.NominalSource != null
+                ? ClrMemberResolution.PhysicalDelegateMember(localTypes, references, slot, constructor: true)
                 : ClrMemberResolution.DelegateConstructorReference(localTypes, references, slot),
         };
         if (plan.Parameters != null || plan.Arguments.Length != 0) adapted.TypeArgs = plan.Arguments.ToArray();

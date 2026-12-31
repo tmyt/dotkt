@@ -48,6 +48,16 @@ suspend fun refresh(): Unit       // CLR signature: Task refresh()
   implemented. Add the separate `dotktx.coroutines` library for structured concurrency APIs
   such as `Job`, `CoroutineScope`, `launch`, and `async`; they are not bundled in the stdlib.
 
+For a [supported concrete callback](#passing-a-callback-from-c), a suspend
+function value is a delegate, not an already started task. For example,
+`suspend () -> Int` maps to `Func<Task<int>>` and `suspend (Int) -> Unit`
+maps to `Func<int, Task>`. Passing the delegate does not run the operation.
+Each invocation calls it once. The returned task represents completion or
+failure; a callback may be nullable, but must not return a null task.
+Kotlin clients keep their original suspend function values. This projection
+applies to direct slots. A function value returned *inside* the task of a
+named suspend function retains its existing representation.
+
 ## Generics are real (reified) — and that mostly helps
 
 The CLR keeps physical type arguments at runtime, but those arguments do not always identify the
@@ -143,6 +153,22 @@ callers retain the Kotlin constraint.
 C# performs normal overload resolution, including type inference. For
 example, with both `pick(object)` and `pick<T>(T)`, `pick(42)` selects the
 generic overload. Write `pick((object)42)` to select the non-generic one.
+
+## Passing a callback from C#
+
+For `fun visit(block: (String?) -> Unit)`, call
+`ApiKt.visit(text => Console.WriteLine(text ?? "empty"))`.
+The C# parameter is `Action<string?>`; a nullable callback is
+`Action<string?>?`. A callback such as `(Int) -> Int` uses `Func<int, int>`.
+
+This entry is available for non-generic static and final methods on
+non-generic owners with representable scalar callback slots and no signature
+collision. An array passed or returned alongside the callback keeps its
+existing CLR signature. Arrays and nested functions within the callback
+are not projected. Types
+without a single CLR representation, such as Kotlin `CharSequence`,
+can still require `object`. Conversion can wrap a delegate; do not rely on
+reference equality after passing it across the boundary.
 
 ## `value class` is a real class
 
