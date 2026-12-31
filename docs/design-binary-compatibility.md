@@ -348,6 +348,17 @@ array by identity. Only a consumer that really requires `string[]` performs
 the corresponding publication check. A generated wrapper returning a copy
 or a cast on entry into the Kotlin constructor breaks this case.
 
+**Ordinary methods on a generic owner.** The typed CLR entry keeps class
+and method binders distinct. In `Box<T>.second<U>(T, U): U` the receiver
+already binds `!0`; only `!!0` is supplied by the method call. The source
+binder origins prove that both still have those meanings in the emitted
+frame. Do not merge them by ordinal. Test with different CLR types for
+the two binders, inferred arguments and a separately compiled C# caller.
+The Kotlin declaration may also implement an existential interface slot.
+That generated relationship must continue pointing at the Kotlin body;
+it neither makes a final Kotlin method overridable nor authorizes a cast
+when a Kotlin caller reads an erased array through the interface.
+
 **One override obligation.** Start at the selected base/interface, not the
 implementing method's current body. For a faithfully projected virtual slot
 the typed CLR slot is the external customization point. An adapter for
