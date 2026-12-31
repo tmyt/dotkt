@@ -163,13 +163,13 @@ sealed partial class ClrGenericScalarFacades
                         new(method.TypeParams.Value.Length, types[..^1].Select(Index).ToArray(), Index(types[^1]), [], false, Inherited: true));
                 continue;
             }
-            if (!Eligible(owner, method) || method.DeclarationId.OrDefault() is not string id
+            if (!Eligible(owner, method, allowSuspend: true) || method.DeclarationId.OrDefault() is not string id
                 || !signatures.TryGetValue(id, out var signature)) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
             if (method.TypeParams.OrEmpty() is not { Length: > 0 } parameters)
             {
                 if (slots.Any(slot => slot is TypeNode.Fqn { Args.Length: > 0 }
-                    || ClrMemberResolution.FunctionTypeOf(slot) is { Suspend: false })) concrete.Add(id);
+                    || ClrMemberResolution.FunctionTypeOf(slot) != null)) concrete.Add(id);
                 continue;
             }
             // Scalar projection can change the visible slots. Reified methods
@@ -195,7 +195,7 @@ sealed partial class ClrGenericScalarFacades
         !method.Static.OrDefault() && (method.SourceCallableVirtual || method.Override.OrDefault()
             || method.Abstract.OrDefault() || method.Virtual.OrDefault() || method.Overrides.OrEmpty().Length != 0);
 
-    static bool Eligible(Owner owner, BirFunctionDeclaration method) =>
+    static bool Eligible(Owner owner, BirFunctionDeclaration method, bool allowSuspend = false) =>
         ((method.RoundtripCallableVisibility.OrDefault() ?? method.Vis.OrDefault()) switch {
             "public" => true,
             "protected" => VirtualSlot(method),
@@ -206,7 +206,7 @@ sealed partial class ClrGenericScalarFacades
         && (!VirtualSlot(method) || method.TypeParams.OrEmpty().Length > 0)
         && !method.RequiresClrOverride.OrDefault() && !method.HasNativeOverrideSlot && !method.Extern.OrDefault()
         && !method._physicalDeclarationSignature.OrDefault() && !method.FakeOverride.OrDefault()
-        && method.Mods.OrDefault()?.Suspend.OrDefault() != true
+        && (allowSuspend || method.Mods.OrDefault()?.Suspend.OrDefault() != true)
         && method.Mods.OrDefault()?.External.OrDefault() != true
         // @IntroducedAt wrappers are binary declarations with their own
         // selected targets. Project them just like the original signature.
@@ -457,7 +457,7 @@ sealed partial class ClrGenericScalarFacades
             source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType())));
     }
 
-    sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null);
+    sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null, TaskCallback Task = null);
 
     // Keep the exact (possibly modified) Kotlin signature on the call.
     // Only the value crossing the public boundary changes delegate shape.
@@ -476,33 +476,39 @@ sealed partial class ClrGenericScalarFacades
         return new(surface, export ? new(function, erased, surface, true) : new(function, typed, core, false));
     }
 
-    static FacadeDraft ForConcrete(SelectedMethod selected, SourceDeclarationSignature signature,
+    FacadeDraft ForConcrete(SelectedMethod selected, SourceDeclarationSignature signature,
         BirTypeLowering.PhysicalTypeContext context, Func<TypeNode, TypeNode, TypeNode> project)
     {
         var target = selected.Method;
         var original = target.Params.OrEmpty();
         if (!Eligible(selected.Owner, target) || !target.Ret.HasValue || original.Length != signature.Parameters.Count
             || target.TypeParams.OrEmpty().Length != 0) return null;
-        SurfaceSlot Slot(TypeNode source, TypeNode physical, bool export) =>
-            ProjectCallback(source, physical, context, export)
-            ?? (project(source, physical) is { } nominal ? new SurfaceSlot(nominal) : null);
-
+        SurfaceSlot Slot(TypeNode source, TypeNode physical, int position)
+        {
+            if (taskCallbacks.TryGetValue((target.DeclarationId.Value, position), out var task))
+                return new(task.Slot, Task: task);
+            return ProjectCallback(source, physical, context, position == signature.Parameters.Count)
+                ?? (project(source, physical) is { } nominal ? new SurfaceSlot(nominal) : null);
+        }
         var slots = original.Select(FunctionSignatureIdentity.SignatureType).ToArray();
-        var projected = signature.Parameters.Zip(slots, (s, p) => Slot(s, p, false)).ToArray();
-        var result = Slot(signature.Return, target.Ret.Value, true);
+        var projected = signature.Parameters.Select((s, i) => Slot(s, slots[i], i)).ToArray();
+        var result = Slot(signature.Return, target.Ret.Value, slots.Length);
         if (result == null && projected.All(slot => slot == null)) return null;
         if (projected.Where((slot, i) => slot == null && !Scalar(signature.Parameters[i])).Any()
             || result == null && !Scalar(signature.Return)) return null;
         var parameters = original.Select((p, i) => SurfaceParameter(p, projected[i]?.Type ?? slots[i])).ToArray();
-        OptionalField<int[]> Flags(TypeNode source) =>
-            NullableFlags.ComputeValues(source, context.IsValue, NullableFlags.Convention.ClrSignature) is { } flags
+        OptionalField<int[]> Flags(TypeNode source, SurfaceSlot slot) =>
+            NullableFlags.ComputeValues(slot.Task?.Annotated(source) ?? source, context.IsValue,
+                NullableFlags.Convention.ClrSignature) is { } flags
                 ? OptionalField<int[]>.Of(flags) : default;
         for (int i = 0; i < parameters.Length; ++i)
-            if (projected[i]?.Conversion != null) parameters[i].NullableFlags = Flags(signature.Parameters[i]);
+            if (projected[i] is { Conversion: not null } or { Task: not null })
+                parameters[i].NullableFlags = Flags(signature.Parameters[i], projected[i]);
         var draft = Forward(selected.Owner, target, context.References, context.RefBuild, [], [], slots, target.Ret.Value,
             parameters, result?.Type ?? target.Ret.Value, [], projected.Select(slot => slot != null).ToArray(),
             result != null, [], projected, result);
-        if (result?.Conversion != null) draft.Method.RetNullableFlags = Flags(signature.Return);
+        if (result is { Conversion: not null } or { Task: not null })
+            draft.Method.RetNullableFlags = Flags(signature.Return, result);
         return draft;
     }
 
@@ -535,6 +541,7 @@ sealed partial class ClrGenericScalarFacades
 
         var values = parameters.Select((p, i) => {
             var local = new BirLocal { Binding = p.Binding };
+            if (projected?[i]?.Task is { } task) return ConvertTaskCallback(local, task, refs);
             return castParameters[i] ? new BirCast { Type = SignatureValueTypes.Of(targetSignature[i]), E = local,
                 BoxPhysical = true, CallbackConversion = projected?[i]?.Conversion } : (IBirExpression)local;
         }).Concat(evidence).ToArray();
@@ -548,7 +555,8 @@ sealed partial class ClrGenericScalarFacades
                 Recv = new BirThis(), Virtual = false };
         IBirStatement[] body = SignatureValueTypes.IsVoid(targetReturn)
             ? [new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }]
-            : [new BirReturn { Value = OptionalField<IBirExpression>.Of(castResult
+            : [new BirReturn { Value = OptionalField<IBirExpression>.Of(projectedReturn?.Task is { } callback
+                ? ConvertTaskCallback(call, callback, refs) : castResult
                 ? new BirCast { Type = result, E = OptionalField<IBirExpression>.Of(call), BoxPhysical = true,
                     CallbackConversion = projectedReturn?.Conversion }
                 : call) }];

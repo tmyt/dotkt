@@ -14,8 +14,8 @@ using DotKt.Bir;
 // The members are SELECTED once. For an `await` written in Kotlin, dll2klib selected them beside the `@ClrAwaitBridge`
 // declaration the frontend resolved, and the bridge carries them as exact scoped MethodDef keys (AwaitProtocol). This
 // file binds those keys to their declarations; it does not look for a GetAwaiter by name, and a key that does not
-// denote a declaration on its named owner fails. The one compiler-authored await (the `suspend fun main` drain of
-// Task<T>) makes its own first selection, from the configured core assembly only.
+// denote a declaration on its named owner fails. Compiler-authored Task awaits make their own first selection,
+// from the configured core library only.
 //
 // We bind the awaiter's INotifyCompletion.OnCompleted (NOT ICriticalNotifyCompletion.UnsafeOnCompleted): our cold core
 // drives resume through `intercepted().resumeWith` (#7) and relies on OnCompleted to flow the ExecutionContext, exactly
@@ -61,6 +61,40 @@ sealed class AwaitPlan
 partial class ReferenceMetadataIndex
 {
     readonly Dictionary<AwaitProtocol, AwaitPlan> _awaitPlanCache = new();
+    readonly Dictionary<bool, AwaitProtocol> _coreTaskAwaitProtocols = new();
+
+    // No projected bridge supplied a selection for this compiler-authored await.
+    // Publish the same exact keys as a projected bridge, in the open declaration frame.
+    internal AwaitProtocol CoreTaskAwaitProtocol(bool hasResult)
+    {
+        if (_coreTaskAwaitProtocols.TryGetValue(hasResult, out var cached)) return cached;
+
+        Type RequiredCoreType(string name) => CoreType(name)
+            ?? throw new InvalidOperationException($"await: the selected CLR core library has no '{name}' type");
+        static MethodInfo Declared(Type owner, string name, Func<MethodInfo, bool> signature) =>
+            MetadataDeclaredMembers.Methods(owner).SingleOrDefault(method => method.Name == name
+                && method.IsPublic && !method.IsStatic && !method.IsGenericMethod && signature(method))
+            ?? throw new InvalidOperationException($"await: '{owner.FullName}' has no matching declared '{name}' member");
+        AwaitSlot Slot(MethodInfo method) => new(ClrDefinitionType(method.DeclaringType), NativeMethodKeyOf(method));
+
+        var task = RequiredCoreType(hasResult ? "System.Threading.Tasks.Task`1" : "System.Threading.Tasks.Task");
+        var getAwaiter = Declared(task, "GetAwaiter", method => method.GetParameters().Length == 0);
+        var awaiter = getAwaiter.ReturnType.IsGenericType
+            ? getAwaiter.ReturnType.GetGenericTypeDefinition() : getAwaiter.ReturnType;
+        var boolean = RequiredCoreType("System.Boolean");
+        var voidType = RequiredCoreType("System.Void");
+        var action = RequiredCoreType("System.Action");
+        var result = hasResult ? awaiter.GetGenericArguments().Single() : voidType;
+        var isCompleted = Declared(awaiter, "get_IsCompleted",
+            method => method.GetParameters().Length == 0 && method.ReturnType == boolean);
+        var onCompleted = Declared(RequiredCoreType("System.Runtime.CompilerServices.INotifyCompletion"), "OnCompleted",
+            method => method.GetParameters() is [{ ParameterType: var callback }] && callback == action && method.ReturnType == voidType);
+        var getResult = Declared(awaiter, "GetResult",
+            method => method.GetParameters().Length == 0 && method.ReturnType == result);
+
+        return _coreTaskAwaitProtocols[hasResult] =
+            new AwaitProtocol(new AwaitChain(Slot(getAwaiter), Slot(isCompleted), Slot(onCompleted), Slot(getResult)), null, null);
+    }
 
     // Bind a protocol selected by dll2klib to its declarations.
     public AwaitPlan BindAwaitProtocol(AwaitProtocol protocol)

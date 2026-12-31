@@ -1137,12 +1137,13 @@ sealed class Pipeline
                 aliasTransitions.AdmitMaterializedTypes(file, new[] { type });
                 genericRepresentations.AdmitMaterializedNativeTypes(file, new[] { type });
             });
+        void AdmitMaterializedTypes(BirFileDeclaration file, IReadOnlyList<IBirTypeDeclaration> appended)
+        {
+            aliasTransitions.AdmitMaterializedTypes(file, appended);
+            genericRepresentations.AdmitMaterializedNativeTypes(file, appended);
+        }
         FBoundStarProjectionErasure.RealizeCarriersSource(captured, carrierRealization, sharedCells,
-            (type, actual) => valueRepresentations.ComponentPredicate(type, actual),
-            (file, appended) => {
-                aliasTransitions.AdmitMaterializedTypes(file, appended);
-                genericRepresentations.AdmitMaterializedNativeTypes(file, appended);
-            });
+            (type, actual) => valueRepresentations.ComponentPredicate(type, actual), AdmitMaterializedTypes);
 
         if (!referenceBuild)
             foreach (var source in captured)
@@ -1199,6 +1200,15 @@ sealed class Pipeline
         }, BindBridgeMethods, aliasTransitions);
         ConstructedMemberReturnSubstitution.ApplyAll(captured);
 
+        if (appBuild && !referenceBuild)
+            clrScalarFacades.PrepareTaskCallbacks(captured, signatures,
+                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValueFqn, localTypes: inventory.EmittedTypeFqns),
+                (file, adapter) => {
+                    currentDeclarations.GetSource(adapter);
+                    foreach (var ctor in adapter.Ctors.OrEmpty()) currentDeclarations.GetSource(ctor);
+                    BindBridgeMethods(adapter, adapter.Methods.Value);
+                    AdmitMaterializedTypes(file, new[] { adapter });
+                });
         var suspendTransitions = new SuspendColdLowering.SourcePipelineTransitions(captured,
             currentDeclarations, nativeProofs, genericRepresentations, aliasTransitions,
             RetireDeclaration, retiredDeclarations);
