@@ -53,7 +53,7 @@ DOTKT_DECLARATION_MODULE=ScopeClient "$KOTC" "$fixture/Common.kt" "$fixture/Plat
     -classpath "$base:$public:$friend" "-Xcommon-sources=$fixture/Common.kt" \
     -Xmulti-platform -Xexpect-actual-classes -d "$output/mpp" -P plugin:dotkt:bir-format=json
 jq -e '.methods[] | select(.name == "dependencyAuthoredValue")
-    | [.. | objects | select(.t? == "fqn" and .name? == "ScopeCase.Authored`2")] as $types
+    | [.. | objects | select(.t? == "fqn" and .name? == "ScopeCase.Authored`1")] as $types
     | ($types | length) > 0 and all($types[]; .kotlinAssembly == "ScopeLibrary")' \
     "$output/mpp/Common.bir.json" >/dev/null
 jq -e '.methods[] | select(.name == "dependencyInlineValue")
@@ -72,7 +72,7 @@ DOTKT_BUILD_KLIB=1 DOTKT_DECLARATION_MODULE=ScopeMetadata "$KOTC" "$fixture/Comm
 "$KOTC" "$fixture/Published.kt" -classpath "$base:$output/mpp/ScopeMetadata.klib:$public:$friend" \
     -d "$output/published" -P plugin:dotkt:bir-format=json
 jq -e 'any(.. | objects; .method? == "value" and .target.ownerType.kotlinAssembly == "ScopeLibrary"
-    and .target.ownerType.name == "ScopeCase.Authored`2")' "$output/published/Published.bir.json" >/dev/null
+    and .target.ownerType.name == "ScopeCase.Authored`1")' "$output/published/Published.bir.json" >/dev/null
 if DOTKT_DECLARATION_MODULE=Unrelated "$KOTC" "$fixture/Client.kt" -classpath "$base:$friend:$public" \
     -d "$output/not-friend" -P plugin:dotkt:bir-format=json >"$output/not-friend.log" 2>&1; then
     die "friend alias unexpectedly accessible without a friend path"

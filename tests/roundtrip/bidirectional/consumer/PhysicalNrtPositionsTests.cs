@@ -34,17 +34,11 @@ public class PhysicalNrtPositionsTests
     private static void AssertPair(NullabilityInfo info, NullabilityState second)
     {
         Assert.That(info.ReadState, Is.EqualTo(NullabilityState.NotNull));
-        Assert.That(info.GenericTypeArguments.Length, Is.EqualTo(4));
+        Assert.That(info.GenericTypeArguments.Length, Is.EqualTo(2));
         Assert.That(info.GenericTypeArguments[0].Type, Is.EqualTo(typeof(object)));
         Assert.That(info.GenericTypeArguments[0].ReadState, Is.EqualTo(NullabilityState.Nullable));
+        Assert.That(info.GenericTypeArguments[1].Type, Is.EqualTo(typeof(string)));
         Assert.That(info.GenericTypeArguments[1].ReadState, Is.EqualTo(second));
-        for (var index = 0; index < 2; index++)
-        {
-            Assert.That(info.GenericTypeArguments[index + 2].Type,
-                Is.EqualTo(info.GenericTypeArguments[index].Type));
-            Assert.That(info.GenericTypeArguments[index + 2].ReadState,
-                Is.EqualTo(info.GenericTypeArguments[index].ReadState));
-        }
     }
 
     [Test]

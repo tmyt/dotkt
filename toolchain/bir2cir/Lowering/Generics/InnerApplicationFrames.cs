@@ -125,7 +125,7 @@ sealed class InnerApplicationFrames
         }
         if (selectedOwner != null)
             return new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal) {
-                [selectedOwner] = Projected(selectedOwner, declarations[selectedOwner]),
+                [selectedOwner] = Projected(selectedOwner, Frame(selectedOwner)),
             };
         // Projected per key on demand: the declaration table may be a reference spelling view whose unrelated
         // ambiguous spellings must fail only when they are read.

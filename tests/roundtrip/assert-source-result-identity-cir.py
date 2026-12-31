@@ -41,6 +41,12 @@ cell = next(item for item in producer["types"]
 def projected_getter(source, projection, entries, name):
     prop, = (p for p in source["properties"] if p["name"] == name)
     definition, = (m for m in source["methods"] if m.get("localMethodDefinitionSlot") == prop["getSlot"])
+    if "definitionKey" not in definition:
+        # The typed CLR getter must forward to the same declaration as the projected slot.
+        call, = (node for node in nodes(definition["body"]) if node.get("k") == "callInstance")
+        assert call["ownerType"]["name"] == source["name"] and call["ownerType"]["localDefinition"]
+        definition, = (m for m in source["methods"]
+                       if m.get("localMethodDefinitionSlot") == call["localMethodDefinitionSlot"])
     getter, = (m for m in projection["methods"] if entries.get(id(m), {}).get("projection") == definition["definitionKey"])
     return getter
 
@@ -66,7 +72,7 @@ def tv(index):
 for root, owner_name in ((producer, "roundtrip.innerresults.ResultHost"),
                          (consumer, "roundtriptests.innerresults.ImportedResultHost")):
     owner = next(item for item in root["types"] if item["name"] == owner_name)
-    assert len(owner["typeParams"]) == 8
+    assert len(owner["typeParams"]) == 6
     method = next(item for item in owner["methods"] if item["name"] == "check")
     casts = [item for item in nodes(method["body"]) if item.get("k") == "cast"]
     for name in ("own", "readOwn", "value", "readValue"):
@@ -91,10 +97,11 @@ for root, owner_name in ((producer, "roundtrip.innerresults.ResultHost"),
             assert getter["memberRef"]["assembly"] == "RoundtripProducer"
             assert getter["memberRef"]["parameterTypes"] == getter["sig"]
     child_name = "roundtrip.innerresults.GenericResult.Child" if root is producer \
-        else "roundtrip.innerresults.GenericResult`5+Child`3"
+        else "roundtrip.innerresults.GenericResult`4+Child`2"
     construction, = [item for item in nodes(method["body"]) if item.get("k") == "new"
                      and item.get("type", {}).get("name") == child_name]
-    assert construction["type"]["args"] == [tv(index) for index in (0, 1, 2, 3, 7, 4, 5, 6)]
+    assert construction["type"]["args"] == [tv(index) for index in range(6)]
+    assert construction["args"][0]["type"]["args"] == [tv(index) for index in range(4)]
     assert [argument["type"] for argument in construction["args"][-2:]] == [tv(4), tv(5)]
     if root is consumer:
         reference = construction["memberRef"]

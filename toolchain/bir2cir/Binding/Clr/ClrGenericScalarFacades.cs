@@ -23,7 +23,110 @@ sealed partial class ClrGenericScalarFacades
     }
 
     readonly Dictionary<string, SourceSlots> sources = new(StringComparer.Ordinal);
+    readonly HashSet<string> nominal = new(StringComparer.Ordinal);
     readonly List<Publication> publications = new();
+    sealed record PropertyPlan(Owner Owner, TypeNode.Tv Value, BirFunctionDeclaration Get, BirFunctionDeclaration Set);
+    readonly Dictionary<BirPropertyDeclaration, PropertyPlan> properties = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<BirFunctionDeclaration, string> visibleAccessorNames = new(ReferenceEqualityComparer.Instance);
+
+    // Bind the same property association both here and at MethodSemantics finalization.
+    // Select the erased names before the override binder sees them. Its exact selected
+    // implementation edges turn a displaced implicit interface match into a MethodImpl.
+    internal IReadOnlyDictionary<string, string> PlanPropertyCores(IEnumerable<BirFileDeclaration> roots,
+        IReadOnlyDictionary<string, string> allocatedNames, IDictionary<string, string> overrideDisplacements,
+        ReferenceMetadataIndex refs)
+    {
+        var names = allocatedNames.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var owner in Owners(roots))
+        {
+            if (owner.Type is not { } type || type.Kind.OrDefault() != "class" || type.Generated.OrDefault()
+                || type.Vis.OrDefault() != "public" || type.TypeParams.OrEmpty().Length == 0
+                || type.CapturedTypeParams.OrEmpty().Length != 0 || type.Underlying.HasValue
+                || type.KotlinSupertypesPre.OrDefault()?.NullableFrame?.RequiresMetadata == true) continue;
+
+            string Allocated(BirFunctionDeclaration method) => method.DeclarationId.OrDefault() is { } id
+                ? names[id] : method.Name.OrDefault();
+            var occupied = owner.Methods.Select(Allocated).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
+            foreach (var property in type.Properties.OrEmpty())
+            {
+                if (!property.KotlinAccessors.HasValue
+                    || property.KotlinType.OrDefault() is not TypeNode.Tv { Scope: "type", DefinitelyNotNull: not true } value
+                    || (uint)value.I >= (uint)type.TypeParams.Value.Length
+                    || type.TypeParams.Value[value.I].SpecialConstraints.OrEmpty().Contains("allowsRefStruct")) continue;
+                var (representable, get, set, _) = KotlinPropertyAccessors.AllocateProperty(property, owner.Methods);
+                if (!representable || property.IndexParameters.OrEmpty().Length != 0
+                    || (get?.RoundtripCallableVisibility.OrDefault() ?? get?.Vis.OrDefault()) != "public"
+                    || !CanProject(get, false) || !CanProject(set, true)
+                    || set != null && DeclarationIdentityBinding.PhysicalPropertyTypeSignature(get.Ret.Value, refs)
+                        != DeclarationIdentityBinding.PhysicalPropertyTypeSignature(set.Params.Value[^1].Type.Value, refs)) continue;
+                properties.Add(property, new(owner, value, get, set));
+                Hide(get);
+                if (set != null) Hide(set);
+            }
+
+            void Hide(BirFunctionDeclaration method)
+            {
+                var visible = Allocated(method);
+                visibleAccessorNames.Add(method, visible);
+                // A private setter is already uncallable, and may not have a source declaration key.
+                if (method.Vis.OrDefault() == "private") return;
+                var id = method.DeclarationId.Value;
+                var stem = "dotkt$kotlin$" + visible;
+                var hidden = stem;
+                for (var n = 1; !occupied.Add(hidden); n++) hidden = stem + "$" + n;
+                names[id] = hidden;
+                overrideDisplacements[id] = hidden;
+            }
+        }
+        return names;
+    }
+
+    static bool CanProject(BirFunctionDeclaration method, bool setter) => method == null ||
+        (!method.Static.OrDefault() && !method.Generated.OrDefault() && !method.Abstract.OrDefault()
+         && !method.SourceCallableVirtual && !method.Override.OrDefault() && !method.HasNativeOverrideSlot
+         && (method.DeclarationId.HasValue || method.Vis.OrDefault() == "private")
+         && method.TypeParams.OrEmpty().Length == 0
+         && method.Params.OrEmpty().Length == (setter ? 1 : 0)
+         && (setter ? method.Params.Value[0].Type.OrDefault() : method.Ret.OrDefault())
+            is TypeNode.Fqn { Name: "object" or "System.Object" });
+
+    internal string PublicPropertyAccessorName(BirFunctionDeclaration method) => visibleAccessorNames.GetValueOrDefault(method);
+
+    internal (BirFunctionDeclaration, BirFunctionDeclaration) Property(BirGraphValue declaration, BirPropertyDeclaration property,
+        BirFunctionDeclaration get, BirFunctionDeclaration set, ReferenceMetadataIndex refs)
+    {
+        if (!properties.TryGetValue(property, out var plan)) return (get, set);
+        var (owner, value, selectedGet, selectedSet) = plan;
+        if (!ReferenceEquals(owner.Type, declaration) || !ReferenceEquals(selectedGet, get) || !ReferenceEquals(selectedSet, set))
+            throw new InvalidOperationException("The selected Kotlin property accessors changed after allocating their CLR names");
+        return (Entry(get, false), Entry(set, true));
+
+        BirFunctionDeclaration Entry(BirFunctionDeclaration target, bool setter)
+        {
+            if (target == null) return null;
+            var original = target.Params.OrEmpty();
+            BirParameter[] parameters = setter ? [new BirParameter {
+                Name = original[0].Name, Type = value, NullableFlags = original[0].NullableFlags,
+                Attrs = SurfaceAttributes(original[0].Attrs) }] : [];
+            var facade = Forward(owner, target, refs, false, [], [],
+                original.Select(FunctionSignatureIdentity.SignatureType).ToArray(), target.Ret.Value, parameters,
+                setter ? target.Ret.Value : value, [], setter ? [true] : [], !setter, []).Method;
+            facade.SpecialName = true;
+            bool Occupied(string name) => owner.Methods.Any(m => m.Name.OrDefault() == name)
+                || publications.Any(p => p.Kotlin.Owner == owner && p.Facade.Name.OrDefault() == name);
+            var visible = visibleAccessorNames[target];
+            var name = visible;
+            if (Occupied(name))
+            {
+                var stem = "dotkt$clr$" + visible;
+                name = stem;
+                for (var n = 1; Occupied(name); n++) name = stem + "$" + n;
+            }
+            facade.Name = name;
+            publications.Add(new(new(owner, target, target.Name.Value), target.Name.Value, facade));
+            return facade;
+        }
+    }
 
     static IEnumerable<Owner> Owners(IEnumerable<BirFileDeclaration> roots)
     {
@@ -41,9 +144,13 @@ sealed partial class ClrGenericScalarFacades
         foreach (var method in owner.Methods)
         {
             if (!Eligible(method) || method.DeclarationId.OrDefault() is not string id
-                || method.TypeParams.OrEmpty() is not { Length: > 0 } parameters
                 || !signatures.TryGetValue(id, out var signature)) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
+            if (method.TypeParams.OrEmpty() is not { Length: > 0 } parameters)
+            {
+                if (slots.Any(slot => slot is TypeNode.Fqn { Args.Length: > 0 })) nominal.Add(id);
+                continue;
+            }
             // Scalar projection can change the visible slots. Reified methods
             // also need a CLR entry when their existing CLR signature can be
             // forwarded unchanged apart from the appended runtime evidence.
@@ -77,9 +184,10 @@ sealed partial class ClrGenericScalarFacades
 
     internal IReadOnlyDictionary<string, string> Plan(IEnumerable<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> allocatedNames, ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
-        IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions)
+        IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions,
+        SourceDeclarationSignatures signatures, Func<TypeNode, TypeNode, TypeNode> projectNominal)
     {
-        if (sources.Count == 0 && staticExtensions.Count == 0) return allocatedNames;
+        if (sources.Count == 0 && nominal.Count == 0 && staticExtensions.Count == 0) return allocatedNames;
         var methods = (from owner in Owners(roots)
             where owner.Name != null
             from method in owner.Methods
@@ -97,8 +205,17 @@ sealed partial class ClrGenericScalarFacades
         var candidates = new List<Candidate>();
         foreach (var selected in methods)
         {
-            if (selected.Method.DeclarationId.OrDefault() is not { } id || !sources.TryGetValue(id, out var source)
+            if (selected.Method.DeclarationId.OrDefault() is not { } id
                 || (selected.Owner.Type is { } type && TypeParameterFrame.Count(type) != 0)) continue;
+            if (nominal.Contains(id) && projectNominal != null && signatures.TryGetValue(id, out var signature)
+                && !companionSignatures.ContainsKey(id)
+                && ForNominal(selected, signature, refs, referenceBuild, projectNominal) is { } entry)
+            {
+                entry.Method.Name = selected.Name;
+                candidates.Add(new(selected, entry, null));
+                continue;
+            }
+            if (!sources.TryGetValue(id, out var source)) continue;
             var marker = companionSignatures.GetValueOrDefault(id);
             if (source.CompanionExtension && marker == null) continue;
             var surfaceName = marker?.Name ?? selected.Name;
@@ -274,13 +391,45 @@ sealed partial class ClrGenericScalarFacades
                 || source.Reified.Length != 0 && !frame.RequiresMetadata
                     && SignatureValueTypes.Of(physical) is TypeNode.Fqn or TypeNode.Fn;
 
-        var parameters = originalParameters.Take(source.Parameters.Length).Select((p, i) => new BirParameter {
-            Name = p.Name, Type = source.Parameters[i] is { } index ? Variable(index) : BirGraphValue.CopyType(targetSignature[i]),
-            NullableFlags = p.NullableFlags, Attrs = SurfaceAttributes(p.Attrs),
-            Default = p.Default.HasValue
-                ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)p.Default.Value).DeepClone()) : default,
-        }).ToArray();
+        var parameters = originalParameters.Take(source.Parameters.Length).Select((p, i) =>
+            SurfaceParameter(p, source.Parameters[i] is { } index ? Variable(index) : targetSignature[i])).ToArray();
         var result = source.Return is { } resultIndex ? Variable(resultIndex) : BirGraphValue.CopyType(targetReturn);
+        return Forward(owner, target, refs, referenceBuild, rows, arguments, targetSignature, targetReturn,
+            parameters, result, checks, source.Parameters.Select(slot => slot.HasValue).ToArray(), source.Return.HasValue,
+            source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType())));
+    }
+
+    static FacadeDraft ForNominal(SelectedMethod selected, SourceDeclarationSignature signature,
+        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode, TypeNode, TypeNode> project)
+    {
+        var target = selected.Method;
+        var original = target.Params.OrEmpty();
+        if (!Eligible(target) || !target.Ret.HasValue || original.Length != signature.Parameters.Count
+            || target.TypeParams.OrEmpty().Length != 0) return null;
+        var slots = original.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+        var projected = signature.Parameters.Zip(slots, project).ToArray();
+        var result = project(signature.Return, target.Ret.Value);
+        if (result == null && projected.All(slot => slot == null)) return null;
+        if (projected.Where((slot, i) => slot == null && !Scalar(signature.Parameters[i])).Any()
+            || result == null && !Scalar(signature.Return)) return null;
+        var parameters = original.Select((p, i) => SurfaceParameter(p, projected[i] ?? slots[i])).ToArray();
+        return Forward(selected.Owner, target, refs, referenceBuild, [], [], slots, target.Ret.Value,
+            parameters, result ?? target.Ret.Value, [], projected.Select(slot => slot != null).ToArray(),
+            result != null, []);
+    }
+
+    static BirParameter SurfaceParameter(BirParameter p, TypeNode type) => new() {
+        Name = p.Name, Type = BirGraphValue.CopyType(type),
+        NullableFlags = p.NullableFlags, Attrs = SurfaceAttributes(p.Attrs),
+        Default = p.Default.HasValue
+            ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)p.Default.Value).DeepClone()) : default,
+    };
+
+    static FacadeDraft Forward(Owner owner, BirFunctionDeclaration target, ReferenceMetadataIndex refs,
+        bool referenceBuild, BirTypeParameter[] rows, TypeNode[] arguments, TypeNode[] targetSignature,
+        TypeNode targetReturn, BirParameter[] parameters, TypeNode result, List<IBirStatement> checks,
+        bool[] castParameters, bool castResult, IEnumerable<IBirExpression> evidence)
+    {
         var facade = new BirFunctionDeclaration {
             Name = target.Name, Vis = target.Vis, Static = owner.Type == null || target.Static.OrDefault(),
             // CompilerGenerated excludes this CLR entry from dll2klib's source
@@ -297,10 +446,12 @@ sealed partial class ClrGenericScalarFacades
 
         var values = parameters.Select((p, i) => {
             var local = new BirLocal { Binding = p.Binding };
-            return source.Parameters[i].HasValue ? new BirCast { Type = targetSignature[i], E = local,
+            return castParameters[i] ? new BirCast { Type = targetSignature[i], E = local,
                 BoxPhysical = true } : (IBirExpression)local;
-        }).Concat(source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType()))).ToArray();
-        var selectedOwner = new TypeNode.Fqn(owner.Name) { LocalDefinition = true };
+        }).Concat(evidence).ToArray();
+        var arity = owner.Type == null ? 0 : TypeParameterFrame.Count(owner.Type);
+        var selectedOwner = new TypeNode.Fqn(owner.Name, arity == 0 ? null :
+            Enumerable.Range(0, arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray()) { LocalDefinition = true };
         var selection = RuntimeMethodDefinitions.IdentityOf(target);
         IBirExpression call = facade.Static.Value
             ? new BirCallStatic { Target = BirStaticTarget.Lowered(selectedOwner), LocalMethodDefinition = selection,
@@ -310,7 +461,7 @@ sealed partial class ClrGenericScalarFacades
                 Recv = new BirThis(), Virtual = false };
         IBirStatement[] body = SignatureValueTypes.IsVoid(targetReturn)
             ? [new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }]
-            : [new BirReturn { Value = OptionalField<IBirExpression>.Of(source.Return.HasValue
+            : [new BirReturn { Value = OptionalField<IBirExpression>.Of(castResult
                 ? new BirCast { Type = result, E = OptionalField<IBirExpression>.Of(call), BoxPhysical = true }
                 : call) }];
         facade.Body = checks.Count == 0 ? body : checks.Concat(body).ToArray();

@@ -221,12 +221,24 @@ static partial class NullableRepresentationDemand
                             if (edge.DeclarationId.OrDefault() is string id && methods.TryGetValue(id, out var inherited))
                                 foreach (var i in inherited.StorageIndices)
                                     method.Signature.Add(new TypeNode.Tv("method", i), RepresentationRole.Storage);
-                        void DemandValue(TypeNode value) { if (value is TypeNode.Tv { Scope: "method" } variable) method.Signature.Add(variable, RepresentationRole.Storage); }
+                        void DemandValue(TypeNode physical, TypeNode semantic)
+                        {
+                            if (physical is TypeNode.Tv { Scope: "method" } actual)
+                                method.Signature.Add(actual, RepresentationRole.Storage);
+                            if (semantic is not TypeNode.Tv { Scope: "method" } variable) return;
+                            // A private, unconstrained scalar already carried in object
+                            // needs no published storage proof merely to describe its
+                            // Kotlin type. Actual body and forwarding uses are scanned
+                            // separately, including native, array and byref positions.
+                            if (physical is TypeNode.Fqn { Name: "object" }
+                                && method.View.Function?.Vis.OrDefault() == "private" && method.View.CanExtendBodyFrame
+                                && method.TypeParameters[variable.I].SlotBinderOrigin?.Unconstrained == true) return;
+                            method.Signature.Add(variable, RepresentationRole.Storage);
+                        }
                         foreach (var parameter in method.View.ValueParameters)
                         {
                             var type = parameter.Type.OrDefault();
-                            DemandValue(type);
-                            DemandValue(parameter.KotlinType.OrDefault());
+                            DemandValue(type, parameter.KotlinType.OrDefault());
                             // A Kotlin caller can leave a generic array in a
                             // native location and the body (or an override)
                             // can read it into a Kotlin value slot.
@@ -235,8 +247,7 @@ static partial class NullableRepresentationDemand
                                     method.TypeParameters, references))
                                 method.Signature.Add(variable, RepresentationRole.Storage);
                         }
-                        DemandValue(method.View.Return);
-                        DemandValue(method.View.SourceReturn);
+                        DemandValue(method.View.Return, method.View.SourceReturn);
                     }
                     if (method.View.Function != null || method.Declaration is BirInheritedClassMethod)
                         foreach (var parameter in method.View.ValueParameters) Graph(parameter, method.Signature);

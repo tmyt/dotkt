@@ -8,6 +8,8 @@ using DotKt.Cir;
 
 static partial class RoundtripMetadata
 {
+
+
     internal static void StampStdlibImplementations(BirFileDeclaration file)
     {
         // The reference stdlib lacks the in-module FIR selection of native
@@ -185,6 +187,13 @@ static partial class RoundtripMetadata
         context.AttrExternal = true;
         context.AttrAssembly = "System.Runtime";
         type.Attrs = new[] { context }.Concat(type.Attrs.OrEmpty()).ToArray();
+        // Under NullableContext(1) an unannotated binder would imply notnull.
+        // Only the physical declaration owns attributes. Use the selected
+        // source binder, never the constraints of a representation companion.
+        if (type.Kind.OrDefault() == "class" && !type.Generated.OrDefault())
+            foreach (var parameter in type.TypeParams.OrEmpty())
+                if (parameter.SlotBinderOrigin?.Unconstrained == true)
+                    parameter.Attrs = Add(parameter.Attrs, NullableAttribute(new[] { 2 }));
         var mods = type.Mods.OrDefault();
         var flags = KotlinTypeFlags.None;
         if (mods?.Value.OrDefault() == true)
