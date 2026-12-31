@@ -198,8 +198,11 @@ sealed partial class ClrGenericScalarFacades
                 && OrdinaryOwnerMethod(method) && method.SignatureOverrideDeclarations.OrEmpty().Length == 0
                 && Eligible(owner, method, ownerScalar: true) && !method.CompanionReceiver.HasValue
                 && method.SlotSourceOrigin?.Declaration is { } proof
-                && parameters.All(p => p.SlotBinderOrigin is { Unconstrained: true } && !p.Reified.OrDefault())
-                && slots.Any(slot => slot is TypeNode.Tv { Scope: "type" })
+                && parameters.All(p => p.SlotBinderOrigin != null && !p.Reified.OrDefault())
+                // A method with its own scalar binders does not depend on
+                // the owner's representation merely because it lives there.
+                // Validate the method bounds on the projected rows in Create.
+                && (parameters.Length != 0 || slots.Any(slot => slot is TypeNode.Tv { Scope: "type" }))
                 && slots.All(slot => Scalar(slot) || slot is TypeNode.Tv { Scope: "type", DefinitelyNotNull: not true }))
             {
                 sources.Add(id, new(parameters.Length, signature.Parameters.Select(VariableSlot).ToArray(),
@@ -448,7 +451,7 @@ sealed partial class ClrGenericScalarFacades
             || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
             || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage)
             || originalParameters.Length != source.Parameters.Length + source.Reified.Length || !target.Ret.HasValue) return null;
-        if (!frame.Companions.Any() && source.NominalInputs == null && source.Reified.Length == 0 && ownerProof == null
+        if (!frame.Companions.Any() && source.NominalInputs == null && source.Reified.Length == 0
             && source.Return == null && source.Parameters.All(slot => slot == null)) return null;
 
         if (ownerProof != null)

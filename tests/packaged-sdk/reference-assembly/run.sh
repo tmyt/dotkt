@@ -150,6 +150,7 @@ class InvariantBox<T>(initial: T) : StarBase() {
     fun echo(item: T, count: Int?): T = item
     fun <U> choose(first: T, other: U): T = first
     fun <U> second(first: T, other: U): U = other
+    fun <U : Material> count(): Int = 42
     var accesses = 0
         private set
     var value: T = initial
@@ -485,6 +486,9 @@ static void CheckOrdinaryEntry(Delegate entry, Type bound, params Type[] paramet
 }
 
 var constructed = new InvariantBox<string>("constructed");
+Func<int> instanceCount = constructed.count<NativeMaterial>;
+CheckOrdinaryEntry(instanceCount, typeof(Material));
+if (instanceCount() != 42) throw new Exception("Lost the method bound on a generic owner.");
 if (typeof(InvariantBox<string>).GetMethod("set_value", new[] { typeof(object) }) is not null)
     throw new Exception("An erased Kotlin setter must not bypass the typed property.");
 string text = constructed.value;
