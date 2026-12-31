@@ -41,10 +41,11 @@ static partial class KotlinRuntimeTypeWitness
                     NativeCall("System.Object", "GetType", Local(), []), CopyExpression(expected));
             var dynamicTarget = operation.Classifier.HasValue;
             var predicate = dynamicTarget ? CopyExpression(operation.Predicate.Value) : null;
+            var dynamicFlags = dynamicTarget ? CopyExpression(operation.Flags.Value) : null;
             BirConditional RuntimeMatches()
             {
                 var classifier = CopyExpression(operation.Classifier.Value);
-                var flags = CopyExpression(operation.Flags.Value);
+                var flags = CopyExpression(dynamicFlags);
                 operation.Classifier = default;
                 operation.Predicate = default;
                 var instance = Choose(NativeCall("System.Type", "IsInstanceOfType", classifier, ["System.Object"], Local()),
@@ -99,8 +100,49 @@ static partial class KotlinRuntimeTypeWitness
             // A reified safe cast returns boxed T; a direct safe cast retains its array type.
             else result = Choose(matches, (IBirExpression)physical.Node, operation.IsTest ? BoolValue(false) : NullValue(),
                 operation.IsTest ? Boolean : dynamicTarget ? new TypeNode.Fqn("object") : new TypeNode.Nullable(target));
+            if (dynamicTarget && (refs.CompileStdlibName != null || refs.OwnsStdlibRuntimeDeclaration(BirTypeLowering.WideFunction)))
+            {
+                // Only the declaration-owned witness selects an arity. A raw
+                // isinst/cast on IFunctionN would conflate all arities and miss
+                // nominal owners, whose callable view is a different object.
+                var resultType = operation.IsTest ? Boolean : operation.IsCast ? source : NullableAny;
+                var wide = LowerWideWitness(operation, Local(), CopyExpression(dynamicFlags), resultType, refs);
+                result = Choose(KotlinTypeWitness.HasWideFunctionArity(dynamicFlags), wide, result, resultType);
+            }
             return new BirValueBlock { Stmts = statements.ToArray(), Result = OptionalField<IBirExpression>.Of(result) };
         });
+    }
+
+    static IBirExpression LowerWideWitness(ClassifierOperation operation, IBirExpression operand, IBirExpression flags,
+        TypeNode resultType, ReferenceMetadataIndex refs)
+    {
+        var carrier = refs.CompilerRuntimePhysicalDeclaration(BirTypeLowering.WideFunction);
+        var view = FunctionValueRepresentation.WideFunctionViewCall(CopyExpression(operand),
+            KotlinTypeWitness.WideFunctionArity(CopyExpression(flags)), refs);
+        var originalNull = KotlinTypeWitness.BinaryValue("===", operand, NullValue());
+        var allowsNull = KotlinTypeWitness.AllowsNullValue(flags);
+        if (operation.IsTest)
+            return Choose(originalNull, allowsNull, KotlinTypeWitness.BinaryValue("!=", view, NullValue()), Boolean);
+
+        // A safe cast's null result and an accepted null input both produce the
+        // same null. A checked cast distinguishes the two before entering T.
+        if (!operation.IsCast)
+            return new BirCast { Type = resultType, E = view, BoxPhysical = true };
+
+        var selected = new BirVariable { Type = carrier, Init = view };
+        BirLocal Read() => new() { Binding = selected.Binding, Sty = carrier };
+        BirIf FailWhen(IBirExpression condition, string exception) => new() {
+            Branches = new[] { new BirBranch { Cond = OptionalField<IBirExpression>.Of(condition), Body = new IBirStatement[] {
+                new BirThrow { Value = ClrMemberResolution.RuntimeConstruction(refs, exception, [], []) },
+            } } },
+        };
+        var failNull = FailWhen(Choose(CopyExpression(originalNull),
+            new BirUnaryOperation { Op = "!", E = OptionalField<IBirExpression>.Of(allowsNull) }, BoolValue(false), Boolean),
+            "kotlin.NullPointerException");
+        var failCast = FailWhen(Choose(originalNull, BoolValue(false),
+            KotlinTypeWitness.BinaryValue("===", Read(), NullValue()), Boolean), "kotlin.ClassCastException");
+        return new BirValueBlock { Type = resultType, Stmts = new IBirStatement[] { selected, failNull, failCast },
+            Result = new BirCast { Type = resultType, E = Read(), BoxPhysical = true } };
     }
 
     static BirValueBlock LowerUnsignedArray(ClassifierOperation operation, TypeNode source,

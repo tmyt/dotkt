@@ -244,16 +244,45 @@ private fun selectedFunctionView(value: Any?, arity: Int): Any? {
 }
 
 @PublishedApi
-internal fun kotlinWideFunctionMatches(value: Any?, arity: Int): Boolean =
-    arity >= FIRST_WIDE_ARITY && selectedFunctionView(value, arity) is IFunctionN
+internal fun kotlinWideFunctionView(value: Any?, arity: Int): IFunctionN? =
+    if (arity >= FIRST_WIDE_ARITY) selectedFunctionView(value, arity) as? IFunctionN else null
+
+// The public CLR carrier is shared; the Kotlin classifier is one logical
+// class per source arity. Use the existing custom KClass slots rather than
+// giving each arity a CLR invocation type.
+private class WideFunctionClass(private val arity: Int) : kotlin.reflect.KClass<Any> {
+    override val simpleName: String get() = "Function$arity"
+    override val qualifiedName: String get() = "kotlin.$simpleName"
+    override val annotations: List<Annotation> get() = emptyList()
+    override val members: Collection<kotlin.reflect.KCallable<*>>
+        get() = throw UnsupportedOperationException("CLR reflective member enumeration is not implemented")
+
+    override fun isInstance(value: Any?): Boolean = kotlinWideFunctionView(value, arity) != null
+    override fun equals(other: Any?): Boolean = other is WideFunctionClass && arity == other.arity
+    override fun hashCode(): Int = arity
+    override fun toString(): String = "class $qualifiedName"
+}
+
+private val wideFunctionClasses = mutableMapOf<Int, WideFunctionClass>()
+
+@PublishedApi
+internal fun kotlinWideFunctionClass(arity: Int): kotlin.reflect.KClass<*> {
+    enterFunctionViews(wideFunctionClasses)
+    try { return wideFunctionClasses.getOrPut(arity) { WideFunctionClass(arity) } }
+    finally { exitFunctionViews(wideFunctionClasses) }
+}
 
 // Keep the nominal Kotlin value unless the selected physical slot requires
 // its callable delegate or its native backing vector.
 @PublishedApi
 internal fun kotlinGenericSlot(value: Any?, slot: StarProjectionType): Any? {
     if (slot.isSzArray) return nativeArrayStorage(value)
-    if (value !is KotlinFunctionSource) return value
-    return nominalSlot(value, slot)
+    // A selected wide invocation already carries the semantic arity. The
+    // common CLR slot type itself cannot choose a view of a nominal object.
+    val source = if (value is IFunctionN && slot != IFunctionN::class as StarProjectionType)
+        kotlinFunctionObject(value) else value
+    if (source !is KotlinFunctionSource) return source
+    return nominalSlot(source, slot)
 }
 
 private class DelegateArity public constructor() { var arity: Int = -1 }

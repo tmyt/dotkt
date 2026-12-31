@@ -3,10 +3,13 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 // Facts erased by CLR type projection, transported in the declaration-owned generic frame.
-// Bit zero is nullability; the remaining value is the nominal collection classifier. These
-// codes are consumed by the trusted stdlib kotlinCollectionMatches helper, not by ilemit.
+// Bit zero is nullability. The existing positive codes describe collection classifiers.
+// The disjoint sign-tagged range carries an ordinary wide function's selected arity in
+// bits 1..30. A shared CLR TypeDef does not identify that Kotlin classifier.
 static class KotlinTypeWitness
 {
+    const int WideFunctionTag = int.MinValue;
+
     // A Kotlin unchecked cast to an ordinary T does not inspect T's Kotlin classifier.
     // kotc retains the checked reified operand fact through lifting/inlining; a method's
     // reified parameter annotation alone does not select this ABI.
@@ -39,6 +42,8 @@ static class KotlinTypeWitness
         _ => 0,
     };
 
+    internal static int WideFunctionFlags(TypeNode.Fn function, TypeNode source) =>
+        WideFunctionTag | (function.DelegateParams.Length << 1) | (Flags(source) & 1);
 
     internal static BirConstant ConstantValue(int flags) => new() {
         Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(flags),
@@ -50,4 +55,10 @@ static class KotlinTypeWitness
 
     internal static IBirExpression AllowsNullValue(IBirExpression witness) =>
         BinaryValue("!=", BinaryValue("&", (IBirExpression)((BirGraphValue)witness).DeepClone(), ConstantValue(1)), ConstantValue(0));
+
+    internal static IBirExpression HasWideFunctionArity(IBirExpression flags) =>
+        BinaryValue("!=", BinaryValue("&", flags, ConstantValue(WideFunctionTag)), ConstantValue(0));
+
+    internal static IBirExpression WideFunctionArity(IBirExpression flags) =>
+        BinaryValue(">>", BinaryValue("&", flags, ConstantValue(int.MaxValue)), ConstantValue(1));
 }
