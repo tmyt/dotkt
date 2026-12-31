@@ -46,7 +46,7 @@ static partial class NullableRepresentationMaterialization
             {
                 var rows = method.View.Parameters.OrEmpty();
                 if (method.View.Id is string id) methods[id] = rows;
-                if (method.View.CanExtendBodyFrame) Register(rows, methodFrames[method.Declaration], "method");
+                if (method.OwnsBodyFrame) Register(rows, methodFrames[method.Declaration], "method");
             }
         }
         foreach (var (_, method, frame) in helpers)

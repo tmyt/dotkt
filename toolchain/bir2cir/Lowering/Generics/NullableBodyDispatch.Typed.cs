@@ -32,7 +32,9 @@ static partial class NullableBodyDispatch
         // to that body and must cross every generated forwarding edge.
         var suspend = source.Mods.OrDefault()?.Suspend.OrDefault() == true;
         var isStatic = owner.Node is BirFileDeclaration || source.Static.OrDefault();
-        var ownerType = new TypeNode.Fqn(owner.Name, ownerFrame.PhysicalArity == 0 ? null
+        // Receiverless Kotlin statics and their bodies move together to
+        // the non-generic carrier. Their calls never close over the owner.
+        var ownerType = new TypeNode.Fqn(owner.Name, source.KotlinStatic.OrDefault() || ownerFrame.PhysicalArity == 0 ? null
             : Enumerable.Range(0, ownerFrame.PhysicalArity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         var methods = owner.Methods.Value.ToList();
         var names = methods.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
@@ -55,7 +57,7 @@ static partial class NullableBodyDispatch
             string name;
             do { name = "$nullableBody$" + suffix++; } while (!names.Add(name));
             var helper = new BirFunctionDeclaration {
-                Name = name, Vis = "private", Static = isStatic,
+                Name = name, Vis = "private", Static = isStatic, KotlinStatic = source.KotlinStatic,
                 Virtual = false, Override = false, Abstract = false,
                 Params = source.Params.HasValue ? source.Params.Value.Select(parameter => (BirParameter)parameter.DeepClone()).ToArray() : source.Params,
                 Ret = source.Ret, TypeParams = source.TypeParams.HasValue

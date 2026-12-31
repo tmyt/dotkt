@@ -82,7 +82,11 @@ class CompanionBox<T>(val v: T) {
 
     companion {
         fun make(): String = "box"
-        fun <R> echoNullable(value: R?): R? = value
+        fun <R> echoNullable(value: R?): R? {
+            val queue = System.Collections.Generic.Queue<R?>()
+            queue.Enqueue(value)
+            return queue.Dequeue()
+        }
         fun lambdaFactory(): () -> Int = { 42 }
         fun capturingLambdaFactory(seed: Int): () -> Int = { seed + 1 }
         // This was the generated name of lambdaFactory before helper identities moved to a Kotlin-unspeakable family.
@@ -267,6 +271,7 @@ class CompanionStaticTests {
         assertEquals("[box]", CompanionBox(1).wrapped())
         assertEquals("[box]", CompanionBox("value").wrapped())
         assertEquals("echo", CompanionBox.echoNullable("echo"))
+        assertEquals(17, CompanionBox.echoNullable(17))
         assertEquals(null, CompanionBox.echoNullable<String>(null))
         val echoNullable: (String?) -> String? = CompanionBox::echoNullable
         assertEquals("reference", echoNullable("reference"))

@@ -16,8 +16,9 @@ static partial class NullableRepresentationDemand
         internal bool CanCaptureOwner => !IsLocal && View.Body != null
             && !View.Function.PayloadLift.OrDefault() && View.Function.Mods.OrDefault()?.Inline.OrDefault() != true;
         internal BirTypeParameter[] TypeParameters => View.Parameters.OrEmpty();
+        internal bool OwnsBodyFrame => IsLocal || View.CanExtendBodyFrame;
         IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
-            .Concat(IsLocal || View.CanExtendBodyFrame ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
+            .Concat(OwnsBodyFrame ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
         internal NullableRepresentationFrame Frame => new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
             storageIndices: Indices(RepresentationRole.Storage), nullableStorageIndices: Indices(RepresentationRole.NullableStorage),
                 elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
