@@ -306,6 +306,26 @@ Do not promise a writable `Box<object>` in place of `Box<*>`. A read-only
 capability interface or an explicit capture operation is appropriate for a
 genuine existential. No copy-in/copy-out for byrefs or mutable aliases.
 
+For example, a final `class Box<T>(val value: T)` has one ordinary type
+parameter and one object identity. Lower the private value storage and the
+Kotlin construction input together, **before** frame demand. They must accept
+every value that the Kotlin slot can hold. Use the selected field and accessor
+links, not the property spelling or an inspection of the initializer. The
+public CLR `.ctor(T)` and the Kotlin construction entry must run one common
+initializer exactly once. When they require different parameter shapes,
+keep the Kotlin path distinct even after substituting `T = object`. A
+factory alone does not implement constructor references or delegation.
+Keep exact field, address, layout and override obligations explicit.
+
+The CLR PropertyDef selects a typed getter; the Kotlin declaration and its
+existential view can select a different getter on the **same** object. Test
+the distinction with an erased-bound array retained as `Array<E>` inside
+a non-reified function. At `E = String` the actual allocation can still be
+`object[]`. Construction and reading through `Box<*>` must preserve that
+array by identity. Only a consumer that really requires `string[]` performs
+the corresponding publication check. A generated wrapper returning a copy
+or a cast on entry into the Kotlin constructor breaks this case.
+
 **One override obligation.** Start at the selected base/interface, not the
 implementing method's current body. For a faithfully projected virtual slot
 the typed CLR slot is the external customization point. An adapter for
