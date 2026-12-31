@@ -89,7 +89,8 @@ internal static class DeclarationAnnotationInspector
 
         var (fragment, klass) = FindClassInKlib(klib, local);
         string Name(int id) => fragment.Strings.String[id];
-        var application = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == attribute);
+        var application = ProjectedApplication(klib, fragment, klass.ClassAnnotation,
+            "RoundtripPropertySlot", "RoundtripPropertyInterop", "NativeClassSlotsFixedTypeChoiceMode");
         Check(application.Argument.Count == 4 && Classifier(fragment, application.Argument[0].Value.ClassId) == local &&
             Name(application.Argument[1].NameId) == "choice" &&
             Classifier(fragment, application.Argument[1].Value.ClassId) == "RoundtripPropertyInterop.AnnotationChoice" &&
@@ -291,19 +292,22 @@ internal static class DeclarationAnnotationInspector
         return string.Join('.', path);
     }
 
-    // MethodImpl has incompatible constructors. Follow the selected annotation
-    // alias in the same projection, not its generated spelling or the CLR name.
-    private static void VerifyMethodImpl(string klib, PackageFragment fragment, IEnumerable<Annotation> annotations)
+    // Follow the alias's constructor view without hard-coding its generated spelling or its CLR type name.
+    private static Annotation ProjectedApplication(string klib, PackageFragment fragment, IEnumerable<Annotation> annotations,
+        string assembly, string package, string alias)
     {
-        var framework = Path.Combine(Path.GetDirectoryName(klib)!, "System.Runtime.klib");
-        var parts = ReadPackageParts(framework, "System.Runtime.CompilerServices");
-        var view = parts.SelectMany(f => f.Package.TypeAlias
-            .Where(a => f.Strings.String[a.Name] == "MethodImplParameterless")
-            .Select(a => Classifier(f, a.ExpandedType.ClassName))).Single();
-        var applied = annotations.Single(a => Classifier(fragment, a.Id) == view);
-        var scope = fragment.ClassifierAuthority.Chunk(2).Single(pair => pair[0] == applied.Id);
-        Check(fragment.Strings.String[scope[1]] == "System.Runtime" && applied.Argument.Count == 0,
-            "KLIB did not preserve the selected parameterless MethodImpl application");
+        var library = Path.Combine(Path.GetDirectoryName(klib)!, assembly + ".klib");
+        var parts = ReadPackageParts(library, package);
+        var (aliasFragment, view) = parts.SelectMany(f => f.Package.TypeAlias
+            .Where(a => f.Strings.String[a.Name] == alias)
+            .Select(a => (f, a.ExpandedType.ClassName))).Single();
+        var name = Classifier(aliasFragment, view);
+        var applied = annotations.Single(a => Classifier(fragment, a.Id) == name);
+        string Authority(PackageFragment part, int id) =>
+            part.Strings.String[part.ClassifierAuthority.Chunk(2).Single(pair => pair[0] == id)[1]];
+        Check(Authority(aliasFragment, view) == assembly && Authority(fragment, applied.Id) == assembly,
+            $"KLIB selected the wrong declaring assembly for {alias}");
+        return applied;
     }
 
     private static void VerifyKlib(string klib)
@@ -467,7 +471,9 @@ internal static class DeclarationAnnotationInspector
         Check(Pseudo(pseudoField, "System.Runtime.InteropServices.FieldOffsetAttribute").Argument.Single().Value.IntValue == 4,
             "an offset not emitted into a FieldLayout row was not retained as a source fact");
         var pseudoMethod = pseudoClass.Function.Single(item => Name(pseudoFragment, item.Name) == "annotate");
-        VerifyMethodImpl(klib, pseudoFragment, pseudoMethod.FunctionAnnotation);
+        var methodImpl = ProjectedApplication(klib, pseudoFragment, pseudoMethod.FunctionAnnotation,
+            "System.Runtime", "System.Runtime.CompilerServices", "MethodImplParameterless");
+        Check(methodImpl.Argument.Count == 0, "KLIB did not preserve the selected parameterless MethodImpl application");
         var pseudoParameter = pseudoMethod.ValueParameter.Single();
         Pseudo(pseudoParameter.ParameterAnnotation, "System.Runtime.InteropServices.InAttribute");
         var marshal = Pseudo(pseudoParameter.ParameterAnnotation, "System.Runtime.InteropServices.MarshalAsAttribute")
