@@ -5153,6 +5153,7 @@ internal static partial class BirGraphJson
         OptionalField<TypeNode> field102 = default;
         OptionalField<BirAttribute[]> field103 = default;
         OptionalField<string> field104 = default;
+        OptionalField<bool> field105 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -5580,6 +5581,10 @@ internal static partial class BirGraphJson
                     Seen(ref seen, (UInt128)1 << 104);
                     field104 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
+                case "hideBySig":
+                    Seen(ref seen, (UInt128)1 << 105);
+                    field105 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
         }
@@ -5691,6 +5696,7 @@ internal static partial class BirGraphJson
             RetSuspendFnType = field102,
             EntryPointAttrs = field103,
             DefinitionKey = field104,
+            HideBySig = field105,
         };
     }
 

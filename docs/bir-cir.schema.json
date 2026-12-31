@@ -2264,7 +2264,8 @@
         "entryPoint": { "type": "boolean", "description": "Exact static method targeted by the executable startup wrapper." },
         "entryPointAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "localMethodDefinitionSlot": { "type": "integer" },
-        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." }
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." },
+        "hideBySig": { "type": "boolean", "$comment": "Exact CLR MethodAttributes.HideBySig flag for signature-based member hiding." }
       }, "required": ["name", "static", "override", "virtual", "params", "ret"], "additionalProperties": false
     },
     "cirConstructor": {

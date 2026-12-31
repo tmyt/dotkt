@@ -662,6 +662,7 @@ sealed class Pipeline
         // Later metadata must not reconstruct them from get_/set_ or CLR names.
         var signatures = new SourceDeclarationSignatures();
         captured = signatures.Capture(captured);
+        var memberIndexers = MemberIndexerProjection.Capture(captured, signatures);
         CollectionHelperBinding.AllocateReceiverViews(captured);
         if (!referenceBuild)
             for (var index = 0; index < captured.Length; index++)
@@ -1529,7 +1530,7 @@ sealed class Pipeline
         // constructor selections. Publish them before those IDs are consumed.
         clrScalarFacades.PublishVirtualBodies(captured, referenceBuild, physicalPreparation.EmittedLocalTypes, refs,
             delegateDeclarations);
-        clrScalarFacades.Publish(suspendTransitions.PublishMethods);
+        clrScalarFacades.Publish(suspendTransitions.PublishMethods, memberIndexers.SelectPublicMethod);
         KotlinGenericScalarSlots.PublishConstructorForwarders(captured, declarationCollisionSources, clrConstructorForwarders,
             refs, referenceBuild);
         ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured, referenceBuild);
@@ -1639,7 +1640,7 @@ sealed class Pipeline
             valueRepresentations, representationMethodFrames,
             new ModulePreparation(inventory, enums,
                 carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, delegateDeclarations,
-                companionExtensionBindings.EmbedExtensionMarker));
+                companionExtensionBindings.EmbedExtensionMarker, memberIndexers));
     }
 
     List<CirFile> TransformFiles(LoadedBirModule module, ReferenceMetadataIndex refs)
@@ -1769,6 +1770,7 @@ sealed class Pipeline
         if (physicalCapturedInvocations.HasDeferredFixedCalls)
             foreach (var root in physicalDocuments)
                 physicalCapturedInvocations.Apply(root, refs, emittedLocalTypes, finishFixedCalls: true);
+        module.Preparation.MemberIndexers.Publish(physicalDocuments, refs, _options.RefBuild);
         // Only declarations marked at the original metadata phase own a header
         // obligation. Later synthesized types do not acquire source metadata;
         // pending source facts are opaque to the intervening physical binders.
@@ -2191,7 +2193,7 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
     PhysicalAbiPreparation PhysicalAbi,
     CapturedGenericInvocation.PendingDeclarations CapturedInvocations,
     IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, PhysicalDelegateDeclarations DelegateDeclarations,
-    bool EmbedExtensionMarker);
+    bool EmbedExtensionMarker, MemberIndexerProjection MemberIndexers);
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,
