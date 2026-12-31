@@ -165,16 +165,19 @@ static void VerifyKlib(string path)
 static void VerifyCSharpKlib(string path)
 {
     using var archive = ZipFile.OpenRead(path);
-    var fragment = archive.Entries
+    var fragments = archive.Entries
         .Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
         .Select(entry =>
         {
             using var stream = entry.Open();
             return PackageFragment.Parser.ParseFrom(stream);
         })
-        .Single(candidate => candidate.FqName == "ClrPInvoke");
-    var declaration = fragment.Class.Single(candidate =>
-        QualifiedName(fragment, candidate.FqName) == "ClrPInvoke.NativeMethods");
+        .Where(candidate => candidate.FqName == "ClrPInvoke").ToArray();
+    (PackageFragment Fragment, Class Declaration) FindClass(string name) =>
+        fragments.SelectMany(fragment => fragment.Class.Select(declaration => (Fragment: fragment, Declaration: declaration)))
+            .Single(item => QualifiedName(item.Fragment, item.Declaration.FqName) == "ClrPInvoke." + name);
+
+    var (fragment, declaration) = FindClass("NativeMethods");
     foreach (var name in new[] { "Add", "Increment" })
     {
         var function = declaration.Function.Single(candidate => String(fragment, candidate.Name) == name);
@@ -187,36 +190,32 @@ static void VerifyCSharpKlib(string path)
             $"C# {name} lost its DllImport library name");
     }
 
-    var attribute = fragment.Class.Single(candidate =>
-        QualifiedName(fragment, candidate.FqName) == "ClrPInvoke.ProjectionProbeAttribute");
+    var (attributeFragment, attribute) = FindClass("ProjectionProbeAttribute");
     var constructorShapes = attribute.Constructor
-        .Select(constructor => string.Join(",", constructor.ValueParameter.Select(parameter => String(fragment, parameter.Name))))
+        .Select(constructor => string.Join(",", constructor.ValueParameter.Select(parameter => String(attributeFragment, parameter.Name))))
         .OrderBy(shape => shape, StringComparer.Ordinal)
         .ToArray();
     Require(constructorShapes.SequenceEqual(new[] { "Value", "__fixed_Value,Value,Values" }.Order(StringComparer.Ordinal)),
         "CLR attribute overload/named-member projection has unexpected constructors: " +
         string.Join(" | ", constructorShapes));
 
-    var overload = fragment.Class.Single(candidate =>
-        QualifiedName(fragment, candidate.FqName) == "ClrPInvoke.OverloadProbeAttribute");
+    var (overloadFragment, overload) = FindClass("OverloadProbeAttribute");
     static bool Primary(Constructor constructor) => (constructor.Flags & (1 << 4)) == 0;
     var primary = overload.Constructor.Single(Primary);
     Require((primary.Flags & 0xe) == 6 &&
-        primary.ValueParameter.Select(parameter => String(fragment, parameter.Name))
+        primary.ValueParameter.Select(parameter => String(overloadFragment, parameter.Name))
             .SequenceEqual(new[] { "__fixed_Value", "Value", "Name" }) &&
-        QualifiedName(fragment, primary.ValueParameter[0].Type.ClassName) == "kotlin.Int",
+        QualifiedName(overloadFragment, primary.ValueParameter[0].Type.ClassName) == "kotlin.Int",
         "overloaded CLR attribute did not expose its public int constructor with named members");
     var secondaryShapes = overload.Constructor.Where(constructor => !Primary(constructor))
-        .Select(constructor => string.Join(",", constructor.ValueParameter.Select(parameter => String(fragment, parameter.Name))))
+        .Select(constructor => string.Join(",", constructor.ValueParameter.Select(parameter => String(overloadFragment, parameter.Name))))
         .OrderBy(shape => shape, StringComparer.Ordinal)
         .ToArray();
     Require(secondaryShapes.SequenceEqual(new[] { "", "Value", "text" }),
         "secondary CLR attribute constructors acquired named members");
-    var protectedOnly = fragment.Class.Single(candidate =>
-        QualifiedName(fragment, candidate.FqName) == "ClrPInvoke.ProtectedOnlyAttribute");
+    var (_, protectedOnly) = FindClass("ProtectedOnlyAttribute");
     Require(!protectedOnly.Constructor.Any(Primary), "a protected-only CLR attribute acquired a primary constructor");
-    var narrowed = fragment.Class.Single(candidate =>
-        QualifiedName(fragment, candidate.FqName) == "ClrPInvoke.NullableOverloadAttribute");
+    var (_, narrowed) = FindClass("NullableOverloadAttribute");
     Require(narrowed.Constructor.Single(Primary).ValueParameter.Single().Type.Nullable,
         "a synthetic overload displaced the nullable annotation primary");
 }

@@ -1,6 +1,12 @@
 using System.Reflection;
 using System.Reflection.Emit;
 
+if (args is ["--reorder-attribute-types", var propertySlotsImage, var propertySlotsReferences])
+{
+    WritePropertySlots(propertySlotsImage, propertySlotsReferences, reverseAttributeTypes: true);
+    return;
+}
+
 if (args is ["--scoped-indexers", var directory, var framework])
 {
     using var context = new MetadataLoadContext(new PathAssemblyResolver(
@@ -243,7 +249,7 @@ assembly.Save(output);
 WritePropertySlots(args[1], args[2]);
 
 // This fixture is consumed through the SDK reference universe, not Private.CoreLib.
-static void WritePropertySlots(string path, string refPack)
+static void WritePropertySlots(string path, string refPack, bool reverseAttributeTypes = false)
 {
     using var context = new MetadataLoadContext(new PathAssemblyResolver(Directory.GetFiles(refPack, "*.dll")), "System.Runtime");
     var asm = new PersistedAssemblyBuilder(new AssemblyName("NativePropertySlots"), context.CoreAssembly);
@@ -343,6 +349,23 @@ static void WritePropertySlots(string path, string refPack)
     var baseConstructor = attributeBase.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic,
         binder: null, Type.EmptyTypes, modifiers: null)!;
     var marker = mod.DefineType("PropertySlots.ConstructorModifier", TypeAttributes.Public).CreateType();
+
+    // Probe collides with the first two short names, but not the differently
+    // cased one. The remaining types never publish a short name.
+    string[] names = ["OccupiedAttribute", "AmbiguousAttribute", "occupiedAttribute", "Attribute", "_Attribute",
+        "ModifiedConstructorAttributeAttribute", "OrdinaryAttribute", "HiddenAttribute"];
+    foreach (var name in reverseAttributeTypes ? names.Reverse() : names)
+        mod.DefineType("PropertySlots." + name, name == "HiddenAttribute" ? TypeAttributes.NotPublic : TypeAttributes.Public,
+                name == "OrdinaryAttribute" ? null : attributeBase)
+            .CreateType();
+
+    var generic = mod.DefineType("PropertySlots.GenericAttribute`1", TypeAttributes.Public, attributeBase);
+    generic.DefineGenericParameters("T");
+    generic.CreateType();
+    var container = mod.DefineType("PropertySlots.AttributeContainer", TypeAttributes.Public);
+    container.DefineNestedType("NestedAttribute", TypeAttributes.NestedPublic, attributeBase).CreateType();
+    container.CreateType();
+
     var annotation = mod.DefineType("PropertySlots.ModifiedConstructorAttribute", TypeAttributes.Public, attributeBase);
     // The inaccessible overload has the same underlying blob slot, but not
     // the same signature or parameter name as the one Kotlin was allowed to select.

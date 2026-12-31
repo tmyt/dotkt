@@ -13,18 +13,22 @@ internal static class KlibStringTables
         if (!fragments.Any(fragment => fragment.Message.Strings.String.Any(HasUnpairedSurrogate)))
             return false;
         foreach (var fragment in fragments)
-        {
-            var encoded = new List<int>();
-            for (int index = 0; index < fragment.Message.Strings.String.Count; index++)
-                if (HasUnpairedSurrogate(fragment.Message.Strings.String[index]))
-                {
-                    encoded.Add(index);
-                    fragment.Message.Strings.String[index] = Encode(fragment.Message.Strings.String[index]);
-                }
-            // This codec reserves the final row for explicit indexes; existing source indexes never move.
-            fragment.Message.Strings.String.Add(string.Join(',', encoded));
-        }
+            EncodeIndexedTable(fragment.Message.Strings);
         return true;
+    }
+
+    internal static void EncodeIndexedTable(StringTable table)
+    {
+        var strings = table.String;
+        var encoded = new List<int>();
+        for (int index = 0; index < strings.Count; index++)
+            if (HasUnpairedSurrogate(strings[index]))
+            {
+                encoded.Add(index);
+                strings[index] = Encode(strings[index]);
+            }
+        // This codec reserves the final row for explicit indexes; existing source indexes never move.
+        strings.Add(string.Join(',', encoded));
     }
 
     internal static void RestoreIndexedTable(StringTable table)
