@@ -7,6 +7,18 @@ sealed partial class PhysicalDelegateDeclarations
     readonly Dictionary<BirFileDeclaration, Dictionary<TypeNode.Fn, CirTypeDeclaration>> dispatchDelegates =
         new(ReferenceEqualityComparer.Instance);
 
+    internal (TypeNode.Fqn Slot, BirMemberReference Constructor) DispatchBinding(
+        BirFileDeclaration file, TypeNode[] parameters, TypeNode result, ReferenceMetadataIndex refs)
+    {
+        if (parameters.Length > 16 || parameters.Append(result).Any(t => t is TypeNode.ByRef or TypeNode.FnPtr or TypeNode.Ptr or TypeNode.Mod))
+        {
+            var constructor = DispatchDelegateConstructor(file, parameters, result);
+            return ((TypeNode.Fqn)constructor.DeclaringType.Value, constructor);
+        }
+        var slot = BirTypeLowering.SelectedDelegateCarrier(result, parameters, refs);
+        return (slot, ClrMemberResolution.DelegateConstructorReference(null, refs, slot));
+    }
+
     // A managed reference or native pointer cannot be a generic argument to
     // Func/Action. Keep its signature shape on Invoke; instantiate only the
     // ordinary leaf types. No delegate is invoked to identify the target.

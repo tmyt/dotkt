@@ -58,6 +58,8 @@ static partial class ClrMemberResolution
             throw new InvalidOperationException($"bir2cir: {context} [{call.Kind} {owner.Name}.{name}]: " +
                 $"frontend declaration identity '{kotlin.Identity}' {failure}");
         CheckNativeWitness(refs, declaration, kotlin.NativeWitness);
+        if (call.Super && refs.GeneratedMember(declaration, MethodRole.KotlinBase) is { } body)
+            declaration = body;
         // Identity selected the MethodDef, not the receiver's instantiation
         // of its declaring type. Project through that actual call owner.
         var linked = ClrMemberReferences.MemberRefOf(refs, localTypes, declaration, MemberRefNode.Kinds.Method, callOwner, owner.Args);

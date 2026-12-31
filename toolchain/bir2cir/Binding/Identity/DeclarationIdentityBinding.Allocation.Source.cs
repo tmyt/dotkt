@@ -42,6 +42,10 @@ static partial class DeclarationIdentityBinding
                 if (refs.TryDeclarationSignatureSlot(id, out slot, requireOverridable: true)
                     && refs.TryResolveClrOwner(refs.DeclarationOwner(id), out _, out _))
                     slot = null;
+                // Name the public override from the exported CLR slot. The
+                // original MethodDef remains the selected Kotlin contract.
+                if (slot?.Reference is { } method && refs.GeneratedMember(method, MethodRole.ClrVirtual) is { } surface)
+                    slot = slot with { Name = surface.Name };
                 referenced.Add(id, slot);
             }
             return slot;

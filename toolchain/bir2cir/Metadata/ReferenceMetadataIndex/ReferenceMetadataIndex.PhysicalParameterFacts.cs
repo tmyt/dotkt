@@ -76,9 +76,12 @@ sealed partial class ReferenceMetadataIndex
         return plan;
     }
 
-    internal T ProjectedBaseMember<T>(T original) where T : MethodBase
+    internal T ProjectedBaseMember<T>(T original) where T : MethodBase =>
+        GeneratedMember(original, MethodRole.ProjectedBase);
+
+    internal T GeneratedMember<T>(T original, MethodRole role) where T : MethodBase
     {
-        var token = ReferenceMetadataReader.GeneratedEntryToken(original, MethodRole.ProjectedBase);
+        var token = ReferenceMetadataReader.GeneratedEntryToken(original, role);
         return token == 0 ? null : (T)ReadSelectedMember(original.Module, original.MemberType, token);
     }
 

@@ -1470,20 +1470,20 @@ sealed class Pipeline
         var overrideDisplacements = new Dictionary<string, string>(collisionDisplacements, StringComparer.Ordinal);
         if (appBuild)
             declarationPhysicalNames = clrScalarFacades.PlanPropertyCores(captured, declarationPhysicalNames, overrideDisplacements, refs);
-        DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,
-            suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
-            descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), overrideDisplacements, declarationPhysicalNames);
-        nativeProofs.ApplyRefLikeOverrideRows();
         var surfaceCarriers = FBoundStarProjectionErasure.CarrierProjectionContext.ForCurrentSource(
             carrierRealization, finalCarrierTypes, aliasTransitions);
         var surfaceTypes = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: referenceBuild, isValue: isValueFqn,
             localTypes: physicalPreparation.EmittedLocalTypes, nullableFrames: physicalTypeFrames,
             interfaceMarkers: valueRepresentations.InterfaceMarkers);
-        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, refs, referenceBuild,
+        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
                 scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, signatures,
             appBuild ? (source, physical) => ClrGenericScalarFacades.Nominal(source, physical, surfaceCarriers,
                 finalCarrierTypes, surfaceTypes) : null);
+        DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,
+            suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
+            descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), overrideDisplacements, declarationPhysicalNames);
+        nativeProofs.ApplyRefLikeOverrideRows();
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, (file, owner, method, id) => {
                 suspendTransitions.ReportPhysicalIdentityConsumption(file, owner, method, id);
@@ -1504,6 +1504,9 @@ sealed class Pipeline
         completeSourceInsert?.Invoke();
         // CLR entry points own their attribute applications, including local
         // constructor selections. Publish them before those IDs are consumed.
+        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
+        clrScalarFacades.PublishVirtualBodies(captured, referenceBuild, physicalPreparation.EmittedLocalTypes, refs,
+            delegateDeclarations);
         clrScalarFacades.Publish(suspendTransitions.PublishMethods);
         KotlinGenericScalarSlots.PublishConstructorForwarders(captured, declarationCollisionSources, clrConstructorForwarders,
             refs, referenceBuild);
@@ -1613,7 +1616,8 @@ sealed class Pipeline
         return new LoadedBirModule(files, sourceIndex,
             valueRepresentations, representationMethodFrames,
             new ModulePreparation(inventory, enums,
-                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, companionExtensionBindings.EmbedExtensionMarker));
+                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, delegateDeclarations,
+                companionExtensionBindings.EmbedExtensionMarker));
     }
 
     List<CirFile> TransformFiles(LoadedBirModule module, ReferenceMetadataIndex refs)
@@ -1688,6 +1692,7 @@ sealed class Pipeline
         // declaration edges are complete on the continuing owning BIR.
 
         var capturedInvocations = module.Preparation.CapturedInvocations;
+        var delegateDeclarations = module.Preparation.DelegateDeclarations;
         // PHASE 3B — final native binding and validation of the stable physical graph.
         bool runtimeRepresentationTypes = false;
 
@@ -1767,7 +1772,6 @@ sealed class Pipeline
         // graph, using the same owning records as the following consumers.
         ClrMemberResolution.ResolveInterfaceSlots(emittedLocalTypes, physicalDocuments, refs, _options.RefBuild);
         RuntimeMethodDefinitions.FastPathKnownForwarders(physicalDocuments, refs);
-        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
         foreach (var (root, file) in physicalRoots)
         {
             // All member and interface-slot resolution is complete module-wide.
@@ -2164,7 +2168,8 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
     FBoundStarProjectionErasure.CarrierRealizationContinuation Carriers,
     PhysicalAbiPreparation PhysicalAbi,
     CapturedGenericInvocation.PendingDeclarations CapturedInvocations,
-    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, bool EmbedExtensionMarker);
+    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, PhysicalDelegateDeclarations DelegateDeclarations,
+    bool EmbedExtensionMarker);
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,
