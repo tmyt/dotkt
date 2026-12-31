@@ -29,7 +29,9 @@ static partial class NullableRepresentationMaterialization
         }
         foreach (var root in roots) FindCalls(root);
         var applications = new InnerApplicationFrames(roots, references);
-        var demands = NullableRepresentationDemand.Collect(roots, importedTypes, importedMethods, policy, applications, declaredMethods, references, witnesses);
+        var inheritedBindings = InheritedMemberOwnerBinding.SelectMergedAbstractObligations(roots);
+        var demands = NullableRepresentationDemand.Collect(roots, importedTypes, importedMethods, policy, applications,
+            declaredMethods, references, witnesses, inheritedBindings);
         var localBindings = NullableRepresentationDemand.BindLocalFunctions(roots);
         var owners = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
         var methodFrames = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
@@ -106,6 +108,9 @@ static partial class NullableRepresentationMaterialization
             if (localBindings.TryGetValue(use, out var local)) return locals[local];
             if (constructors.TryGetValue(use, out var constructor)) return constructor;
             var ownerType = SelectedOwner(use);
+            if (inheritedBindings.TryGetValue(use, out var obligation) && ownerType is TypeNode.Fqn inheritedOwner
+                && Lookup(inheritedOwner) is { } inheritedFrame)
+                return SelectedMapping(inheritedOwner, inheritedFrame, methodFrames[obligation]);
             var frameId = NullableRepresentationViews.MethodFrameId(use);
             if (frameId is string id && declarations.TryGetValue(id, out var selected))
                 return !openMember && ownerType is TypeNode.Fqn descriptor && Lookup(descriptor) is { } frame
@@ -228,7 +233,7 @@ static partial class NullableRepresentationMaterialization
             catch (Exception error) when (error is ArgumentException or InvalidOperationException)
             { throw new InvalidOperationException("Nullable owner " + view.Name + ": " + error.Message, error); }
         }
-        ForwardStorageProofs(demands, methodFrames, owners, localBindings, helpers, roots, references, policy);
+        ForwardStorageProofs(demands, methodFrames, owners, localBindings, inheritedBindings, helpers, roots, references, policy);
         foreach (var finish in finishStorage) finish();
         foreach (var (destination, declaration, slot) in captures)
         {

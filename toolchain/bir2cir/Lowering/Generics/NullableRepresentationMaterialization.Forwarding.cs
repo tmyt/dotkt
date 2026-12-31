@@ -11,6 +11,7 @@ static partial class NullableRepresentationMaterialization
         IReadOnlyDictionary<BirGraphValue, NullableRepresentationFrame> methodFrames,
         IReadOnlyDictionary<BirGraphValue, NullableRepresentationFrame> ownerFrames,
         IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> localBindings,
+        IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> inheritedBindings,
         IReadOnlyList<(NullableRepresentationViews.Owner Owner, BirFunctionDeclaration Method, NullableRepresentationFrame Frame)> helpers,
         IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references, GenericRepresentationPolicy policy)
     {
@@ -90,6 +91,9 @@ static partial class NullableRepresentationMaterialization
                 {
                     if (localBindings.TryGetValue(node, out var local))
                         Connect(args, local.TypeParams.OrEmpty(), [], args);
+                    else if (inheritedBindings.TryGetValue(node, out var obligation))
+                        Connect(args, obligation.TypeParams.OrEmpty(),
+                            order.DeclarationArguments(SelectedOwner(node) as TypeNode.Fqn) ?? [], args);
                     else if (NullableRepresentationViews.MethodFrameId(node) is string id)
                     {
                         if (!methods.TryGetValue(id, out var formals))

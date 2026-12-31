@@ -105,8 +105,11 @@ static partial class NullableRepresentationMaterialization
                     (NullableRepresentationViews.TypeFacts(synthetic) ?? SourceTypeFacts.Empty).MergeNullableFrame(frame));
             }
         }
-        if (node is BirGraphNode && NullableRepresentationViews.MethodFrameId(node) is string id
-            && methods.TryGetValue(id, out var calledFrame) && calledFrame.RequiresMetadata)
+        var calledFrame = node is BirGraphNode && NullableRepresentationViews.MethodFrameId(node) is string id
+            ? methods.GetValueOrDefault(id)
+            : node is BirCallInstance inherited && inherited.Target.Kind.OrDefault() == "inherited"
+                ? selected?.MethodFrame : null;
+        if (calledFrame?.RequiresMetadata == true)
         {
             if (arguments == null) throw new InvalidOperationException("Nullable-frame call has no source type arguments");
             closedArguments = mapping.CloseMethod(calledFrame, arguments, qualifiedReified);

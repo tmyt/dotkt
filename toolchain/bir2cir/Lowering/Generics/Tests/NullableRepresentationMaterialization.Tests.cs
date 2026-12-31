@@ -12,6 +12,7 @@ static partial class NullableRepresentationMaterialization
         TestStorageDeclarations();
         TestParameterRolesAndBounds();
         TestDescriptorFrames();
+        TestMergedAbstractSlotFrame();
         TestMaterializedGraph();
         TestSourceMetadataAndDispatch();
         Console.WriteLine("[nullable frame materialization] self-test OK (declarations, calls, exact values, metadata)");
@@ -38,6 +39,58 @@ static partial class NullableRepresentationMaterialization
     static void TestRequire(bool value, string message)
     {
         if (!value) throw new InvalidOperationException(message);
+    }
+
+    static void TestMergedAbstractSlotFrame()
+    {
+        var ownerParameter = TestTv(0, "type");
+        var methodParameter = TestTv(0);
+        var text = TestType("kotlin.String");
+        BirFunctionDeclaration AbstractSlot()
+        {
+            var method = TestMethod("echo", methodParameter, TestValue("value", methodParameter));
+            method.TypeParams = new[] { TestParameter("T") };
+            method.Abstract = true;
+            method.Virtual = true;
+            return method;
+        }
+        var left = AbstractSlot(); left.DeclarationId = "merged-left";
+        var right = AbstractSlot(); right.DeclarationId = "merged-right";
+        var joined = AbstractSlot(); joined.FakeOverride = true;
+        BirOverride Edge(string owner, string id) => new() {
+            Kind = "method", Owner = TestType(owner, ownerParameter), DeclarationId = id,
+        };
+        joined.Overrides = new[] { Edge("MergedLeft", left.DeclarationId.Value), Edge("MergedRight", right.DeclarationId.Value) };
+        BirInterfaceDefinition Face(string name, BirFunctionDeclaration method) => new() {
+            Name = name, Kind = "interface", TypeParams = new[] { TestParameter("Owner") }, Methods = new[] { method },
+        };
+        var view = Face("MergedView", joined);
+        view.Interfaces = joined.Overrides.Value.Select(edge => edge.Owner.Value).ToArray();
+        var application = TestType("MergedView", text);
+        var use = TestMethod("use", text, TestValue("receiver", application), TestValue("value", text));
+        var call = new BirCallInstance {
+            Target = BirInstanceTarget.Inherited(application, joined.Overrides.Value.Reverse()
+                .Select(edge => (BirOverride)edge.DeepClone()).ToArray()),
+            Method = "echo",
+            TypeArgs = new TypeNode[] { text },
+            Sig = new TypeNode[] { methodParameter },
+            Recv = new BirLocal { Binding = use.Params.Value[0].Binding, Sty = application },
+            Args = new IBirExpression[] { new BirLocal { Binding = use.Params.Value[1].Binding, Sty = text } },
+            Ret = methodParameter, DynRet = text,
+        };
+        use.Body = new IBirStatement[] { new BirReturn { Value = call } };
+        var graph = TestFile("MergedFrame", Face("MergedLeft", left), Face("MergedRight", right), view);
+        graph.Methods = new[] { use };
+
+        Apply(new[] { graph }, _ => false, policy: TestPolicy(graph));
+        TestRequire(joined.NullableRepresentationFrame.OrDefault()?.PhysicalArity == 2
+            && TestTypes(call.TypeArgs.Value, text, text),
+            "A merged inherited use did not close the selected view's storage frame");
+        InheritedMemberOwnerBinding.BindAbstractObligations(new[] { graph });
+        TestRequire(TestSame(call.OwnerType.Value, application) && !call.DeclarationId.HasValue
+            && call.LocalMethodDefinition != null && ReferenceEquals(call.LocalMethodDefinition, joined.LocalMethodDefinition)
+            && left.LocalMethodDefinition == null && right.LocalMethodDefinition == null,
+            "A merged inherited use lost its view identity or selected one of its ancestors");
     }
 
     static void TestStorageDeclarations()

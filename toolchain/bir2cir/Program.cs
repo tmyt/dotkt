@@ -1504,7 +1504,9 @@ sealed class Pipeline
         completeSourceInsert?.Invoke();
         // CLR entry points own their attribute applications, including local
         // constructor selections. Publish them before those IDs are consumed.
-        clrScalarFacades.PublishVirtualBodies(captured, referenceBuild, physicalPreparation.EmittedLocalTypes, refs);
+        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
+        clrScalarFacades.PublishVirtualBodies(captured, referenceBuild, physicalPreparation.EmittedLocalTypes, refs,
+            delegateDeclarations);
         clrScalarFacades.Publish(suspendTransitions.PublishMethods);
         KotlinGenericScalarSlots.PublishConstructorForwarders(captured, declarationCollisionSources, clrConstructorForwarders,
             refs, referenceBuild);
@@ -1614,7 +1616,8 @@ sealed class Pipeline
         return new LoadedBirModule(files, sourceIndex,
             valueRepresentations, representationMethodFrames,
             new ModulePreparation(inventory, enums,
-                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, companionExtensionBindings.EmbedExtensionMarker));
+                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, delegateDeclarations,
+                companionExtensionBindings.EmbedExtensionMarker));
     }
 
     List<CirFile> TransformFiles(LoadedBirModule module, ReferenceMetadataIndex refs)
@@ -1689,6 +1692,7 @@ sealed class Pipeline
         // declaration edges are complete on the continuing owning BIR.
 
         var capturedInvocations = module.Preparation.CapturedInvocations;
+        var delegateDeclarations = module.Preparation.DelegateDeclarations;
         // PHASE 3B — final native binding and validation of the stable physical graph.
         bool runtimeRepresentationTypes = false;
 
@@ -1768,7 +1772,6 @@ sealed class Pipeline
         // graph, using the same owning records as the following consumers.
         ClrMemberResolution.ResolveInterfaceSlots(emittedLocalTypes, physicalDocuments, refs, _options.RefBuild);
         RuntimeMethodDefinitions.FastPathKnownForwarders(physicalDocuments, refs);
-        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
         foreach (var (root, file) in physicalRoots)
         {
             // All member and interface-slot resolution is complete module-wide.
@@ -2165,7 +2168,8 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
     FBoundStarProjectionErasure.CarrierRealizationContinuation Carriers,
     PhysicalAbiPreparation PhysicalAbi,
     CapturedGenericInvocation.PendingDeclarations CapturedInvocations,
-    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, bool EmbedExtensionMarker);
+    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, PhysicalDelegateDeclarations DelegateDeclarations,
+    bool EmbedExtensionMarker);
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,

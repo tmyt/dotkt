@@ -6,7 +6,8 @@ using DotKt.Cir;
 // evidence, never the original spelling or projections of a Kotlin caller.
 sealed partial class ClrGenericScalarFacades
 {
-    sealed record SourceSlots(int Arity, int?[] Parameters, int? Return, int[] Reified, bool CompanionExtension);
+    sealed record SourceSlots(int Arity, int?[] Parameters, int? Return, int[] Reified, bool CompanionExtension,
+        bool Inherited = false);
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder);
     sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker);
@@ -151,6 +152,17 @@ sealed partial class ClrGenericScalarFacades
         foreach (var owner in Owners(roots))
         foreach (var method in owner.Methods)
         {
+            // The retained inherited declaration gets a MethodDef keyed by
+            // its complete Kotlin lineage, not one arbitrary parent.
+            if (method.FakeOverride.OrDefault() && method.Abstract.OrDefault() && !method.DeclarationId.HasValue
+                && method.TypeParams.OrEmpty().Length > 0 && RoundtripMetadata.SelectedOverrideIds(method) is { Length: > 0 } lineage)
+            {
+                var types = method.Params.OrEmpty().Select(p => p.Type.Value).Append(method.Ret.Value).ToArray();
+                if (types.All(Scalar) && types.Any(t => t is TypeNode.Tv))
+                    sources.Add(DeclarationIdentityBinding.InheritedProjectionId(owner.Name, lineage),
+                        new(method.TypeParams.Value.Length, types[..^1].Select(Index).ToArray(), Index(types[^1]), [], false, Inherited: true));
+                continue;
+            }
             if (!Eligible(owner, method) || method.DeclarationId.OrDefault() is not string id
                 || !signatures.TryGetValue(id, out var signature)) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
@@ -334,7 +346,7 @@ sealed partial class ClrGenericScalarFacades
             (source.Reified.Length == 0 ? null : new NullableRepresentationFrame(source.Arity, []));
         var originalParameters = target.Params.OrEmpty();
         var targetRows = target.TypeParams.OrEmpty();
-        if (!Eligible(owner, target) || !target.NullableWitnessIndices.OrEmpty().SequenceEqual(source.Reified)
+        if ((!source.Inherited && !Eligible(owner, target)) || !target.NullableWitnessIndices.OrEmpty().SequenceEqual(source.Reified)
             || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
             || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage)
             || originalParameters.Length != source.Parameters.Length + source.Reified.Length || !target.Ret.HasValue) return null;
@@ -428,13 +440,13 @@ sealed partial class ClrGenericScalarFacades
         if (!Adaptable(source.Return, targetReturn)
             || !source.Parameters.Zip(targetSignature, Adaptable).All(value => value)) return null;
         bool Adaptable(int? slot, TypeNode physical) => slot.HasValue
-            ? physical is TypeNode.Fqn { Name: "object" or "System.Object" }
-            : physical is TypeNode.Fqn { Args: null or { Length: 0 } }
+            ? SignatureValueTypes.Of(physical) is TypeNode.Fqn { Name: "object" or "System.Object" }
+            : SignatureValueTypes.Of(physical) is TypeNode.Fqn { Args: null or { Length: 0 } }
                 || source.Reified.Length != 0 && !frame.RequiresMetadata
                     && SignatureValueTypes.Of(physical) is TypeNode.Fqn or TypeNode.Fn;
 
         var parameters = originalParameters.Take(source.Parameters.Length).Select((p, i) =>
-            SurfaceParameter(p, source.Parameters[i] is { } index ? Variable(index) : targetSignature[i])).ToArray();
+            SurfaceParameter(p, source.Parameters[i] is { } index ? Variable(index) : SignatureValueTypes.Of(targetSignature[i]))).ToArray();
         var result = source.Return is { } resultIndex ? Variable(resultIndex) : BirGraphValue.CopyType(targetReturn);
         return Forward(owner, target, refs, referenceBuild, rows, arguments, targetSignature, targetReturn,
             parameters, result, checks, source.Parameters.Select(slot => slot.HasValue).ToArray(), source.Return.HasValue,
@@ -488,7 +500,7 @@ sealed partial class ClrGenericScalarFacades
 
         var values = parameters.Select((p, i) => {
             var local = new BirLocal { Binding = p.Binding };
-            return castParameters[i] ? new BirCast { Type = targetSignature[i], E = local,
+            return castParameters[i] ? new BirCast { Type = SignatureValueTypes.Of(targetSignature[i]), E = local,
                 BoxPhysical = true } : (IBirExpression)local;
         }).Concat(evidence).ToArray();
         var selectedOwner = owner.Self();

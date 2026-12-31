@@ -48,9 +48,10 @@ static partial class NullableRepresentationDemand
         IReadOnlyDictionary<string, NullableRepresentationFrame> referencedMethods = null,
         GenericRepresentationPolicy policy = null, InnerApplicationFrames applicationFrames = null,
         IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null, ReferenceMetadataIndex references = null,
-        NullableWitnessDemand witnesses = null)
+        NullableWitnessDemand witnesses = null, IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> inheritedBindings = null)
     {
         var localBindings = BindLocalFunctions(roots);
+        var inheritedTargets = inheritedBindings?.Values.ToHashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
         var owners = NullableRepresentationViews.Owners(roots)
             .Select(view => new SourceOwnerDemand(view, new(), new(), [])).ToList();
         var declarations = owners.Where(owner => owner.IsTypeDeclaration).ToDictionary(owner => owner.View.Name, StringComparer.Ordinal);
@@ -165,10 +166,14 @@ static partial class NullableRepresentationDemand
                 if (owner.IsTypeDeclaration) types[owner.View.Name] = owner.Frame;
                 foreach (var method in owner.Methods) if (method.View.Id is string id) methods[id] = method.Frame;
             }
-            var locals = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
-            foreach (var method in owners.SelectMany(owner => owner.Methods).Where(method => method.IsLocal)) locals.Add(method.Declaration, method.Frame);
-            var localFrames = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
-            foreach (var (use, declaration) in localBindings) localFrames.Add(use, locals[declaration]);
+            var occurrenceFrames = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
+            foreach (var method in owners.SelectMany(owner => owner.Methods))
+                if (method.IsLocal || inheritedTargets?.Contains(method.Declaration) == true)
+                    occurrenceFrames.Add(method.Declaration, method.Frame);
+            var selectedFrames = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
+            foreach (var (use, declaration) in localBindings) selectedFrames.Add(use, occurrenceFrames[declaration]);
+            if (inheritedBindings != null)
+                foreach (var (use, declaration) in inheritedBindings) selectedFrames.Add(use, occurrenceFrames[declaration]);
             var typeFrames = applicationFrames?.Project(types) ?? types;
             NullableRepresentationFrame Frame(TypeNode.Fqn owner) => owner.DeclarationAssembly == null
                 ? typeFrames.GetValueOrDefault(owner.Name) : references?.ScopedApplicationFrame(owner);
@@ -176,7 +181,7 @@ static partial class NullableRepresentationDemand
             foreach (var owner in owners)
             {
                 void Type(TypeNode value, Variables target, bool argument = false) { if (value != null) Visit(value, argument, target, Frame, policy); }
-                void Graph(BirGraphValue value, Variables target) { if (value != null) Scan(value, target, Frame, methods, localFrames, policy, witnesses); }
+                void Graph(BirGraphValue value, Variables target) { if (value != null) Scan(value, target, Frame, methods, selectedFrames, policy, witnesses); }
                 Type(owner.View.Base, owner.Signature);
                 foreach (var edge in owner.View.Interfaces) Type(edge, owner.Signature);
                 foreach (var parameter in owner.View.Parameters.OrEmpty()) Graph(parameter, owner.Signature);
@@ -306,7 +311,7 @@ static partial class NullableRepresentationDemand
         + owner.Methods.Sum(method => method.Signature.Count + method.Body.Count));
 
     static void Scan(BirGraphValue node, Variables result, Func<TypeNode.Fqn, NullableRepresentationFrame> types,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, IReadOnlyDictionary<BirGraphValue, NullableRepresentationFrame> locals,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, IReadOnlyDictionary<BirGraphValue, NullableRepresentationFrame> selectedFrames,
         GenericRepresentationPolicy policy = null, NullableWitnessDemand witnesses = null)
     {
         if (node is IBirExecutablePayload) return;
@@ -314,13 +319,13 @@ static partial class NullableRepresentationDemand
         if (witnesses?.QualifiedReifiedArguments(node, application) is { } qualified)
             foreach (var index in qualified)
                 RequireRepresentation(application[index], RepresentationRole.NonNull, result);
-        if (locals.TryGetValue(node, out var localFrame))
+        if (selectedFrames.TryGetValue(node, out var selectedFrame))
         {
             var arguments = node is BirLocalFunction local ? local.Decl.Value._syntheticTypeArgs.OrDefault() : node.ApplicationTypeArguments.OrDefault();
-            if (localFrame.RequiresMetadata)
+            if (selectedFrame.RequiresMetadata)
             {
-                if (arguments?.Length != localFrame.SourceArity) throw new InvalidOperationException("Local function arguments do not match their declaration frame");
-                foreach (var slot in localFrame.Companions)
+                if (arguments?.Length != selectedFrame.SourceArity) throw new InvalidOperationException("Selected callable arguments do not match their declaration frame");
+                foreach (var slot in selectedFrame.Companions)
                     if (node is not BirLocalFunction || arguments[slot.SourceIndex] is TypeNode.Tv { Scope: "type" })
                         RequireRepresentation(arguments[slot.SourceIndex], slot.Representation, result);
             }
@@ -362,7 +367,7 @@ static partial class NullableRepresentationDemand
             if (!NullableRepresentationViews.Frozen(ownership) && ownership != BirGenericFrameRole.OverrideDeclaration
                 && role is not (BirRepresentationRole.Attributes or BirRepresentationRole.InheritedImplementation
                     or BirRepresentationRole.Declaration or BirRepresentationRole.TypeParameterDeclarations))
-                Scan(child, result, types, methods, locals, policy, witnesses);
+                Scan(child, result, types, methods, selectedFrames, policy, witnesses);
         });
     }
 

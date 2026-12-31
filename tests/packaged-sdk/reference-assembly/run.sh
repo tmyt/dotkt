@@ -77,6 +77,14 @@ fun swapBoxValue(box: InvariantBox<Int>, value: Int): Int {
 }
 interface AbstractApi { fun action(): Int }
 interface Echo { fun <T> echo(value: T): T }
+interface ParallelEcho { fun <T> echo(value: T): T }
+interface JoinedEcho : Echo, ParallelEcho
+fun invokeJoined(receiver: JoinedEcho, value: String): String = receiver.echo(value)
+
+interface DefaultEcho : Echo {
+    override fun <T> echo(value: T): T = value
+}
+class DefaultChild : DefaultEcho
 interface AnotherEcho { @kotlin.clr.ClrName("echo") fun <T> second(value: T): T }
 class Distinct : Echo, AnotherEcho {
     override fun <T> echo(value: T): T = value
@@ -386,6 +394,23 @@ static void CheckVirtualEcho()
         !ReferenceEquals(ApiKt.invokeInterface(direct, value), value) || direct.Calls != 2)
         throw new Exception("Kotlin and CLR interface calls must reach the C# implementation once.");
 
+    var joined = new ClrJoined();
+    if (!ReferenceEquals(ApiKt.invokeJoined(joined, value), value) ||
+        !ReferenceEquals(((ParallelEcho)joined).echo(value), value) ||
+        !ReferenceEquals(ApiKt.invokeInterface(joined, value), value) || joined.Calls != 3)
+        throw new Exception("The merged obligation must require just one ordinary C# implementation.");
+
+    var child = new DefaultChild();
+    if (!ReferenceEquals(((Echo)child).echo(value), value) ||
+        !ReferenceEquals(ApiKt.invokeInterface(child, value), value))
+        throw new Exception("The inherited default implementation must fill both interface slots.");
+
+    var reimplemented = new ClrReimplementation();
+    if (!ReferenceEquals(ApiKt.invokeInterface(reimplemented, value), value) ||
+        !ReferenceEquals(ApiKt.invokeOpen(reimplemented, value), value) ||
+        reimplemented.Calls != 1 || reimplemented.baseCalls != 1)
+        throw new Exception("Reimplementing an interface must not replace the class slot.");
+
     var abstractEcho = new ClrAbstractEcho();
     if (!ReferenceEquals(((AbstractEcho)abstractEcho).echo(value), value) ||
         !ReferenceEquals(ApiKt.invokeAbstract(abstractEcho, value), value) ||
@@ -509,6 +534,16 @@ static (string Type, string Attribute, string Blob)[] Placement(MetadataReader r
 sealed class ClrEcho : Echo {
     public int Calls { get; private set; }
     public T echo<T>(T value) { Calls++; return value; }
+}
+
+sealed class ClrJoined : JoinedEcho {
+    public int Calls { get; private set; }
+    public T echo<T>(T value) { Calls++; return value; }
+}
+
+sealed class ClrReimplementation : OpenEcho, Echo {
+    public int Calls { get; private set; }
+    T Echo.echo<T>(T value) { Calls++; return value; }
 }
 
 sealed class ClrAbstractEcho : AbstractEcho {
