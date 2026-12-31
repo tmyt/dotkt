@@ -11,6 +11,10 @@ static partial class NullableRepresentationDemand
     {
         internal BirGraphValue Declaration => View.Node;
         internal BirInheritedImplementation Implementation => View.Implementation;
+        // A declared method can derive a nullable representation from its
+        // enclosing binder when invoked. Its uses do not shape the TypeDef.
+        internal bool CanCaptureOwner => !IsLocal && View.Body != null
+            && !View.Function.PayloadLift.OrDefault() && View.Function.Mods.OrDefault()?.Inline.OrDefault() != true;
         internal BirTypeParameter[] TypeParameters => View.Parameters.OrEmpty();
         IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
             .Concat(IsLocal || View.CanExtendBodyFrame ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
@@ -30,7 +34,9 @@ static partial class NullableRepresentationDemand
             get {
                 var enclosing = CapturedOwner?.Frame;
                 IEnumerable<int> Indices(RepresentationRole role) => Signature.For("type", role).Concat(Body.For("type", role))
-                    .Concat(Methods.SelectMany(method => method.Signature.For("type", role).Concat(method.Body.For("type", role))))
+                    .Concat(Methods.SelectMany(method => role == RepresentationRole.Nullable && method.CanCaptureOwner
+                        ? method.Signature.For("type", role)
+                        : method.Signature.For("type", role).Concat(method.Body.For("type", role))))
                     .Concat(enclosing?.Companions.Where(slot => slot.Representation == role)
                         .Select(slot => CaptureOffset + slot.SourceIndex) ?? Enumerable.Empty<int>())
                     .Distinct().OrderBy(index => index);

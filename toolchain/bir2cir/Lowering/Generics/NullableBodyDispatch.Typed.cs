@@ -6,7 +6,8 @@ static partial class NullableBodyDispatch
 {
     internal static void Build(NullableRepresentationViews.Owner owner, BirFunctionDeclaration source, BirFunctionDeclaration entry,
         NullableRepresentationFrame ownerFrame, NullableRepresentationFrame entryFrame,
-        NullableRepresentationDemand.Variables bodyDemand, Action<BirFunctionDeclaration, NullableRepresentationFrame> prepare,
+        NullableRepresentationDemand.Variables bodyDemand,
+        Action<BirFunctionDeclaration, NullableRepresentationFrame, IReadOnlyDictionary<int, int>> prepare,
         ReferenceMetadataIndex references, Action<Action> finishStorage = null)
     {
         var roles = Enum.GetValues<NullableRepresentationFrame.Role>().Where(role => role != NullableRepresentationFrame.Role.Ordinary);
@@ -18,8 +19,14 @@ static partial class NullableBodyDispatch
             NullableRepresentationFrame.Role.NonNull => entryFrame.NonNullIndices,
             _ => throw new InvalidOperationException("Unknown companion role"),
         };
+        // Capture the ordinary binder as well as its nullable companion.
+        // A constraint on !i cannot refer to a method variable; the private
+        // helper proves !!captured : !i, !!nullable instead.
+        var owners = bodyDemand.Type.Except(ownerFrame.NullableIndices).Order().ToArray();
         var missing = roles.SelectMany(role => bodyDemand.For("method", role).Except(Declared(role))
-            .OrderBy(index => index).Select(index => (Index: index, Role: role))).ToArray();
+            .OrderBy(index => index).Select(index => (Index: index, Role: role)))
+            .Concat(owners.Select((_, i) => (Index: entryFrame.SourceArity + i, Role: NullableRepresentationFrame.Role.Nullable)))
+            .ToArray();
         if (missing.Length == 0) return;
         // The body moves through a chain of private helpers. Suspension belongs
         // to that body and must cross every generated forwarding edge.
@@ -31,10 +38,13 @@ static partial class NullableBodyDispatch
         var names = methods.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
         var chain = new List<(BirFunctionDeclaration Method, NullableRepresentationFrame Frame)> { (entry, entryFrame) };
         var indices = roles.ToDictionary(role => role, role => Declared(role).ToList());
+        var captures = new Dictionary<int, int>();
         foreach (var demand in missing)
         {
             indices[demand.Role].Add(demand.Index);
-            var frame = new NullableRepresentationFrame(entryFrame.SourceArity, indices[NullableRepresentationFrame.Role.Nullable].OrderBy(index => index),
+            if (demand.Index >= entryFrame.SourceArity)
+                captures.Add(owners[demand.Index - entryFrame.SourceArity], demand.Index);
+            var frame = new NullableRepresentationFrame(entryFrame.SourceArity + captures.Count, indices[NullableRepresentationFrame.Role.Nullable].OrderBy(index => index),
                 storageIndices: indices[NullableRepresentationFrame.Role.Storage].OrderBy(index => index),
                 nullableStorageIndices: indices[NullableRepresentationFrame.Role.NullableStorage].OrderBy(index => index),
                 elementIndices: indices[NullableRepresentationFrame.Role.Element].OrderBy(index => index),
@@ -59,7 +69,12 @@ static partial class NullableBodyDispatch
                 helper.Mods = new BirModifiers { Suspend = true };
                 helper.DeclarationSourceName = source.DeclarationSourceName;
             }
-            prepare(helper, frame);
+            if (captures.Count > 0)
+                helper.TypeParams = helper.TypeParams.OrEmpty().Concat(owners.Take(captures.Count)
+                    .Select(index => new BirTypeParameter {
+                        Name = "$capturedOwner" + index, Constraints = new TypeNode[] { new TypeNode.Tv("type", index) },
+                    })).ToArray();
+            prepare(helper, frame, captures);
             helper.LocalBodyEntry = (helper.DeclarationId.Value, frame);
             methods.Add(helper);
             chain.Add((helper, frame));
@@ -72,11 +87,14 @@ static partial class NullableBodyDispatch
             var (current, currentFrame) = chain[step];
             var (target, targetFrame) = chain[step + 1];
             var (index, role) = missing[step];
+            TypeNode.Tv Ordinary(int slot) => slot < currentFrame.SourceArity
+                ? currentFrame.Variable(new TypeNode.Tv("method", slot), NullableRepresentationFrame.Role.Ordinary)
+                : ownerFrame.Variable(new TypeNode.Tv("type", owners[slot - entryFrame.SourceArity]), NullableRepresentationFrame.Role.Ordinary);
             IBirExpression Call(TypeNode chosen)
             {
-                var sources = Enumerable.Range(0, entryFrame.SourceArity).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
+                var sources = Enumerable.Range(0, targetFrame.SourceArity).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
                 var arguments = targetFrame.Close(sources,
-                    type => currentFrame.Variable((TypeNode.Tv)type, NullableRepresentationFrame.Role.Ordinary),
+                    type => Ordinary(((TypeNode.Tv)type).I),
                     type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.Nullable),
                     type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.Storage),
                     type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NullableStorage),
@@ -118,7 +136,7 @@ static partial class NullableBodyDispatch
             }
             else
             {
-                var ordinary = currentFrame.Variable(new TypeNode.Tv("method", index), NullableRepresentationFrame.Role.Ordinary);
+                var ordinary = Ordinary(index);
                 current.Body = new IBirStatement[] { new BirReturn {
                     Value = OptionalField<IBirExpression>.Of(SelectRepresentation(references, role, ordinary, current.Ret.Value, Call)),
                 } };

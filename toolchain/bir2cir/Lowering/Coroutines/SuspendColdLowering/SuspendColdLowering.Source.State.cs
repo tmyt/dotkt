@@ -171,9 +171,7 @@ static partial class SuspendColdLowering
             && !(nullable.Of is TypeNode.Fqn value && _isValueFqn(value)) ? nullable.Of : type;
         int NextLabel() => ++_label;
         bool IsEntryPoint => !_isLambda && _m.EntryPoint.OrDefault();
-        // A private body entry is only called from the suspend forwarding chain.
-        // It is not a second Kotlin declaration with a public Task surface.
-        bool PrivateBodyEntry => _m.LocalBodyEntry.HasValue && _m.Vis.OrDefault() == "private";
+        bool PrivateBodyEntry => NullableRepresentationViews.IsPrivateBodyEntry(_m);
         bool WantsBridge => !_isLambda && !IsEntryPoint && !_baseIsLocal && !PrivateBodyEntry;
         internal bool NeedsRootContinuation => !_memberAbstract && (IsEntryPoint || WantsBridge);
         BirThis StateMachineSelf()

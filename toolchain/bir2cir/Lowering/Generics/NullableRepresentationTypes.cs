@@ -22,6 +22,18 @@ sealed class NullableRepresentationTypes
     internal NullableRepresentationFrame MethodFrame => _method;
     internal bool NativeOwnerSlots { get; }
     internal NullableWitnessDemand Witnesses { get; }
+    internal IReadOnlyDictionary<int, int> CapturedNullableOwners { get; init; }
+
+    // A constructed target whose ordinary argument is constrained against
+    // its nullable companion needs the two proofs from the same binder.
+    TypeNode CapturedArgument(TypeNode argument) =>
+        argument is TypeNode.Tv { Scope: "type" } variable
+            && CapturedNullableOwners?.TryGetValue(variable.I, out var index) == true
+            ? variable with { Scope = "method", I = index } : argument;
+
+    TypeNode TargetArgument(NullableRepresentationFrame frame, NullableRepresentationFrame.Slot slot, TypeNode argument) =>
+        slot.Representation == NullableRepresentationFrame.Role.Ordinary && frame.NullableIndices.Contains(slot.SourceIndex)
+            ? CapturedArgument(argument) : argument;
 
     internal static bool IsDeclarationReturn(string kind, TypeNode result, TypeNode stamp) =>
         kind is "callStatic" or "callInstance" && !(stamp != null && stamp.Equals(result));
@@ -49,7 +61,7 @@ sealed class NullableRepresentationTypes
         IReadOnlySet<int> qualifiedReified = null) => declaration.Close(arguments, (slot, argument) =>
             slot.Representation == NullableRepresentationFrame.Role.Ordinary && qualifiedReified?.Contains(slot.SourceIndex) == true
                 ? NonNullArgument(argument)
-                : ArgumentForRole(argument, slot.Representation));
+                : ArgumentForRole(TargetArgument(declaration, slot, argument), slot.Representation));
 
     // Reification sees the selected non-null type, not the CLR slot that held
     // the caller's original T. This type witness is independent of array storage.
@@ -145,6 +157,7 @@ sealed class NullableRepresentationTypes
         if (type is TypeNode.Nullable { Of: TypeNode.Tv variable })
         {
             if (position == NullableGenericErasure.Pos.Slot) return new TypeNode.Fqn("object");
+            if (!storage) variable = (TypeNode.Tv)CapturedArgument(variable);
             var frame = variable.Scope switch {
                 "type" => _owner,
                 "method" => _method,
@@ -214,15 +227,8 @@ sealed class NullableRepresentationTypes
         var mapped = source with {
             Args = arguments == null ? null
                 : frame != null
-                    ? frame.Close(arguments,
-                        type => MapArgument(type, NullableRepresentationFrame.Role.Ordinary),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.Nullable),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.Storage),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.NullableStorage),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.Element),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.NullableElement),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.NonNullElement),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.NonNull))
+                    ? frame.Close(arguments, (slot, type) => MapArgument(
+                        TargetArgument(frame, slot, type), slot.Representation))
                     : arguments.Select(type => MapArgument(type, NullableRepresentationFrame.Role.Ordinary)).ToArray(),
         };
         if (position != NullableGenericErasure.Pos.Argument) return mapped;

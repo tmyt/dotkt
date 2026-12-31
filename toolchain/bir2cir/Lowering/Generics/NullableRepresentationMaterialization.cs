@@ -17,6 +17,8 @@ static partial class NullableRepresentationMaterialization
     {
         var companions = captures.OfType<TypeNode.Tv>().Distinct().SelectMany(variable =>
             (variable.Scope == "type" ? mapping.OwnerFrame : mapping.MethodFrame)?.Companions
+                .Concat(variable.Scope == "type" && mapping.CapturedNullableOwners?.ContainsKey(variable.I) == true
+                    ? [new NullableRepresentationFrame.Slot(variable.I, NullableRepresentationFrame.Role.Nullable)] : [])
                 .Where(slot => slot.SourceIndex == variable.I)
                 .Select(slot => new NullableRepresentationFrame.Slot(Array.IndexOf(captures, variable), slot.Representation))
                 ?? Enumerable.Empty<NullableRepresentationFrame.Slot>()).ToArray();
