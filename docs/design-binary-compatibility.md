@@ -428,6 +428,21 @@ Do not strengthen the Kotlin contract, silently skip the override, or emit an
 invalid generic call. A one-way projection does not establish a usable
 two-way override contract and cannot satisfy the freeze gate for that family.
 
+Check the **substituted type argument**, not the union of constraints in
+the physical frame. For example, `Make<A>() where A : Base, ILeft, IRight`
+can accept a closed subclass that implements both interfaces. For a
+Kotlin call with a star-projected subclass, a frame containing `Base` and
+a separate existential interface extending `ILeft` and `IRight` does not
+provide such an A. Neither row satisfies all three constraints. This call
+has no value from which to obtain a type, and even where a value exists
+its runtime subtype need not be the caller's selected type argument.
+Never substitute the value's dynamic type. A single ordinary bound on an
+otherwise scalar method does not have this problem. For a split family
+either carry one statically valid witness on **every** path, or design a
+separate public contract expressing just the operations the implementation
+can actually perform. Requiring C# authors to supply a storage or facet
+argument is not that contract.
+
 **Delegates.** Project a concrete non-null Unit result to void; generic or
 nullable Unit is a result. Preserve outer delegate and nested nullability.
 Adapt at the boundary, retaining the Kotlin object through Kotlin paths,
