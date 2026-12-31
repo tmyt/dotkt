@@ -26,15 +26,18 @@ assert selected[0]["typeArgs"] == [{"t": "fqn", "name": "kotlin.String"}]
 reference = selected[0]["target"]["declarationId"]
 declaration = next(item for item in producer["types"] if item["name"] == owner)
 assert [parameter["name"] for parameter in declaration["typeParams"]] == ["T"]
-method = next(item for item in declaration["methods"]
-              if item["name"] == "read" and callable_records(item))
-assert reference == fixture_method(sys.argv[1], declaration, method)
+# The CLR virtual entry and the Kotlin operation are distinct MethodDefs.
+# Select the latter by the same DLL identity recorded in the consumer BIR.
+method, = (item for item in declaration["methods"] if callable_records(item)
+           and fixture_method(sys.argv[1], declaration, item) == reference)
+surface, = (item for item in declaration["methods"] if item["name"] == "read")
+assert surface["virtual"] and len(surface["typeParams"]) == 1
 identity = method["definitionKey"]
 facts = callable_records(method)[0]
 assert facts["nullableFrame"]["sourceArity"] == 1
 # Read the joined declaration, including the nested classifier and method variable.
 joined = fixture_contracts(sys.argv[1], "RoundtripProducer.dll", owner, owner + "$star")
-parameters = joined[owner]["read"]["sourceParameters"]
+parameters = joined[owner][method["name"]]["sourceParameters"]
 assert parameters[2] == {"t": "tv", "scope": "method", "i": 0}
 assert parameters[1]["name"].replace("+", ".") == "kotlin.coroutines.CoroutineContext.Element"
 carrier = next(item for item in producer["types"] if item["name"] == owner + "$star")
@@ -43,7 +46,7 @@ slots = [item for item in carrier["methods"]
          if members.get(id(item), {}).get("projection") == identity]
 assert len(slots) == 1
 slot = slots[0]
-assert slot["name"] == method["name"] == "read" and len(slot["typeParams"]) == 2
+assert slot["name"] == surface["name"] and len(slot["typeParams"]) == 2
 assert slot["params"][-1]["type"].get("name") in ("object", "System.Object")
 assert joined[carrier["name"]]["read"]["parameters"]["3"] == parameters[2]
 calls = [node for node in nodes(consumer) if node.get("k") == "callInstance"
