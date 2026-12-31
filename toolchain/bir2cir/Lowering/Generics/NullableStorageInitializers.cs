@@ -108,9 +108,8 @@ static class NullableStorageInitializers
     }
 
     internal static void Materialize(IReadOnlyList<NullableRepresentationDemand.SourceOwnerDemand> demands,
-        IReadOnlyDictionary<BirGraphValue, Plan> initializers)
+        IReadOnlyDictionary<BirGraphValue, Plan> initializers, InnerApplicationOrder order)
     {
-        if (initializers.Count == 0) return;
         var plansByOwner = initializers.Values.Where(plan => plan.Demand.OwnerNullableOnly && plan.Demand.Type.Count != 0)
             .ToLookup(plan => plan.Owner, ReferenceEqualityComparer.Instance);
         foreach (var owner in demands)
@@ -123,6 +122,7 @@ static class NullableStorageInitializers
             var names = methods.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
             var application = new TypeNode.Fqn(owner.View.Name, Enumerable.Range(0, frame.SourceArity)
                 .Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
+            application = application with { Args = order.SemanticArguments(application) };
             var suffix = 0;
             foreach (var plan in plans)
             {

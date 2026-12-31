@@ -4,30 +4,41 @@ using DotKt.Cir;
 
 static partial class KotlinGenericScalarSlots
 {
-    static bool OwnsScalarStorage(BirClassDefinition owner, GenericRepresentationPolicy policy, ReferenceMetadataIndex refs) =>
+    static bool OwnsManagedAutoLayoutStorage(BirClassDefinition owner, GenericRepresentationPolicy policy,
+        ReferenceMetadataIndex refs) =>
         owner.Kind.OrDefault() == "class" && owner.Name.OrDefault() is { } name
         && !owner.Generated.OrDefault() && owner.Mods.OrDefault()?.Value.OrDefault() != true
         && owner.Mods.OrDefault()?.Annotation.OrDefault() != true
-        && owner.Mods.OrDefault()?.Inner.OrDefault() != true && owner.OuterTypeParamCount.OrDefault() == 0
+        && !owner.Underlying.HasValue && !owner.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs))
+        && policy.IsManagedStorageType(new TypeNode.Fqn(name));
+
+    // Scalar constructor entries and scalar backing slots share this narrower
+    // policy. Opaque reference storage does not change a constructor slot.
+    static bool OwnsScalarStorage(BirClassDefinition owner, GenericRepresentationPolicy policy, ReferenceMetadataIndex refs) =>
+        owner.Mods.OrDefault()?.Inner.OrDefault() != true && owner.OuterTypeParamCount.OrDefault() == 0
         && owner.CapturedTypeParams.OrEmpty().Length == 0
         && owner.TypeParams.OrEmpty() is { Length: > 0 } binders
-        && !owner.Underlying.HasValue && !owner.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs))
-        && policy.OwnsValueSlots(new TypeNode.Fqn(name))
+        && policy.OwnsValueSlots(new TypeNode.Fqn(owner.Name.Value))
         && HasOrdinaryScalarConstructors(owner, binders, refs);
 
-    static bool CanEraseOwnerScalar(TypeNode.Tv variable, BirTypeParameter[] parameters) =>
+    static bool IsOrdinaryOwnerBinder(TypeNode.Tv variable, BirTypeParameter[] parameters) =>
         variable is { Scope: "type", DefinitelyNotNull: not true } && (uint)variable.I < (uint)parameters.Length
         && !parameters[variable.I].SpecialConstraints.OrEmpty().Contains("allowsRefStruct");
 
-    static IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> ProjectStorage(IReadOnlyList<BirFileDeclaration> roots, BirClassDefinition[] owners,
+    static IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> ProjectStorage(IReadOnlyList<BirFileDeclaration> roots,
+        (BirClassDefinition Owner, bool Scalar)[] owners,
         GenericRepresentationPolicy policy, ReferenceMetadataIndex refs)
     {
         var fields = new Dictionary<FieldDefinitionIdentity, (TypeNode Storage, bool Nested)>();
         var opaqueStorage = new Dictionary<FieldDefinitionIdentity, TypeNode>();
         var accessors = new Dictionary<string, (TypeNode Storage, bool Getter)>(StringComparer.Ordinal);
-        foreach (var owner in owners)
+        foreach (var (owner, scalarStorage) in owners)
         {
+            // The captured prefix is part of the storage type's lexical
+            // frame, even though none of it belongs to an inner class's
+            // own declarations or qualifies for scalar constructor erasure.
             var parameters = TypeParameterFrame.Declarations(owner).ToArray();
+            if (parameters.Length == 0) continue;
             foreach (var field in owner.Fields.OrEmpty())
             {
                 if (field.Vis.OrDefault() != "private" || field.Static.OrDefault()
@@ -37,7 +48,7 @@ static partial class KotlinGenericScalarSlots
                     || policy.IsNativeField(field) || field.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs))) continue;
 
                 var type = field.Type.OrDefault();
-                var scalar = type is TypeNode.Tv variable && CanEraseOwnerScalar(variable, parameters);
+                var scalar = scalarStorage && type is TypeNode.Tv variable && IsOrdinaryOwnerBinder(variable, parameters);
                 var physical = scalar ? new TypeNode.Fqn("object") : NestedStorage(type, parameters, policy);
                 if (physical == null) continue;
 
@@ -123,16 +134,23 @@ static partial class KotlinGenericScalarSlots
         if (type == null) return null;
         while (type is TypeNode.Nullable or TypeNode.Oblivious)
             type = type is TypeNode.Nullable nullable ? nullable.Of : ((TypeNode.Oblivious)type).Of;
-        if (type is not (TypeNode.Array or TypeNode.Fqn { Args.Length: > 0 })) return null;
+        if (type is not (TypeNode.Array or TypeNode.Fn or TypeNode.Fqn { Args.Length: > 0 })) return null;
 
-        var dependsOnNullableOwner = false;
+        // A selected generic type can require additional representation
+        // arguments even for a plain T (e.g. its own public nullable slot).
+        // The private carrier is independent of those transitive demands.
+        var dependsOnOwner = false;
         BirGraphNameFields.VisitTypeNodes(type, node => {
-            if (node is TypeNode.Nullable { Of: TypeNode.Tv variable } && CanEraseOwnerScalar(variable, parameters))
-                dependsOnNullableOwner = true;
+            if (node is TypeNode.Tv variable && IsOrdinaryOwnerBinder(variable, parameters))
+                dependsOnOwner = true;
         });
-        if (!dependsOnNullableOwner) return null;
-        return type is TypeNode.Array ? policy.ArrayStorageType
-            : type is TypeNode.Fqn named && policy.IsManagedStorageType(named) ? new TypeNode.Fqn("object") : null;
+        if (!dependsOnOwner) return null;
+        return type switch {
+            TypeNode.Array => policy.ArrayStorageType,
+            TypeNode.Fn => new TypeNode.Fqn("object"),
+            TypeNode.Fqn named when policy.IsManagedStorageType(named) => new TypeNode.Fqn("object"),
+            _ => null,
+        };
     }
 
     static void ProjectPrivateStorageAccessors(BirClassDefinition owner, BirFieldDeclaration field,

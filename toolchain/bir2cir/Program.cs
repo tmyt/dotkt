@@ -730,8 +730,6 @@ sealed class Pipeline
             && (sourceIndex.DeclarationIds.Contains(id) || refs.HasSourceInstanceDeclaration(owner, id,
                 refs.NullableMethodFrame(id)?.PhysicalArity ?? arity));
         InheritedMemberOwnerBinding.ProjectOwners(captured, refs, PublishedKotlinDeclaration);
-        var (protectKotlinConstructors, clrConstructorForwarders, opaqueStorage) =
-            KotlinGenericScalarSlots.ProjectOwners(captured, genericRepresentations, refs);
         var scalarSlots = KotlinGenericScalarSlots.ApplyAll(captured, genericRepresentations, refs);
         KotlinCollectionSlotSynthesis.EraseGenericQueryParameters(captured, refs, sourceIndex.CollisionAliases);
         var valueSources = ValueRepresentationLowering.CaptureSource(captured, sourceIndex.DeclarationIds);
@@ -747,6 +745,10 @@ sealed class Pipeline
                 localClassifiers.BindNode(node);
                 bindLocalDefaultFields(node);
             }, localDefaults);
+        // Storage projection needs every executable use of the selected fields
+        // and accessors, including occurrences introduced by default expansion.
+        var (protectKotlinConstructors, clrConstructorForwarders, opaqueStorage) =
+            KotlinGenericScalarSlots.ProjectOwners(captured, genericRepresentations, refs);
         // Runtime bodies consume the paired reference declaration's ABI by its
         // exact source identity, independently of their own body-only demand.
         var declaredMethodFrames = substituteStdlibBuild

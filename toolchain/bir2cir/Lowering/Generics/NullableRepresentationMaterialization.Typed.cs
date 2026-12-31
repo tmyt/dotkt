@@ -34,7 +34,9 @@ static partial class NullableRepresentationMaterialization
         var initializers = NullableStorageInitializers.Collect(roots, opaqueStorage);
         var demands = NullableRepresentationDemand.Collect(roots, importedTypes, importedMethods, policy, applications,
             declaredMethods, references, witnesses, inheritedBindings, initializers);
-        NullableStorageInitializers.Materialize(demands, initializers);
+        if (initializers.Count != 0)
+            NullableStorageInitializers.Materialize(demands, initializers,
+                edgeProjections?.SourceOrder ?? new InnerApplicationOrder(roots, references));
         var localBindings = NullableRepresentationDemand.BindLocalFunctions(roots);
         var owners = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
         var methodFrames = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);

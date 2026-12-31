@@ -40,7 +40,12 @@ static partial class NullableBodyDispatch
         // Receiverless Kotlin statics and their bodies move together to
         // the non-generic carrier. Their calls never close over the owner.
         var ownerType = new TypeNode.Fqn(owner.Name, source.KotlinStatic.OrDefault() || ownerFrame.PhysicalArity == 0 ? null
-            : Enumerable.Range(0, ownerFrame.PhysicalArity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
+            : Enumerable.Range(0, ownerFrame.PhysicalArity).Select(index => {
+                // Arguments are still in application order; each operand
+                // names its slot in the lexical owner's declaration frame.
+                var slot = mapping.ApplicationOwnerFrame.PhysicalSlot(index);
+                return (TypeNode)mapping.DispatchOwnerFrame.Variable(new TypeNode.Tv("type", slot.SourceIndex), slot.Representation);
+            }).ToArray());
         var methods = owner.Methods.Value.ToList();
         var names = methods.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
         var chain = new List<(BirFunctionDeclaration Method, NullableRepresentationFrame Frame)> { (entry, entryFrame) };
