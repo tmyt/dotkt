@@ -1172,17 +1172,27 @@ static void VerifyReifiedWitnessContract(string dllPath, string klibPath, string
         var md = MetadataAttributes.ReadImage(pe);
         var facade = md.TypeDefinitions.Single(handle =>
             DefinitionName(md, handle) == packageName + ".ReifiedNullabilityKt");
-        MethodDefinitionHandle Method(string name) => md.GetTypeDefinition(facade).GetMethods().Single(handle =>
-            md.GetString(md.GetMethodDefinition(handle).Name) == name);
-        int ParameterCount(string name) => md.GetMethodDefinition(Method(name)).GetParameters()
-            .Count(handle => md.GetParameter(handle).SequenceNumber > 0);
+        var metadata = new MetadataAttributes(md);
+        var methods = md.GetTypeDefinition(facade).GetMethods();
+        // Only the selected Kotlin row is linked to the source declaration.
+        MethodDefinitionHandle Method(string name) => methods.Single(handle =>
+            metadata.DeclarationIdentity(handle)?.DistinctName == name);
+        int ParameterCount(string name)
+        {
+            int Count(MethodDefinitionHandle handle) => md.GetMethodDefinition(handle).GetParameters()
+                .Count(parameter => md.GetParameter(parameter).SequenceNumber > 0);
+            var kotlin = Method(name);
+            var clr = methods.Single(handle => md.StringComparer.Equals(md.GetMethodDefinition(handle).Name, name));
+            Require(Count(clr) + 1 == Count(kotlin), $"{name} must not expose a CLR witness argument");
+            return Count(kotlin);
+        }
         Require(ParameterCount("matches") == 2,
             "matches<T>(value) must carry one semantic value plus one nullable witness");
         Require(ParameterCount("forwarded") == 2,
             "transitive nullable-witness demand did not reach forwarded<T>");
         Require(ParameterCount("classifierName") == 1,
             "classifierName<T>() must receive the Kotlin classifier independently of CLR storage");
-        var unused = new MetadataAttributes(md).DeclarationIdentity(Method("unusedReified"));
+        var unused = metadata.DeclarationIdentity(Method("unusedReified"));
         Require(ParameterCount("unusedReified") == 1 && unused is { NullableWitness: [0], ReflectedWitness: [0] },
             "an unused published reified parameter must keep its witness for replacement bodies");
     }

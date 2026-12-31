@@ -199,7 +199,7 @@ internal interface StarProjectionType {
 
 @PublishedApi
 internal fun starProjectionTypeAcceptsNull(type: StarProjectionType): Boolean =
-    !type.isValueType || (type.isGenericType && type.getGenericTypeDefinition().fullName == "System.Nullable`1")
+    !type.isValueType || clrNullableUnderlyingType(type) != null
 
 @kotlin.clr.ClrTypeAlias("System.Reflection.TargetInvocationException")
 @PublishedApi

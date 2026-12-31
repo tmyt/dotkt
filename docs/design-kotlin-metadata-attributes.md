@@ -749,8 +749,23 @@ From the **consumer surface**, an imported inline body and a reified type parame
   lifted into a closure, SAM shim, suspend state machine, or generated object captures the witness using the lift's
   explicit type-argument correspondence. Physical call arguments are materialized only after Kotlin factory and
   intrinsic recognition, so those semantic passes continue to see exactly the source-visible arity.
-- Reification alone does not require importing a function body. A generic
-  method call can pass the required witnesses directly.
+- Reification alone does not require importing a function body. A Kotlin
+  call can pass the required witnesses directly.
+
+For a public static or final method with a scalar CLR projection, the ordinary
+.NET method is a separate entry if the Kotlin entry needs extra operands.
+For example, C# calls `DefaultsKt.describe<string, int?>()`. The wrapper
+forwards to the selected Kotlin definition and supplies evidence for **all**
+of its reified parameters, including those ignored by the current body.
+The wrapper is not a second Kotlin overload.
+
+Only runtime type arguments are available at that boundary. Nullable reference
+annotations do not survive as distinct CLR types: `string` and `string?` both
+mean a non-null String, whereas `int?` means a nullable Int. An exact foreign
+constructed type stays closed for runtime checks; its reflected arguments
+are invariant. Do not infer Kotlin collection mutability, projections or
+compiler-owned type arguments from a CLR construction. Kotlin calls continue
+to use the original evidence even when a CLR entry also exists.
 
 ### Inline calls across modules
 

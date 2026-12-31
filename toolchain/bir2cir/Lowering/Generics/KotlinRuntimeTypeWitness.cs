@@ -50,6 +50,21 @@ static partial class KotlinRuntimeTypeWitness
         };
     }
 
+    // This is a CLR invocation, not a Kotlin call-site substitution. Keep
+    // the closed runtime classifier separate from the declaration used by
+    // KType, and always supply enough evidence for a replacement body.
+    internal static IBirExpression ClrArgument(TypeNode argument, ReferenceMetadataIndex refs, TypeNode reflectedType)
+    {
+        var type = ClrMemberResolution.CoreOwner(refs, "System.Type");
+        IBirExpression Read(string member, TypeNode result) => LocalRuntimeStaticCalls.Call(
+            "DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt", member, result, [type], null,
+            new BirClassReference { Type = argument });
+        return CreateValue(refs, Read("clrReifiedFlags", ClrMemberResolution.CoreOwner(refs, "System.Int32")),
+            Read("clrReifiedClassifier", type),
+            new BirConstant { Type = PredicateType, Value = new BirLiteral.NullLiteral() },
+            Read("clrReifiedType", reflectedType));
+    }
+
     internal static IBirExpression KnownValue(TypeNode type, ValueRepresentationLowering values, ReferenceMetadataIndex refs,
         IBirExpression reflected = null)
     {

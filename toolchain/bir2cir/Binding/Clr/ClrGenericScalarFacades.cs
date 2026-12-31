@@ -2,11 +2,11 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// The CLR caller supplies exact CLI type arguments. Do not recover Kotlin type
-// arguments from them: this entry does not serve Kotlin projections or reification.
+// The CLR caller supplies exact CLI type arguments. This entry constructs CLR
+// evidence, never the original spelling or projections of a Kotlin caller.
 sealed partial class ClrGenericScalarFacades
 {
-    sealed record SourceSlots(int Arity, int?[] Parameters, int? Return, bool CompanionExtension);
+    sealed record SourceSlots(int Arity, int?[] Parameters, int? Return, int[] Reified, bool CompanionExtension);
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder);
     sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker);
@@ -42,13 +42,14 @@ sealed partial class ClrGenericScalarFacades
         {
             if (!Eligible(method) || method.DeclarationId.OrDefault() is not string id
                 || method.TypeParams.OrEmpty() is not { Length: > 0 } parameters
-                || parameters.Any(p => p.Reified.OrDefault()) || !signatures.TryGetValue(id, out var signature)) continue;
+                || !signatures.TryGetValue(id, out var signature)) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
             // Other occurrences (nested generic applications, nullable TVs,
             // arrays, managed references) need their own surface/adaptation rules.
-            if (!slots.All(Scalar) || !slots.Any(slot => slot is TypeNode.Tv)) continue;
+            var reified = Enumerable.Range(0, parameters.Length).Where(i => parameters[i].Reified.OrDefault()).ToArray();
+            if (!slots.All(Scalar) || reified.Length == 0 && !slots.Any(slot => slot is TypeNode.Tv)) continue;
             static int? Index(TypeNode type) => (type as TypeNode.Tv)?.I;
-            sources.Add(id, new(parameters.Length, signature.Parameters.Select(Index).ToArray(), Index(signature.Return),
+            sources.Add(id, new(parameters.Length, signature.Parameters.Select(Index).ToArray(), Index(signature.Return), reified,
                 method.CompanionReceiver.HasValue));
         }
     }
@@ -74,7 +75,7 @@ sealed partial class ClrGenericScalarFacades
         && !method.PropertyName.HasValue && !method.SpecialName.OrDefault();
 
     internal IReadOnlyDictionary<string, string> Plan(IEnumerable<BirFileDeclaration> roots,
-        IReadOnlyDictionary<string, string> allocatedNames, ReferenceMetadataIndex refs, bool referenceBuild,
+        IReadOnlyDictionary<string, string> allocatedNames, ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
         IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions)
     {
         if (sources.Count == 0) return allocatedNames;
@@ -92,7 +93,7 @@ sealed partial class ClrGenericScalarFacades
             var marker = companionSignatures.GetValueOrDefault(id);
             if (source.CompanionExtension && marker == null) continue;
             var surfaceName = marker?.Name ?? selected.Name;
-            var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild);
+            var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild, runtimeKType);
             if (draft == null) continue;
             draft.Method.Name = surfaceName;
             candidates.Add(new(selected, draft, marker));
@@ -171,16 +172,16 @@ sealed partial class ClrGenericScalarFacades
     }
 
     static FacadeDraft Create(Owner owner, BirFunctionDeclaration target, SourceSlots source,
-        ReferenceMetadataIndex refs, bool referenceBuild)
+        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType)
     {
-        var frame = target.NullableRepresentationFrame.OrDefault();
+        var frame = target.NullableRepresentationFrame.OrDefault() ??
+            (source.Reified.Length == 0 ? null : new NullableRepresentationFrame(source.Arity, []));
         var originalParameters = target.Params.OrEmpty();
         var targetRows = target.TypeParams.OrEmpty();
-        if (!Eligible(target) || target.SemanticReifiedIndices.OrEmpty().Length != 0
-            || target.NullableWitnessIndices.OrEmpty().Length != 0
+        if (!Eligible(target) || !target.NullableWitnessIndices.OrEmpty().SequenceEqual(source.Reified)
             || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
             || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage)
-            || originalParameters.Length != source.Parameters.Length || !target.Ret.HasValue) return null;
+            || originalParameters.Length != source.Parameters.Length + source.Reified.Length || !target.Ret.HasValue) return null;
 
         static TypeNode Variable(int index) => new TypeNode.Tv("method", index);
         var arguments = Enumerable.Range(0, frame.PhysicalArity).Select(i => Variable(frame.PhysicalSlot(i).SourceIndex)).ToArray();
@@ -234,7 +235,7 @@ sealed partial class ClrGenericScalarFacades
             ? physical is TypeNode.Fqn { Name: "object" or "System.Object" }
             : physical is TypeNode.Fqn { Args: null or { Length: 0 } };
 
-        var parameters = originalParameters.Select((p, i) => new BirParameter {
+        var parameters = originalParameters.Take(source.Parameters.Length).Select((p, i) => new BirParameter {
             Name = p.Name, Type = source.Parameters[i] is { } index ? Variable(index) : BirGraphValue.CopyType(targetSignature[i]),
             NullableFlags = p.NullableFlags, Attrs = SurfaceAttributes(p.Attrs),
             Default = p.Default.HasValue
@@ -259,7 +260,7 @@ sealed partial class ClrGenericScalarFacades
             var local = new BirLocal { Binding = p.Binding };
             return source.Parameters[i].HasValue ? new BirCast { Type = targetSignature[i], E = local,
                 BoxPhysical = true } : (IBirExpression)local;
-        }).ToArray();
+        }).Concat(source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType()))).ToArray();
         var selectedOwner = new TypeNode.Fqn(owner.Name) { LocalDefinition = true };
         var selection = RuntimeMethodDefinitions.IdentityOf(target);
         IBirExpression call = facade.Static.Value

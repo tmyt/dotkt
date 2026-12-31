@@ -60,6 +60,14 @@ restriction on passing a non-reified type parameter into a reified function. `in
 otherwise a no-op unless you pass a lambda literal (then it's really inlined, including non-local
 `return`, even cross-module).
 
+When a reified function has a [scalar C# entry](#calling-generic-methods-from-c),
+pass just its type arguments and values. For example, call
+`ApiKt.matches<int?>(null)` for `inline fun <reified T> matches(value: Any?): Boolean`.
+`int?` admits null; `string` and `string?` both mean a non-null Kotlin String
+because CLR type arguments do not retain nullable reference annotations.
+A foreign generic type keeps its CLR arguments, not Kotlin use-site variance.
+For Kotlin-specific type projections, call from Kotlin.
+
 ## Collections use BCL storage and Kotlin type metadata
 
 Factories use BCL collections. Ordinary value slots for covariant aliases such as `List<Int>` and

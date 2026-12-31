@@ -1467,7 +1467,8 @@ sealed class Pipeline
             descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), collisionDisplacements, declarationPhysicalNames);
         nativeProofs.ApplyRefLikeOverrideRows();
         declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, refs, referenceBuild,
-            companionExtensionBindings.StaticMethods);
+            () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
+                scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods);
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, (file, owner, method, id) => {
                 suspendTransitions.ReportPhysicalIdentityConsumption(file, owner, method, id);
