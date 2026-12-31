@@ -469,7 +469,13 @@ sealed partial class ClrGenericScalarFacades
         var refs = context.References;
         var ordinary = ClrMemberResolution.FunctionTypeOf(SignatureValueTypes.Of(physical));
         if (ordinary == null) return null;
-        var typed = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(function, context, false);
+        // The delegate surface is a physical storage contract, not a
+        // restatement of the classifier (e.g. CharSequence includes string).
+        var stored = (TypeNode.Fn)LogicalText.Storage(function);
+        var typed = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(stored, context, false);
+        // A specialized array can be a classifier with no type arguments.
+        // It needs an array boundary in addition to scalar boxing.
+        if (typed.DelegateParams.Append(typed.Ret).Any(slot => slot is TypeNode.Array)) return null;
         var erased = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(ordinary, context, false);
         var surface = BirTypeLowering.SelectedDelegateCarrier(typed, refs);
         var core = BirTypeLowering.SelectedDelegateCarrier(erased, refs);
