@@ -54,7 +54,9 @@ function value is a delegate, not an already started task. For example,
 maps to `Func<int, Task>`. Passing the delegate does not run the operation.
 Each invocation calls it once. The returned task represents completion or
 failure; a callback may be nullable, but must not return a null task.
-Kotlin clients keep their original suspend function values.
+Kotlin clients keep their original suspend function values. This projection
+applies to direct slots. A function value returned *inside* the task of a
+named suspend function retains its existing representation.
 
 ## Generics are real (reified) — and that mostly helps
 

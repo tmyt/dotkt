@@ -39,6 +39,7 @@ fun makeAction(prefix: String): (String?) -> Unit = { value ->
 fun passSuspend(block: suspend () -> Int): suspend () -> Int = block
 fun passOptionalUnit(block: (suspend (Int) -> Unit)?): (suspend (Int) -> Unit)? = block
 suspend fun useSuspend(block: suspend () -> Int): Int = block()
+fun optionalResult(block: suspend (CharSequence) -> Unit?): suspend (CharSequence) -> Unit? = block
 enum class Phase { READY }
 class CallbackOwner {
     fun roundtrip(block: (Phase?) -> Unit): (Phase?) -> Unit = block
@@ -432,6 +433,15 @@ static async Task CheckSuspendCallbacks()
     await action!(3);
     if (calls != 5 || ApiKt.passOptionalUnit(null) != null)
         throw new Exception("Nullable callback and Unit result must be independent.");
+    var nullableResult = ApiKt.optionalResult(text =>
+        Task.FromResult<kotlin.Unit?>(text is string s && s == "text" ? null : throw new Exception("Lost text identity")));
+    if (await nullableResult("text") != null)
+        throw new Exception("A nullable Unit result must not be discarded.");
+    var failure = new InvalidOperationException("failed operation");
+    try {
+        await ApiKt.useSuspend(() => Task.FromException<int>(failure));
+        throw new Exception("Lost callback failure.");
+    } catch (InvalidOperationException ex) when (ReferenceEquals(ex, failure)) { }
 }
 
 static void CheckCallbacks()

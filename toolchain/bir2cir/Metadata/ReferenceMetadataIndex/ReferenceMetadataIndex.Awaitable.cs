@@ -42,6 +42,7 @@ sealed class AwaitPlan
         public TypeNode ExtensionOpenReceiver;
         public TypeNode AwaiterTemplate;
         public AwaitSlot IsCompleted, OnCompleted, GetResult;
+        public bool ReturnsValue;
     }
 
     // The awaitable definition: the declaring type of a member GetAwaiter, the receiver of an extension.
@@ -210,14 +211,18 @@ partial class ReferenceMetadataIndex
             ownerArguments, typeScope: ownerArguments != null) as TypeNode.Fqn
             ?? throw new InvalidOperationException("await: the selected GetAwaiter does not return a nominal awaiter");
         var awaiter = ResolveSelectedType(awaiterTemplate);
-        foreach (var member in new[] { selected.IsCompleted, selected.GetResult })
+        MethodInfo InstanceMember(AwaitSlot member)
         {
             if (!ScopeDenotes(member.Owner, awaiter))
                 throw new InvalidOperationException(
                     $"await: the selected awaiter member owner '{member.Owner.Name}' is not the awaiter '{awaiter.FullName}'");
-            if (ClrDeclarationMatching.DeclaredForNativeKey(this, awaiter, member.MethodKey).IsStatic)
+            var method = ClrDeclarationMatching.DeclaredForNativeKey(this, awaiter, member.MethodKey);
+            if (method.IsStatic)
                 throw new InvalidOperationException($"await: the selected awaiter member on '{awaiter.FullName}' is static");
+            return method;
         }
+        InstanceMember(selected.IsCompleted);
+        var result = InstanceMember(selected.GetResult);
         var notifyCompletion = CoreType("System.Runtime.CompilerServices.INotifyCompletion");
         var completionSlot = SelectedAwaitMethod(selected.OnCompleted);
         if (notifyCompletion == null || completionSlot.DeclaringType != notifyCompletion
@@ -236,6 +241,7 @@ partial class ReferenceMetadataIndex
             IsCompleted = selected.IsCompleted,
             OnCompleted = selected.OnCompleted,
             GetResult = selected.GetResult,
+            ReturnsValue = result.ReturnType != CoreType("System.Void"),
         };
     }
 

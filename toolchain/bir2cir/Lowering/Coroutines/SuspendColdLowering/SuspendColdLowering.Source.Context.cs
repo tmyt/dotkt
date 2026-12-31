@@ -19,6 +19,7 @@ static partial class SuspendColdLowering
         internal SourceDeclarationTransitions Transitions { get; }
         internal Func<string, SourceModuleIndex.Declaration?> SelectedStdlibDeclaration { get; }
         internal Action<BirLoweringDiagnostic> Diagnostic { get; }
+        internal Func<string, string> AllocateTypeName { get; }
         internal IReadOnlyList<SourceNamedEntry> NamedEntries { get; private set; }
         readonly Dictionary<MethodDefinitionIdentity, MethodDefinitionIdentity> coldDefinitions = new();
         internal MethodDefinitionIdentity ColdDefinitionOf(MethodDefinitionIdentity selected)
@@ -69,7 +70,8 @@ static partial class SuspendColdLowering
             IDictionary<string, string> physicalDeclarationSources,
             SourceDeclarationTransitions transitions,
             Func<string, SourceModuleIndex.Declaration?> selectedStdlibDeclaration = null,
-            Action<BirLoweringDiagnostic> diagnostic = null)
+            Action<BirLoweringDiagnostic> diagnostic = null,
+            Func<string, string> allocateTypeName = null)
         {
             Roots = roots; References = references; EmittedTypeNames = emittedTypeNames;
             AppBuild = appBuild; ExistentialOwners = existentialOwners; IsValue = isValue ?? (_ => false);
@@ -78,6 +80,14 @@ static partial class SuspendColdLowering
             Transitions = transitions ?? throw new ArgumentNullException(nameof(transitions));
             SelectedStdlibDeclaration = selectedStdlibDeclaration ?? references.SelectedStdlibDeclaration;
             Diagnostic = diagnostic;
+            // Standalone suspend lowering uses the same reservation rule as the full pipeline.
+            if (allocateTypeName == null)
+            {
+                var names = CurrentTypeNames(roots).ToHashSet(StringComparer.Ordinal);
+                names.UnionWith(emittedTypeNames);
+                allocateTypeName = name => FBoundStarProjectionErasure.CarrierDemandPlan.AllocateTypeName(names, name);
+            }
+            AllocateTypeName = allocateTypeName;
             var entries = new List<SourceNamedEntry>();
             var helpers = new List<SourceHelperDeclaration>();
             foreach (var file in roots)
@@ -109,6 +119,10 @@ static partial class SuspendColdLowering
                 }
             }
         }
+
+        internal static IEnumerable<string> CurrentTypeNames(IEnumerable<BirFileDeclaration> roots) =>
+            roots.SelectMany(file => file.Types.OrEmpty().Select(type => type.Name.OrDefault())
+                .Append(file.FileClass.OrDefault())).OfType<string>();
 
         TypeNode ResolveContinuationStar()
         {

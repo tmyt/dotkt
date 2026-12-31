@@ -1200,9 +1200,13 @@ sealed class Pipeline
         }, BindBridgeMethods, aliasTransitions);
         ConstructedMemberReturnSubstitution.ApplyAll(captured);
 
+        var generatedTypeNames = carrierSurface.Demand;
+        generatedTypeNames.ReserveTypeNames(inventory.EmittedTypeFqns);
+        generatedTypeNames.ReserveTypeNames(SuspendColdLowering.SuspendModuleContext.CurrentTypeNames(captured));
         if (appBuild && !referenceBuild)
             clrScalarFacades.PrepareTaskCallbacks(captured, signatures,
                 new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValueFqn, localTypes: inventory.EmittedTypeFqns),
+                generatedTypeNames.AllocateTypeName,
                 (file, adapter) => {
                     currentDeclarations.GetSource(adapter);
                     foreach (var ctor in adapter.Ctors.OrEmpty()) currentDeclarations.GetSource(ctor);
@@ -1215,7 +1219,7 @@ sealed class Pipeline
         var suspendModule = new SuspendColdLowering.SuspendModuleContext(captured, refs,
             inventory.EmittedTypeFqns, appBuild, localExistentialOwners, isValueFqn, signatures,
             scalarSlots.Parameters, carrierRealization.Declarations.PhysicalDeclarationSources,
-            suspendTransitions, SelectedStdlibDeclaration, _options.Diagnostic);
+            suspendTransitions, SelectedStdlibDeclaration, _options.Diagnostic, generatedTypeNames.AllocateTypeName);
         // Named Cold also runs in reference builds: the selected id|cold
         // MethodDef must exist in the reference twin before bodies are squashed.
         // Lambda bodies need no reference-build state-machine materialization.

@@ -65,10 +65,14 @@ static partial class FBoundStarProjectionErasure
             }
         }
 
-        internal string AllocateTypeName(string name)
+        internal void ReserveTypeNames(IEnumerable<string> names) => usedNames.UnionWith(names);
+
+        internal string AllocateTypeName(string name) => AllocateTypeName(usedNames, name);
+
+        internal static string AllocateTypeName(HashSet<string> names, string name)
         {
             var allocated = name;
-            for (var suffix = 1; !usedNames.Add(allocated); suffix++) allocated = name + "$" + suffix;
+            for (var suffix = 1; !names.Add(allocated); suffix++) allocated = name + "$" + suffix;
             return allocated;
         }
 

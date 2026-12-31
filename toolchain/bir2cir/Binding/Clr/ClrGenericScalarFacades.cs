@@ -169,7 +169,15 @@ sealed partial class ClrGenericScalarFacades
             var slots = signature.Parameters.Append(signature.Return).ToArray();
             if (method.TypeParams.OrEmpty() is not { Length: > 0 } parameters)
             {
-                if (slots.Any(slot => !suspendInput && slot is TypeNode.Fqn { Args.Length: > 0 }
+                // A suspend declaration returns Task<R>. R is nested, not a
+                // direct callback slot. Converting R would require mapping
+                // the Task itself; never treat it as the operation it returns.
+                if (suspendInput)
+                {
+                    if (Scalar(signature.Return) && signature.Parameters.Any(p => ClrMemberResolution.FunctionTypeOf(p) != null))
+                        concrete.Add(id);
+                }
+                else if (slots.Any(slot => slot is TypeNode.Fqn { Args.Length: > 0 }
                     || ClrMemberResolution.FunctionTypeOf(slot) != null)) concrete.Add(id);
                 continue;
             }
@@ -460,7 +468,9 @@ sealed partial class ClrGenericScalarFacades
 
     sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null, TaskCallback Task = null);
 
-    static TypeNode.Fn CallbackSlots(TypeNode.Fn function, BirTypeLowering.PhysicalTypeContext context)
+    sealed record CallbackShape(TypeNode.Fn Storage, TypeNode.Fn Delegate);
+
+    static CallbackShape CallbackSlots(TypeNode.Fn function, BirTypeLowering.PhysicalTypeContext context)
     {
         if (function.DelegateParams.Length > BirTypeLowering.CanonicalDelegateMaxArity
             || !function.DelegateParams.Append(function.Ret).All(Scalar)) return null;
@@ -469,7 +479,9 @@ sealed partial class ClrGenericScalarFacades
         // own representation conversion, not just scalar boxing.
         var stored = (TypeNode.Fn)LogicalText.Storage(function);
         var typed = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(stored, context, false);
-        return typed.DelegateParams.Append(typed.Ret).Any(slot => slot is TypeNode.Array) ? null : typed;
+        if (typed.DelegateParams.Append(typed.Ret).Any(slot => slot is TypeNode.Array
+            || FieldLegality.Classify(slot, context.References.IsByRefLikeFqn, out _) != FieldRejection.None)) return null;
+        return new(stored, typed);
     }
 
     // Keep the exact (possibly modified) Kotlin signature on the call.
@@ -478,7 +490,7 @@ sealed partial class ClrGenericScalarFacades
         BirTypeLowering.PhysicalTypeContext context, bool export)
     {
         if (ClrMemberResolution.FunctionTypeOf(source) is not { Suspend: false } function
-            || CallbackSlots(function, context) is not { } typed) return null;
+            || CallbackSlots(function, context) is not { Delegate: var typed }) return null;
         var refs = context.References;
         var ordinary = ClrMemberResolution.FunctionTypeOf(SignatureValueTypes.Of(physical));
         if (ordinary == null) return null;

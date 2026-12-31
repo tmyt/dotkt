@@ -27,9 +27,9 @@ sealed partial class ClrGenericScalarFacades
     readonly Dictionary<(string Id, int Position), TaskCallback> taskCallbacks = new();
 
     internal void PrepareTaskCallbacks(BirFileDeclaration[] roots, SourceDeclarationSignatures signatures,
-        BirTypeLowering.PhysicalTypeContext context, Action<BirFileDeclaration, BirClassDefinition> admit)
+        BirTypeLowering.PhysicalTypeContext context, Func<string, string> allocateTypeName,
+        Action<BirFileDeclaration, BirClassDefinition> admit)
     {
-        var names = roots.SelectMany(f => f.Types.OrEmpty()).Select(t => t.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
         int ordinal = 0;
         foreach (var owner in Owners(roots).ToArray())
         foreach (var method in owner.Methods)
@@ -38,18 +38,24 @@ sealed partial class ClrGenericScalarFacades
                 || method.DeclarationId.OrDefault() is not { } id || !concrete.Contains(id)
                 || !signatures.TryGetValue(id, out var signature)) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
+            var functions = slots.Select(ClrMemberResolution.FunctionTypeOf).ToArray();
+            if (!functions.Any(fn => fn?.Suspend == true)) continue;
+            // Never materialize a state machine for a slot which cannot be
+            // exposed. Validate all delegate storage before admitting any type.
+            var shapes = functions.Select(fn => fn == null ? null : CallbackSlots(fn, context)).ToArray();
+            if (slots.Where((slot, i) => functions[i] != null ? shapes[i] == null
+                : !Scalar(slot) && slot is not TypeNode.Fqn { Args.Length: > 0 }).Any()) continue;
             for (int i = 0; i < slots.Length; i++)
             {
-                if (ClrMemberResolution.FunctionTypeOf(slots[i]) is not { Suspend: true } fn
-                    || CallbackSlots(fn, context) is not { } typed) continue;
+                if (functions[i] is not { Suspend: true }) continue;
+                var (stored, typed) = shapes[i];
                 bool export = i == signature.Parameters.Count;
                 var refs = context.References;
                 var task = SignatureValueTypes.IsVoid(typed.Ret) ? ClrMemberResolution.CoreOwner(refs, "System.Threading.Tasks.Task")
                     : ClrMemberResolution.CoreOwner(refs, "System.Threading.Tasks.Task`1", [typed.Ret]);
                 var function = BirTypeLowering.PhysicalDelegate(task, typed.DelegateParams);
                 var slot = BirTypeLowering.SelectedDelegateCarrier(function, refs);
-                string name;
-                do name = owner.File.FileClass.OrDefault() + "$taskCallback$" + ordinal++; while (!names.Add(name));
+                var name = allocateTypeName(owner.File.FileClass.OrDefault() + "$taskCallback$" + ordinal++);
                 var receiver = new TypeNode.Fqn(name) { LocalDefinition = true };
                 // Import only hosts a static factory. Describing a static class
                 // also prevents the CLR builder from adding an implicit .ctor.
@@ -58,7 +64,9 @@ sealed partial class ClrGenericScalarFacades
                     Vis = "internal", Base = OptionalField<TypeNode>.Null, Interfaces = Array.Empty<TypeNode>(),
                     TypeParams = Array.Empty<BirTypeParameter>(), Fields = Array.Empty<BirFieldDeclaration>(),
                     Ctors = Array.Empty<BirConstructor>() };
-                var entry = export ? Export(adapter, receiver, fn) : Import(fn, slot, task, context);
+                // These methods enter after logical-text lowering. Bind the
+                // same storage contract on both sides of the delegate.
+                var entry = export ? Export(adapter, receiver, stored) : Import(stored, slot, task, context);
                 RuntimeMethodDefinitions.IdentityOf(entry);
                 adapter.Methods = new[] { entry };
                 owner.File.Types = owner.File.Types.OrEmpty().Append(adapter).ToArray();
