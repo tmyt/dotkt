@@ -53,6 +53,7 @@ fun renamed(i: Int) = i + 1
 fun renamed(s: String) = s + "!"
 fun renamed(p: Plain): Int = p.number
 class Container<out T>(val item: T) { class Nested(val n: Int) }
+class FramedContainer<out T>(@kotlin.clr.ClrField val item: T?)
 class Callback(val invoke: (String) -> String)
 fun renamed(p: Container.Nested): Int = p.n
 fun renamed(p: Array<Container.Nested>): Int = p[0].n

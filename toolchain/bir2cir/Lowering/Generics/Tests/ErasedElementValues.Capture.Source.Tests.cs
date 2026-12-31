@@ -37,6 +37,7 @@ static partial class ErasedElementValues
         var method = new BirFunctionDeclaration { Name = "body", Params = Array.Empty<BirParameter>(), Ret = unit,
             Body = new IBirStatement[] { local, Statement(closure), Statement(constrained), Statement(guard), Statement(arrayRead) } };
         var field = new BirFieldDeclaration { Name = "value", Type = ObjectType, KotlinType = variable };
+        LocalFieldDefinitions.Select(read, field);
         var owner = new BirClassDefinition { Name = "Storage", Kind = "class", TypeParams = new[] {
             new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { new TypeNode.Fqn("Bound") } },
         }, Fields = new[] { field }, Methods = new[] { method } };

@@ -123,7 +123,10 @@ static partial class NullableTvErasureCallRealign
     {
         var owner = construction.Type.OrDefault() as TypeNode.Fqn;
         var selected = SelectConstructorUse(owner, construction.ConstructorDeclarationId.OrDefault(), construction.LocalCtorIndex, context.Idx);
-        SourceRealignArguments(construction, selected.Parameters, null, selected.OwnerArguments, null, context);
+        // The constructor declaration is open, but new.argTypes was already
+        // instantiated in the caller's lexical frame. Never substitute it again.
+        SourceRealignArguments(construction, selected.Parameters, null, null, null, context,
+            declarationOwnerArguments: selected.OwnerArguments);
         result = construction.Type.OrDefault();
         return construction;
     }

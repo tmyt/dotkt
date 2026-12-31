@@ -2557,7 +2557,9 @@ static void VerifyOwnershipDll(string path)
     var shadowParameters = md.GetTypeDefinition(shadowEntry).GetGenericParameters()
         .Select(h => md.GetString(md.GetGenericParameter(h).Name))
         .ToArray();
-    Require(shadowParameters.Length == 4 && shadowParameters.Distinct(StringComparer.Ordinal).Count() == 4,
+    // The outer scalar needs no storage companion; Entry declares T and its own storage slot.
+    Require(md.GetTypeDefinition(shadowOwner).GetGenericParameters().Count == 1 && shadowParameters.Length == 3 &&
+            shadowParameters.Distinct(StringComparer.Ordinal).Count() == shadowParameters.Length,
         "shadowed inner type-parameter names collapsed distinct CLR generic slots");
     Require(shadowParameters[0].StartsWith("dotkt$outer", StringComparison.Ordinal),
         "captured outer generic slot does not use its compiler-owned physical name");
@@ -2570,7 +2572,8 @@ static void VerifyOwnershipDll(string path)
     var sparseSuspendSm = md.GetTypeDefinition(sparseSuspendOwner).GetNestedTypes().Single(h =>
         md.GetString(md.GetTypeDefinition(h).Name).Contains("$sm", StringComparison.Ordinal));
     var sparseSuspendParams = md.GetTypeDefinition(sparseSuspendSm).GetGenericParameters().ToArray();
-    Require(sparseSuspendParams.Length == 3,
+    Require(sparseSuspendParams.Length == 2 &&
+            sparseSuspendParams.Length == md.GetTypeDefinition(sparseSuspendOwner).GetGenericParameters().Count,
         "generic-owner suspend lambda did not capture the complete owner parameter prefix");
     var sparseCapturedBounds = md.GetGenericParameter(sparseSuspendParams[0]).GetConstraints()
         .Select(handle => TypeName(md, md.GetGenericParameterConstraint(handle).Type)).ToArray();

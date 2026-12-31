@@ -45,8 +45,8 @@ dotnet restore app/App.ktproj --configfile NuGet.Config
 compile() { dotnet build app/App.ktproj -p:DotKtBirFormat=json --no-restore -v:minimal "$@"; }
 run() { dotnet app/bin/Debug/net10.0/App.dll; }
 compile > initial.log || { tail -60 initial.log; exit 1; }
-# CompositeBox has one Kotlin parameter but two CLR slots. Retain the selected
-# native method instead of reconstructing its open signature from that view.
+# A managed reference targets the exact constructed class, not its Kotlin
+# existential view. Retain the selected native method through the plugin.
 jq -e 'any(.. | objects; .k? == "callStatic" and .method? == "Replace" and .target.ownerType.assembly? == "Native"
     and (.target.nativeMethodKey? | type == "string" and length > 0))' \
     app/obj/Debug/net10.0/bir/Calls.bir.json >/dev/null

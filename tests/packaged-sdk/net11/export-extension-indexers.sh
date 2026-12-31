@@ -74,7 +74,7 @@ if (ApiKt.get(bag, 1) != 28 || bag[1] != 28)
     throw new Exception("The original static calls no longer agree with the indexer");
 
 var initial = new Item();
-var box = new Box<Item, Item>(initial);
+var box = new Box<Item>(initial);
 Item first = box[0];
 var replacement = new Item();
 box[0] = replacement;

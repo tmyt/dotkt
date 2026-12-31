@@ -1,5 +1,6 @@
 package roundtrip.continuationinheritance
 
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -22,7 +23,11 @@ open class NullableCompletionBody<T> : Continuation<T?> {
     override fun resumeWith(result: Result<T?>) { completion = result }
 }
 
-class CompletionCell<T>(val value: T)
+class CompletionCell<T>(value: T) {
+    // Keep a concrete storage slot when CompletionCell is constructed over T?.
+    @Volatile private var stored: T = value
+    val value: T get() = stored
+}
 
 // A constructed nullable argument allocates a companion slot; the inheritance carrier keeps source T's index.
 open class FrameCompletionBody<T> : Continuation<T> {

@@ -14,7 +14,8 @@ internal static class KotlinTypeMetadata
     {
         using var image = new PEReader(File.OpenRead(parameter.Member.Module.FullyQualifiedName));
         var type = new MetadataAttributes(MetadataAttributes.ReadImage(image))
-            .Slot(MetadataTokens.EntityHandle(parameter.MetadataToken))?.Exact;
+            .Slot(MetadataTokens.EntityHandle(parameter.MetadataToken), parameter.Position < 0
+                ? MetadataTokens.MethodDefinitionHandle(parameter.Member.MetadataToken & 0xffffff) : default)?.Exact;
         Assert.That(type, Is.Not.Null, "slot lost its exact source type role");
         return Json(type!);
     }

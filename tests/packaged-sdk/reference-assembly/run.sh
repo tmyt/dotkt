@@ -54,6 +54,27 @@ class Box<T : Bound>(val value: T) {
     companion object Named { fun named(): Int = 19 }
     companion { fun marker(): Int = 23 }
 }
+private fun <E> throughHelper(value: E): E = value
+class InvariantBox<T>(initial: T) {
+    var accesses = 0
+        private set
+    var value: T = initial
+        get() { accesses++; return throughHelper<T>(field) }
+        set(next) { accesses++; field = next }
+}
+// These overloads have distinct Kotlin identities but the same projected CLR parameter types.
+class Colliding<T> {
+    val code: Int
+    constructor(value: T, items: List<Int?>) { code = 1 }
+    constructor(value: T, items: List<Long?>) { code = 2 }
+}
+fun makeBox(value: String): InvariantBox<String> = InvariantBox(value)
+fun passBox(box: InvariantBox<String>): InvariantBox<String> = box
+fun swapBoxValue(box: InvariantBox<Int>, value: Int): Int {
+    val old = box.value
+    box.value = value
+    return old
+}
 interface AbstractApi { fun action(): Int }
 interface Source<out T> {
     fun collect(comparer: System.Collections.Generic.IComparer<T>? = null): Boolean = comparer == null
@@ -117,6 +138,7 @@ cat > "$ws/kotlin/Program.kt" <<'EOF'
 import refprobe.Bound
 import refprobe.Box
 import refprobe.Cell
+import refprobe.InvariantBox
 import refprobe.Tagged
 import refprobe.replaceCell
 import refprobe.supplied
@@ -142,11 +164,21 @@ private class FixedFactory : refprobe.Factory<Joint> {
     override fun <A : Joint> make(): Any = "fixed"
 }
 
+@Suppress("UNCHECKED_CAST")
+private fun <E> checkErasedBox(values: Array<Any?>) {
+    // E=String does not turn the original Object[] into a String[].
+    val box = InvariantBox(values as Array<E>)
+    val star: InvariantBox<*> = box
+    check(star === box && star.value === values && star.accesses == 1)
+}
+
 fun main() {
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
     check(refprobe.previous(42) == 42)
+    check(refprobe.Colliding("a", listOf<Int?>(null)).code == 1)
+    check(refprobe.Colliding("a", listOf<Long?>(null)).code == 2)
     check((object : refprobe.Source<String> {}).collect())
     check((object : refprobe.Sink<String> {}).put(System.Collections.Generic.List<String>()))
     check(Box.Named.named() + Box.marker() == 42)
@@ -162,6 +194,7 @@ fun main() {
     fun next(): Cell<Int> { calls++; return Cell(17) }
     val written = replaceCell(replacement = next(), cell = kotlin.clr.byref(slot))
     check(calls == 1 && slot === written && slot.n == 17)
+    checkErasedBox<String>(arrayOf<Any?>("retained"))
     println("witness:" + via {})
 }
 EOF
@@ -203,8 +236,27 @@ if (DefaultsKt.previous(42) != 42 || ApiKt.withDefault(42) != 42 ||
     ApiKt.echo(42) != 42 || ApiKt.echo<int?>(null) != null || ApiKt.echo<int?>(42) != 42 ||
     !ReferenceEquals(ApiKt.echo(value), value) || value.second("first", 42) != 42)
     throw new Exception("The CLR generic entry did not preserve its source argument.");
-if (!ReferenceEquals(new Box<Bound, Bound>(value).echo(value), value))
+if (!ReferenceEquals(new Box<Bound>(value).echo(value), value))
     throw new Exception("The implementation assembly did not execute.");
+
+var constructed = new InvariantBox<string>("constructed");
+if (typeof(InvariantBox<string>).GetMethod("set_value", new[] { typeof(object) }) is not null)
+    throw new Exception("An erased Kotlin setter must not bypass the typed property.");
+string text = constructed.value;
+InvariantBox<string> made = ApiKt.makeBox("made");
+if (text != "constructed" || made.value != "made" || made.GetType() != typeof(InvariantBox<string>) ||
+    !ReferenceEquals(ApiKt.passBox(made), made) || !ReferenceEquals(ApiKt.passBox(constructed), constructed))
+    throw new Exception("CLR construction and Kotlin factories must share the same nominal owner and identity.");
+var boxed = new object();
+if (!ReferenceEquals(new InvariantBox<object>(boxed).value, boxed))
+    throw new Exception("Closing the ordinary constructor over object changed the stored reference.");
+var mutable = new InvariantBox<int>(0);
+mutable.value = 42;
+if (mutable.accesses != 1 || ApiKt.swapBoxValue(mutable, 7) != 42 || mutable.accesses != 3)
+    throw new Exception("CLR and Kotlin writes and reads must reach the same accessors once.");
+int current = mutable.value;
+if (current != 7 || mutable.accesses != 4)
+    throw new Exception("The typed CLR getter must observe the Kotlin write through the same body.");
 
 if (args.Length == 0) return; // Same client, replacement implementation only.
 using var stream = File.OpenRead(args[0]);
@@ -219,15 +271,14 @@ if (assembly.Version != new Version(2, 3, 4, 5) ||
         md.GetString(md.GetTypeReference((TypeReferenceHandle)type).Name) == "ReferenceAssemblyAttribute"))
     throw new Exception("Incorrect reference assembly identity or marker.");
 
-var box = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "Box`2");
+var box = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "Box`1");
 var bound = md.TypeDefinitions.Single(h => md.GetString(md.GetTypeDefinition(h).Name) == "Bound"
     && md.GetString(md.GetTypeDefinition(h).Namespace) == "refprobe");
 var parameters = box.GetGenericParameters().Select(md.GetGenericParameter).OrderBy(p => p.Index).ToArray();
-if (parameters.Length != 2 ||
+if (parameters.Length != 1 ||
     !parameters[0].GetConstraints().Select(h => md.GetGenericParameterConstraint(h).Type)
-        .SequenceEqual(new EntityHandle[] { bound }) ||
-    parameters[1].GetConstraints().Count != 0)
-    throw new Exception("Expected the authored Bound constraint only on the ordinary type parameter.");
+        .SequenceEqual(new EntityHandle[] { bound }))
+    throw new Exception("Expected one ordinary type parameter with the authored Bound constraint.");
 foreach (var handle in md.MethodDefinitions)
 {
     var method = md.GetMethodDefinition(handle);
@@ -237,7 +288,7 @@ foreach (var handle in md.MethodDefinitions)
     if (rva != 0 && !pe.GetMethodBody(rva).GetILBytes().SequenceEqual(new byte[] { 0x14, 0x7a }))
         throw new Exception($"Non-stub reference body: {md.GetString(method.Name)}.");
     if ((owner == "AbstractApi" && name == "action" && rva != 0) ||
-        (owner == "Box`2" && name == "echo" && rva == 0))
+        (owner == "Box`1" && name == "echo" && rva == 0))
         throw new Exception($"Wrong reference body presence for {name}.");
 }
 
@@ -251,6 +302,8 @@ CheckImageKind(pe, args[0], executable: false);
 CheckImageKind(implementationPe, args[1], executable: false);
 CheckImageKind(executablePe, args[2], executable: true);
 CheckImageKind(executableReferencePe, args[3], executable: false);
+CheckBoxConstructors(md, args[0]);
+CheckBoxConstructors(implementationPe.GetMetadataReader(), args[1]);
 if (SourceMetadata(pe) != SourceMetadata(implementationPe))
     throw new Exception("Kotlin source metadata changed across reference stripping.");
 var refPlacement = Placement(md);
@@ -259,6 +312,40 @@ if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribut
     !implPlacement.Any(row => row.Attribute == "KotlinDotKtAbiAttribute") ||
     !refPlacement.SequenceEqual(implPlacement))
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
+
+static void CheckBoxConstructors(MetadataReader reader, string path)
+{
+    var box = reader.TypeDefinitions.Select(reader.GetTypeDefinition).Single(t =>
+        reader.StringComparer.Equals(t.Namespace, "refprobe") && reader.StringComparer.Equals(t.Name, "InvariantBox`1"));
+    bool typed = false, erased = false;
+    foreach (var ctor in box.GetMethods().Select(reader.GetMethodDefinition))
+    {
+        if (!reader.StringComparer.Equals(ctor.Name, ".ctor")) continue;
+        var signature = reader.GetBlobReader(ctor.Signature);
+        if (signature.ReadSignatureHeader().IsGeneric || signature.ReadCompressedInteger() != 1 ||
+            signature.ReadSignatureTypeCode() != SignatureTypeCode.Void) continue;
+        var type = signature.ReadSignatureTypeCode();
+        bool requiredModifier = false;
+        while (type is SignatureTypeCode.RequiredModifier or SignatureTypeCode.OptionalModifier)
+        {
+            requiredModifier |= type == SignatureTypeCode.RequiredModifier;
+            _ = signature.ReadTypeHandle();
+            type = signature.ReadSignatureTypeCode();
+        }
+
+        bool isPublic = (ctor.Attributes & System.Reflection.MethodAttributes.MemberAccessMask) ==
+            System.Reflection.MethodAttributes.Public;
+        typed |= isPublic && !requiredModifier && type == SignatureTypeCode.GenericTypeParameter &&
+            signature.ReadCompressedInteger() == 0;
+        if (type != SignatureTypeCode.Object) continue;
+        // An ordinary object parameter would let C# construct InvariantBox<string> from any object.
+        if (isPublic && !requiredModifier)
+            throw new Exception($"Erased InvariantBox<T> constructor is visible to C# in {path}.");
+        erased |= requiredModifier;
+    }
+    if (!typed || !erased)
+        throw new Exception($"Expected the typed and modreq-protected InvariantBox<T> constructors in {path}.");
+}
 
 static void CheckImageKind(PEReader image, string path, bool executable)
 {
@@ -342,6 +429,9 @@ EOF
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
+# Compile clients against a direct getter. Changing only the replacement's
+# getter to call an erased helper must not change the public owner frame.
+sed -i 's/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 

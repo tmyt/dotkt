@@ -43,30 +43,34 @@ def link_owner(reference):
     return {**reference["declaringType"], "assembly": reference["assembly"]} if reference else None
 
 
-for owner, argument in (("starprojection.ReferencedUseSiteBoundHolder`2", "starprojection.ReferencedUseSiteInvariant`1"),
-                        ("LocalProjectedHolder", "LocalProjectedSink")):
+for owner, carrier in (("starprojection.ReferencedUseSiteBoundHolder`1", "starprojection.ReferencedUseSiteInvariant$star"),
+                       ("LocalProjectedHolder", "LocalProjectedSink$star")):
     constructions = [node for node in objects(root) if node.get("k") == "new"
                      and node.get("type", {}).get("name") == owner]
     assert len(constructions) == 1, (owner, constructions)
     construction = constructions[0]
-    carrier = argument.removesuffix("`1") + "$star"
-    expected = {"t": "fqn", "name": owner, "args": [
-        {"t": "fqn", "name": argument, "args": [{"t": "fqn", "name": "System.String"}]},
-        {"t": "fqn", "name": carrier}]}
-    if "memberRef" in construction:
+    # The owner has one projected argument. Kotlin must call its marked,
+    # erased constructor, not the ordinary .NET overload taking !0.
+    imported = owner.startswith("starprojection.")
+    argument = imported_type(carrier) if imported else {"t": "fqn", "name": carrier}
+    expected = {"t": "fqn", "name": owner, "args": [argument]}
+    if imported:
         reference = construction["memberRef"]
         assert reference["assembly"] == "RoundtripProducer"
-        expected["args"][0]["assembly"] = "RoundtripProducer"
-        expected["args"][1] = imported_type(carrier)
         assert construction["type"] == {**expected, "assembly": "RoundtripProducer"}
         assert reference["declaringType"] == expected
-        assert construction["memberRef"]["parameterTypes"] == [{"t": "tv", "scope": "type", "i": 1}]
+        parameter, = reference["parameterTypes"]
+        assert parameter["m"]["assembly"] == "RoundtripProducer"
+        assert parameter["of"] == {"t": "fqn", "name": "System.Object"}
     else:
         assert construction["type"] == expected
         declaration = next(item for item in root["types"] if item["name"] == owner)
         constructor = declaration["ctors"][construction["localCtorIndex"]]
-        assert constructor["params"][0]["type"] == {"t": "tv", "scope": "type", "i": 1}
-        assert construction["argTypes"] == [{"t": "fqn", "name": carrier}]
+        parameter = constructor["params"][0]["type"]
+        assert parameter["of"] == {"t": "fqn", "name": "object"}
+        assert construction["argTypes"] == [{**parameter, "m": {**parameter["m"], "args": [argument]}}]
+    assert parameter["t"] == "mod" and parameter["req"] is True
+    assert parameter["m"]["args"] == [{"t": "tv", "scope": "type", "i": 0}]
 
 if any(node.get("_existentialResultProjection") is not None for node in objects(root)):
     raise SystemExit("CIR: unconsumed existential-result projection fact")
@@ -306,7 +310,7 @@ for method_name, mixed_call in mixed_calls.items():
 
 source_exact_nested = {
     "t": "fqn",
-    "name": "starprojection.ReferencedStarNested`2",
+    "name": "starprojection.ReferencedStarNested`1",
     "args": [{"t": "fqn", "name": "kotlin.String"}],
     "classifier": {"packageName": "starprojection", "ownerPath": [], "name": "ReferencedStarNested"},
     "kotlinAssembly": "RoundtripProducer",
@@ -388,13 +392,13 @@ variant_constructions = [
     for node in objects(body)
     if node.get("k") == "new"
     and node.get("type", {}).get("name") in {
-        "starprojection.ReferencedCovariantArrayClass`2",
+        "starprojection.ReferencedCovariantArrayClass`1",
         "starprojection.ReferencedContravariantClass`1",
     }
 ]
 expected_constructions = {
-    ("starprojection.ReferencedCovariantArrayClass`2", "System.Int32"),
-    ("starprojection.ReferencedCovariantArrayClass`2", "System.String"),
+    ("starprojection.ReferencedCovariantArrayClass`1", "System.Int32"),
+    ("starprojection.ReferencedCovariantArrayClass`1", "System.String"),
     ("starprojection.ReferencedContravariantClass`1", "System.Object"),
 }
 observed_constructions = {
@@ -407,9 +411,8 @@ if observed_constructions != expected_constructions:
     )
 for construction in variant_constructions:
     arguments = construction["type"]["args"]
-    expected_arity = 2 if construction["type"]["name"].endswith("`2") else 1
-    if len(arguments) != expected_arity or any(argument != arguments[0] for argument in arguments):
-        raise SystemExit(f"referenced constructor native/storage witnesses disagree: {construction!r}")
+    if len(arguments) != 1:
+        raise SystemExit(f"referenced constructor must carry only its authored argument: {construction!r}")
 
 variant_member_calls = [
     node

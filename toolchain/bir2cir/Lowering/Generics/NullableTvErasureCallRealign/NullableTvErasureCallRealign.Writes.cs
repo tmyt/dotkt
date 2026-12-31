@@ -133,7 +133,14 @@ static partial class NullableTvErasureCallRealign
         return default;
     }
 
-    static TypeNode PhysicalTopLevel(TypeNode type) => type is TypeNode.Oblivious o ? o.Of : type;
+    // A signature modifier belongs to the selected declaration, never to a
+    // conversion of the argument on the evaluation stack.
+    static TypeNode PhysicalTopLevel(TypeNode type) => type switch
+    {
+        TypeNode.Mod modified => PhysicalTopLevel(SignatureValueTypes.Of(modified)),
+        TypeNode.Oblivious platform => PhysicalTopLevel(platform.Of),
+        _ => type,
+    };
 
     // Exact imported TypeDef names and declaration carrier names can denote the same constructed value slot.
     // Use reference-backed classifier identity, not spelling or assignability, before adding/removing Nullable<V>.
@@ -154,11 +161,13 @@ static partial class NullableTvErasureCallRealign
     static SlotCoercion SelectObjectSlotCoercion(string kind, TypeNode existingCast,
         TypeNode src, TypeNode target, bool exactPropertyTarget, ValueTypeOracle isValue)
     {
+        src = PhysicalTopLevel(src);
+        target = PhysicalTopLevel(target);
         if (src == null || target == null || src.Equals(target)) return default;
         // A managed-reference argument names storage. Preserve its lvalue for
         // the native-local allocator; an object-to-pointer value cast cannot
         // supply the selected declaration's exact managed-reference location.
-        if (SignatureValueTypes.Of(target) is TypeNode.ByRef) return default;
+        if (target is TypeNode.ByRef) return default;
         // A compiler-generated mutable-property-reference adapter can expose `value: kotlin.Any` even though its
         // explicitly resolved generic accessor closes to `String` (or another narrower CLR slot). The exact source
         // property/role/MethodSemantics/signature lookup above makes that target authoritative, so this is an ordinary
@@ -171,7 +180,7 @@ static partial class NullableTvErasureCallRealign
         // nothing to convert, and wrapping it would state a stack value the emitter must then produce.
         if (kind is "throwExpr" or "throw") return default;
         // Idempotence: never re-wrap a cast that already states the target.
-        if (kind == "cast" && existingCast is TypeNode ct && ct.Equals(target)) return default;
+        if (kind == "cast" && target.Equals(PhysicalTopLevel(existingCast))) return default;
         return new(SlotCoercionKind.Cast, target);
     }
 

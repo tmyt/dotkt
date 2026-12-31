@@ -40,7 +40,7 @@ for codec in json msgpack; do
                 "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             # FIR preserves the companion declaration. Both direct and inlined
             # reads lower to its singleton, not a second projected CLR field.
-            jq -e 'any(.. | objects; .k? == "companionValue" and .ownerType.name == "ScopeCase.Authored`2"
+            jq -e 'any(.. | objects; .k? == "companionValue" and .ownerType.name == "ScopeCase.Authored`1"
                 and .ownerType.kotlinAssembly == "ScopeLibrary" and .companionType.kotlinAssembly == "ScopeLibrary")' \
                 "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
             jq -e '[.. | objects | .fieldRef? | select(.declaringType.name? == "ScopeCase.Authored$companion$Companion")]
