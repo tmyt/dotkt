@@ -384,6 +384,22 @@ The Kotlin path must not cast it to `string[]`; an actual `string[]` CLR
 parameter must not receive it. Do not retry dispatch after a failed cast or
 an exception from user code.
 
+Preserve the physical relationships, not a recipe for their names. A
+published Kotlin virtual declaration links to its typed CLR slot and, when
+a separate exact body is required, to that body. Carry each explicit
+implementation edge onto the corresponding slot. Even identical CLR names
+and signatures on two interfaces do not make those declarations the same.
+If producing a typed entry displaces an implicit implementation, bind the
+selected slot explicitly; this also applies to existential interfaces.
+
+A public caller and an override need different proofs. A restricted
+nonvirtual entry may require `IComparable<T>` from its CLR caller. A virtual
+entry invoked from an unconstrained Kotlin MethodDef cannot: it must admit
+**every** legal Kotlin invocation, not just arguments observed in one client.
+Do not strengthen the Kotlin contract, silently skip the override, or emit an
+invalid generic call. A one-way projection does not establish a usable
+two-way override contract and cannot satisfy the freeze gate for that family.
+
 **Delegates.** Project a concrete non-null Unit result to void; generic or
 nullable Unit is a result. Preserve outer delegate and nested nullability.
 Adapt at the boundary, retaining the Kotlin object through Kotlin paths,
