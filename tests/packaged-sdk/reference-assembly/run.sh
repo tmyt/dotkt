@@ -36,6 +36,10 @@ fun acceptAction(callback: (String?) -> Unit) = callback(null)
 fun makeAction(prefix: String): (String?) -> Unit = { value ->
     if (value != null) throw System.InvalidOperationException(prefix + value)
 }
+enum class Phase { READY }
+class CallbackOwner {
+    fun roundtrip(block: (Phase?) -> Unit): (Phase?) -> Unit = block
+}
 
 inline fun <reified T> matches(value: Any?): Boolean = value is T
 inline fun <reified T : Number> numeric(value: T): T = value
@@ -415,6 +419,13 @@ static void CheckCallbacks()
     ApiKt.acceptAction(action);
     if (ApiKt.passOptional(null) is not null || !inputs.SequenceEqual(new string?[] { null, "optional", null }))
         throw new Exception("Action callbacks must preserve nullability, arguments, and call counts.");
+
+    var phases = new List<Phase?>();
+    Action<Phase?> phaseAction = new CallbackOwner().roundtrip(phases.Add);
+    phaseAction(null);
+    phaseAction(Phase.READY);
+    if (!phases.SequenceEqual(new Phase?[] { null, Phase.READY }))
+        throw new Exception("The instance callback must preserve nullable enum arguments.");
 
     int calls = 0;
     Func<int, int> increment = ApiKt.passNumber(item => { calls++; return item + 1; });
