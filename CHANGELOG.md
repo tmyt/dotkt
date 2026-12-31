@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Hot Reload can switch between an expression body and a block containing
+  a single explicit return when the declaration and returned code still
+  correspond, including retained callbacks.
+
 - Kotlin can omit the `Attribute` suffix on eligible CLR attributes,
   without changing the constructor or type. Explicit imports and star
   imports see the new short names when they don't conflict; the full
