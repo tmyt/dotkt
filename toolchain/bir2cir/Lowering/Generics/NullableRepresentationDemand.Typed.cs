@@ -60,7 +60,8 @@ static partial class NullableRepresentationDemand
         IReadOnlyDictionary<string, NullableRepresentationFrame> referencedMethods = null,
         GenericRepresentationPolicy policy = null, InnerApplicationFrames applicationFrames = null,
         IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null, ReferenceMetadataIndex references = null,
-        NullableWitnessDemand witnesses = null, IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> inheritedBindings = null)
+        NullableWitnessDemand witnesses = null, IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> inheritedBindings = null,
+        IReadOnlyDictionary<BirGraphValue, NullableStorageInitializers.Plan> initializers = null)
     {
         var localBindings = BindLocalFunctions(roots);
         var inheritedTargets = inheritedBindings?.Values.ToHashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
@@ -193,7 +194,10 @@ static partial class NullableRepresentationDemand
             foreach (var owner in owners)
             {
                 void Type(TypeNode value, Variables target, bool argument = false) { if (value != null) Visit(value, argument, target, Frame, policy); }
-                void Graph(BirGraphValue value, Variables target) { if (value != null) Scan(value, target, Frame, methods, selectedFrames, policy, witnesses); }
+                void Graph(BirGraphValue value, Variables target, bool initializerContext = false)
+                {
+                    if (value != null) Scan(value, target, Frame, methods, selectedFrames, policy, witnesses, initializerContext ? initializers : null);
+                }
                 Type(owner.View.Base, owner.Signature);
                 foreach (var edge in owner.View.Interfaces) Type(edge, owner.Signature);
                 foreach (var parameter in owner.View.Parameters.OrEmpty()) Graph(parameter, owner.Signature);
@@ -213,16 +217,16 @@ static partial class NullableRepresentationDemand
                     if (policy?.OwnsValueSlots(new TypeNode.Fqn(owner.View.Name)) == true && !policy.IsNativeField(slot) && type is TypeNode.Tv variable)
                         owner.Signature.Add(variable, RepresentationRole.Storage);
                     Type(type, owner.Signature, policy?.IsNativeField(slot) == true);
-                    Graph((BirGraphValue)initializer, owner.Body);
+                    Graph((BirGraphValue)initializer, owner.Body, initializerContext: true);
                 }
                 foreach (var constructor in owner.View.Constructors)
                 {
                     foreach (var parameter in constructor.Params.OrEmpty()) Graph(parameter, owner.Signature);
                     foreach (var binding in constructor.DelegationBindings.OrEmpty()) Graph(binding, owner.Body);
-                    foreach (var statement in constructor.PreStmts.OrEmpty()) Graph((BirGraphValue)statement, owner.Body);
+                    foreach (var statement in constructor.PreStmts.OrEmpty()) Graph((BirGraphValue)statement, owner.Body, initializerContext: true);
                     foreach (var argument in constructor.ThisArgs.OrEmpty().Concat(constructor.BaseArgs.OrEmpty()))
                         Graph((BirGraphValue)argument, owner.Body);
-                    foreach (var statement in constructor.Body.OrEmpty()) Graph((BirGraphValue)statement, owner.Body);
+                    foreach (var statement in constructor.Body.OrEmpty()) Graph((BirGraphValue)statement, owner.Body, initializerContext: true);
                 }
                 foreach (var method in owner.Methods)
                 {
@@ -324,9 +328,18 @@ static partial class NullableRepresentationDemand
 
     static void Scan(BirGraphValue node, Variables result, Func<TypeNode.Fqn, NullableRepresentationFrame> types,
         IReadOnlyDictionary<string, NullableRepresentationFrame> methods, IReadOnlyDictionary<BirGraphValue, NullableRepresentationFrame> selectedFrames,
-        GenericRepresentationPolicy policy = null, NullableWitnessDemand witnesses = null)
+        GenericRepresentationPolicy policy = null, NullableWitnessDemand witnesses = null,
+        IReadOnlyDictionary<BirGraphValue, NullableStorageInitializers.Plan> initializers = null)
     {
         if (node is IBirExecutablePayload) return;
+        if (initializers?.TryGetValue(node, out var initializer) == true)
+        {
+            // Body demand is monotonic; field and method applications reached
+            // later in the fixed point can disqualify the proposed cut.
+            Scan(node, initializer.Demand, types, methods, selectedFrames, policy, witnesses);
+            if (!initializer.Demand.OwnerNullableOnly) initializer.Demand.CopyTo(result);
+            return;
+        }
         var application = node.ApplicationTypeArguments.OrDefault();
         if (witnesses?.QualifiedReifiedArguments(node, application) is { } qualified)
             foreach (var index in qualified)
@@ -379,7 +392,7 @@ static partial class NullableRepresentationDemand
             if (!NullableRepresentationViews.Frozen(ownership) && ownership != BirGenericFrameRole.OverrideDeclaration
                 && role is not (BirRepresentationRole.Attributes or BirRepresentationRole.InheritedImplementation
                     or BirRepresentationRole.Declaration or BirRepresentationRole.TypeParameterDeclarations))
-                Scan(child, result, types, methods, selectedFrames, policy, witnesses);
+                Scan(child, result, types, methods, selectedFrames, policy, witnesses, initializers);
         });
     }
 

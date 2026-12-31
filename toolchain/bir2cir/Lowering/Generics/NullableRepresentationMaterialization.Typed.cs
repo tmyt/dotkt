@@ -10,7 +10,8 @@ static partial class NullableRepresentationMaterialization
         ValueTypeOracle isValue, ReferenceMetadataIndex references = null,
         Func<TypeNode.Fqn, bool, NullableRepresentationFrame, TypeNode> argumentHead = null,
         GenericRepresentationPolicy policy = null, IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null,
-        SupertypeGraph.NullableEdgeProjections edgeProjections = null, NullableWitnessDemand witnesses = null)
+        SupertypeGraph.NullableEdgeProjections edgeProjections = null, NullableWitnessDemand witnesses = null,
+        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> opaqueStorage = null)
     {
         var importedMethods = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, NullableRepresentationFrame> importedTypes = references?.Vocabulary.NullableFrames
@@ -30,8 +31,10 @@ static partial class NullableRepresentationMaterialization
         foreach (var root in roots) FindCalls(root);
         var applications = new InnerApplicationFrames(roots, references);
         var inheritedBindings = InheritedMemberOwnerBinding.SelectMergedAbstractObligations(roots);
+        var initializers = NullableStorageInitializers.Collect(roots, opaqueStorage);
         var demands = NullableRepresentationDemand.Collect(roots, importedTypes, importedMethods, policy, applications,
-            declaredMethods, references, witnesses, inheritedBindings);
+            declaredMethods, references, witnesses, inheritedBindings, initializers);
+        NullableStorageInitializers.Materialize(demands, initializers);
         var localBindings = NullableRepresentationDemand.BindLocalFunctions(roots);
         var owners = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
         var methodFrames = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);

@@ -19,10 +19,11 @@ static partial class KotlinGenericScalarSlots
         variable is { Scope: "type", DefinitelyNotNull: not true } && (uint)variable.I < (uint)parameters.Length
         && !parameters[variable.I].SpecialConstraints.OrEmpty().Contains("allowsRefStruct");
 
-    static void ProjectStorage(IReadOnlyList<BirFileDeclaration> roots, BirClassDefinition[] owners,
+    static IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> ProjectStorage(IReadOnlyList<BirFileDeclaration> roots, BirClassDefinition[] owners,
         GenericRepresentationPolicy policy, ReferenceMetadataIndex refs)
     {
         var fields = new Dictionary<FieldDefinitionIdentity, (TypeNode Storage, bool Nested)>();
+        var opaqueStorage = new Dictionary<FieldDefinitionIdentity, TypeNode>();
         var accessors = new Dictionary<string, (TypeNode Storage, bool Getter)>(StringComparer.Ordinal);
         foreach (var owner in owners)
         {
@@ -47,13 +48,15 @@ static partial class KotlinGenericScalarSlots
                 fields.Add(identity, (physical, !scalar));
                 if (!scalar)
                 {
+                    opaqueStorage.Add(identity, physical);
                     ProjectStorageResult(field.Init.OrDefault(), physical);
                     ProjectPrivateStorageAccessors(owner, field, identity, physical, accessors);
                 }
             }
         }
-        if (fields.Count == 0) return;
-        foreach (var root in roots) Rewrite(root);
+        if (fields.Count != 0)
+            foreach (var root in roots) Rewrite(root);
+        return opaqueStorage;
 
         void Rewrite(BirGraphValue node)
         {

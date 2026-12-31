@@ -89,8 +89,12 @@ open class StarBase {
 class InvariantBox<T>(initial: T) : StarBase() {
     private var storageInitializations = 0
     private val unfilled: Array<T?>? = if (++storageInitializations == 1) null else null
+    private val retained = if (++storageInitializations == 2) System.Collections.Generic.Queue<T?>() else error("initialization order")
+    private val privateCell = Cell<T?>(42)
     private fun readPrivate(): T {
-        check(storageInitializations == 1 && unfilled == null)
+        check(storageInitializations == 2 && unfilled == null && privateCell.n == 42)
+        retained.Enqueue(null)
+        check(retained.Dequeue() == null)
         return value
     }
     fun readPeer(other: InvariantBox<*>): Any? = other::readPrivate.invoke()
@@ -767,8 +771,9 @@ cp "$impl" "$ws/replacement.dll"
 sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
         s/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
 # The replacement reads new private storage through its private access path on
-# a peer with a different T. The nullable array holds only null, but its
-# initializer must still run exactly once, without changing the owner frame.
+# a peer with a different T. The array holds only null; the invariant values
+# are actually constructed. All initializers must run in order without
+# changing the owner frame.
 sed -i '/^    private var storageInitializations = 0$/,/^    }$/d;
         s/other::readPrivate.invoke()/other.value/' "$lib/Api.kt"
 # The same old client also calls both overloads on the projected receiver.

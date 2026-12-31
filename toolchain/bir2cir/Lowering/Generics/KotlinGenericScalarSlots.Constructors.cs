@@ -7,7 +7,8 @@ static partial class KotlinGenericScalarSlots
     sealed record ScalarConstructor(BirConstructor Declaration, TypeNode.Tv[] ErasedSlots);
     sealed record ConstructorForwarder(BirConstructor Target, TypeNode.Tv[] ErasedSlots, TypeNode[] Types, string Key);
 
-    internal static (Action ProtectKotlinConstructors, IReadOnlyDictionary<string, TypeNode.Tv[]> ClrForwarders)
+    internal static (Action ProtectKotlinConstructors, IReadOnlyDictionary<string, TypeNode.Tv[]> ClrForwarders,
+        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> OpaqueStorage)
         ProjectOwners(IReadOnlyList<BirFileDeclaration> roots, GenericRepresentationPolicy policy, ReferenceMetadataIndex refs)
     {
         var declarations = roots.SelectMany(file => file.Types.OrEmpty()).ToArray();
@@ -18,7 +19,7 @@ static partial class KotlinGenericScalarSlots
         var physical = new TypeNode.Fqn("object");
         var owners = declarations.OfType<BirClassDefinition>()
             .Where(owner => OwnsScalarStorage(owner, policy, refs)).ToArray();
-        ProjectStorage(roots, owners, policy, refs);
+        var opaqueStorage = ProjectStorage(roots, owners, policy, refs);
         foreach (var owner in owners)
         {
             foreach (var constructor in owner.Ctors.OrEmpty())
@@ -53,7 +54,7 @@ static partial class KotlinGenericScalarSlots
             }
         }
 
-        return (ProtectKotlinConstructors, forwarders);
+        return (ProtectKotlinConstructors, forwarders, opaqueStorage);
 
         void ProtectKotlinConstructors()
         {
