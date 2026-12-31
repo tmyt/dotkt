@@ -34,6 +34,13 @@ class Box<T : Bound>(val value: T) {
     companion { fun marker(): Int = 23 }
 }
 interface AbstractApi { fun action(): Int }
+interface Source<out T> {
+    fun collect(comparer: System.Collections.Generic.IComparer<T>? = null): Boolean = comparer == null
+}
+interface Sink<in T> {
+    fun put(value: System.Collections.Generic.IEnumerable<T>,
+            fallback: System.Collections.Generic.IEnumerable<T> = value): Boolean = value === fallback
+}
 interface Left
 interface Right
 interface Factory<K> where K : Bound, K : Left, K : Right { fun <A : K> make(): Any }
@@ -111,6 +118,8 @@ fun main() {
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
+    check((object : refprobe.Source<String> {}).collect())
+    check((object : refprobe.Sink<String> {}).put(System.Collections.Generic.List<String>()))
     check(Box.Named.named() + Box.marker() == 42)
     val factory: refprobe.Factory<Joint> = FixedFactory()
     check(factory.make<Joint>() == "fixed")
@@ -134,6 +143,10 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using refprobe;
 
+// Evaluator results must not cancel the variance of the declared inputs.
+if (!typeof(Source<object>).IsAssignableFrom(typeof(Source<string>)) ||
+    !typeof(Sink<string>).IsAssignableFrom(typeof(Sink<object>)))
+    throw new Exception("A default evaluator invalidated interface variance.");
 var value = new Bound(42);
 if (!ReferenceEquals(new Box<Bound, Bound>(value).echo(value), value))
     throw new Exception("The implementation assembly did not execute.");
@@ -255,8 +268,8 @@ ref="$obj/ref/Producer.dll"; refint="$obj/refint/Producer.dll"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 private fun combine(y: Int, x: Int) = x * 100 + y
-fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 327) {
-    check(c == 327 && d == c && e == 327)
+fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 329) {
+    check(c == 327 && d == 327 && e == 329)
 }
 EOF
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
@@ -265,8 +278,8 @@ cp "$impl" "$ws/replacement.dll"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 private fun combine(x: Int, y: Int) = x * 100 + y
-fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = combine(a, b), e: Int = combine(a, b)) {
-    check(c == 327 && d == c && e == 327)
+fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = a, e: Int = combine(a, b) + 1) {
+    check(c == 327 && d == 3 && e == 328)
 }
 EOF
 build kotlin "$ws/kotlin/Consumer.ktproj" -p:ProduceReferenceAssembly=true \

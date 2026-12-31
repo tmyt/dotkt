@@ -9,13 +9,27 @@ using DotKt.Cir;
 // local and imported uses share the same caller-side evaluation planner.
 static class DefaultEvaluatorPublishing
 {
-    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> files)
+    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> files, ReferenceMetadataIndex refs)
     {
         var order = new InnerApplicationOrder(files, null);
-        foreach (var file in files) Apply(file, order);
+        foreach (var file in files) Apply(file, order, refs);
     }
 
-    static void Apply(BirFileDeclaration file, InnerApplicationOrder order)
+    // A variant input cannot also be a typed virtual result. Erase the
+    // whole value, not the arguments of a CLR construction. Addresses and
+    // ref structs require the original typed slot in both directions.
+    static bool NeedsNeutralResult(IBirTypeDeclaration owner, TypeNode type, ReferenceMetadataIndex refs)
+    {
+        if (type is TypeNode.Nullable n) return NeedsNeutralResult(owner, n.Of, refs);
+        if (type is TypeNode.Oblivious o) return NeedsNeutralResult(owner, o.Of, refs);
+        if (type is not (TypeNode.Tv or TypeNode.Fqn or TypeNode.Fn or TypeNode.Array)) return false;
+        return TypeParameterFrame.Declarations(owner).Where((p, i) =>
+            p.Variance.OrDefault() is "in" or "out" && ClrTypeVariance.Mentions(type, i)
+            && !(type is TypeNode.Tv && p.SpecialConstraints.OrEmpty().Contains("allowsRefStruct"))).Any()
+            && !(type is TypeNode.Fqn named && refs.IsByRefLikeFqn(named));
+    }
+
+    static void Apply(BirFileDeclaration file, InnerApplicationOrder order, ReferenceMetadataIndex refs)
     {
         var facade = file.FileClass.OrDefault();
         if (facade == null) return;
@@ -205,10 +219,12 @@ static class DefaultEvaluatorPublishing
                         Args = forwardingArguments.ToArray(),
                     };
                 }
+                var variantResult = interfaceSlot && NeedsNeutralResult(evaluatorOwner, result, refs);
+                TypeNode entryResult = variantResult ? new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) : ReframeType(result);
                 var evaluator = new BirFunctionDeclaration {
                     Name = name, Generated = true, GeneratedNameCanMove = true, Static = !instance, Vis = "public",
                     Params = entryParameters.ToArray(),
-                    Ret = ReframeType(result), Body = ReturnDefault(body),
+                    Ret = entryResult, Body = ReturnDefault(body),
                 };
                 if (interfaceSlot)
                 {
@@ -235,7 +251,9 @@ static class DefaultEvaluatorPublishing
                         Recv = new BirDefaultReceiver { Kind = receiver },
                     };
                     if (methodArguments.Length != 0) use.TypeArgs = methodArguments;
-                    source.Body = use;
+                    source.Body = OptionalField<IBirExpression>.Of(variantResult
+                        ? FBoundStarProjectionErasure.AlignCallResultSource(use, entryResult, protectExactCast: true)
+                        : use);
                     continue;
                 }
                 var call = new BirCallStatic {

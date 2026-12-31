@@ -598,7 +598,7 @@ sealed class Pipeline
         }
         foreach (var input in inputsWithSources)
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);
-        DefaultEvaluatorPublishing.ApplyAll(inputsWithSources.Select(input => input.Source).ToArray());
+        DefaultEvaluatorPublishing.ApplyAll(inputsWithSources.Select(input => input.Source).ToArray(), refs);
         // Bind the live source before introducing physical carrier signatures.
         localClassifiers.Bind(inputsWithSources.Select(input => input.Source));
         SharedSyntheticSynthesis.SelectCellConstructions(inputsWithSources.Select(input => input.Source));
@@ -673,7 +673,8 @@ sealed class Pipeline
             refs.CompilerRuntimeDeclaration(FunctionValueRepresentation.RootMarker));
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
-        captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
+        var captureCalls = CapturedGenericInvocation.SourceFactCollector(captured, refs, signatures);
+        captured = captured.Select(file => (BirFileDeclaration)captureCalls(file, file)).ToArray();
         var sourceIndex = new SourceModuleIndex(captured, refs.Vocabulary.Aliases, captureDeclarations: !appBuild);
         // The selected ID establishes where to read the declaration. Runtime
         // metadata emission also works on modules referencing the stdlib.
@@ -733,7 +734,8 @@ sealed class Pipeline
         // frames still exist. Representation rewrites those owning occurrences
         // in place; restoration keeps the transformed payload, not an old copy.
         var restoreDefaultFrames = DefaultArgSplice.PrepareInlineDefaults(captured, refs,
-            node => {
+            (file, node) => {
+                node = captureCalls(file, node);
                 CollectionHelperBinding.BindMaterializedReceiverViews(node, refs);
                 return referenceBuild ? node : aliasConstructorDelegations.ApplyMaterialized(node);
             }, node => {

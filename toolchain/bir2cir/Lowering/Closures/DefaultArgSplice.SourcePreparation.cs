@@ -9,7 +9,7 @@ using static ClosureSynthesis;
 static partial class DefaultArgSplice
 {
     internal static Action PrepareInlineDefaults(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
-        Func<BirGraphValue, BirGraphValue> prepareSource = null, Action<BirGraphValue> bindLocalDefault = null, LocalDefaults defaults = null)
+        Func<BirFileDeclaration, BirGraphValue, BirGraphValue> prepareSource = null, Action<BirGraphValue> bindLocalDefault = null, LocalDefaults defaults = null)
     {
         var instances = new Instances();
         var restore = new List<Action>();
@@ -35,7 +35,7 @@ static partial class DefaultArgSplice
                 context = ContextFor(node, context);
                 foreach (var slot in ExpandMaterialized(node, expansion, hoist))
                 {
-                    if (prepareSource != null) slot.Replace(prepareSource(slot.Value));
+                    if (prepareSource != null) slot.Replace(prepareSource(file, slot.Value));
                     materialized.Add(new MaterializedOccurrence(slot, context));
                 }
                 if (node is BirCallInline call && call.Args.HasValue && call.Args.Value.Any(argument => argument == null)
@@ -63,7 +63,7 @@ static partial class DefaultArgSplice
                         expression = (IBirExpression)TypedExecutableFrames.Prebind((BirGraphValue)expression);
                         expression = (IBirExpression)TypedExecutableFrames.Substitute((BirGraphValue)expression, call.TypeArgs.OrEmpty(),
                             payload.TypeParams.OrEmpty().Length, call.Recvs.OrDefault()?.DispatchTypeArgs.OrDefault());
-                        if (prepareSource != null) expression = (IBirExpression)prepareSource((BirGraphValue)expression);
+                        if (prepareSource != null) expression = (IBirExpression)prepareSource(file, (BirGraphValue)expression);
                         prepared[index] = expression;
                         var at = index;
                         materialized.Add(new MaterializedOccurrence(new BirGraphSlot(

@@ -1934,7 +1934,12 @@ expression. The dispatch receiver (or the enclosing instance of an inner
 constructor) is the instance for a receiver-based entry. The remaining preceding
 slots, including extension and context parameters, follow the declared call
 vector. Pass the values already evaluated by the call plan; never evaluate an
-argument again. The evaluator is not a Kotlin source declaration.
+argument again. A generated call uses the same capture analysis as an
+explicit call once those values are bound. Interface evaluators dispatch on
+the actual receiver. A boxable input involving a variant owner parameter
+crosses the evaluator's return boundary as a whole value with a neutral
+result type, so the generated return does not invalidate CLR variance.
+The evaluator is not a Kotlin source declaration.
 
 An executable default's carrier selects that evaluator. Its lambda or
 callable-reference body stays in the declaring scope. The same rule applies

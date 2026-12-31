@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Keep generated default-argument methods callable when a library changes
+  which earlier arguments a default reads, their evaluation order, or whether
+  the default is a constant.
+
 ## 0.9.45 (2026-12-31)
 
 This stable release includes the changes from beta1, RC1, and RC2 below.
