@@ -186,6 +186,51 @@ full declarations and their existing name-resolution rules are unchanged.
 Cached KLIBs refresh the alias metadata when batch membership changes the
 decision, even for assemblies that need no other reprojection.
 
+### CLR annotation constructors
+
+A CLR attribute keeps its actual constructors for ordinary Kotlin calls
+and class literals. In annotation position K2 uses a primary constructor,
+so `dll2klib` publishes a single callable annotation view when the
+supported public instance constructors form one compatible prefix chain.
+Shared fixed slots must have the same projected names, types,
+omittability and physical parameter shapes. Actual optional values
+belong to the selected CLR constructor, not the shared view. Each longer
+signature must require at least one extra slot; variadic families do not
+combine. The longest view exposes trailing omittable parameters without
+inventing default values. For example, a parameterless and a string constructor
+accept `@Path` and `@Path("")` respectively. Explicitly supplying an
+empty string is different from omitting it. The CLR marshalling pseudo
+attribute `MarshalAs` retains its enum constructor as the bare view.
+
+A mixed family gets no bare annotation primary. Every supported
+constructor on an overloaded attribute has an exact annotation-only
+spelling, including constructors also addressable through a combined
+view. The canonical spelling encodes the owning CLR declaration and its
+full scoped signature without row numbers, module IDs or assembly
+versions. ASCII letters and digits are literal; other code units use
+`_XXXX_` escaping. In case of a real namesake the projector inserts
+underscores before the terminal `Attribute`, without changing the
+real declaration. The same rule applies in a nested attribute's
+enclosing classifier. Label-based spellings such as
+`ExampleNameAttribute` and fallback type-based spellings such as
+`DefaultValueInt32Attribute` are optional aliases. Missing, identical
+or conflicting labels cannot choose an overload. Newly ambiguous
+shorthands disappear instead of redirecting to a different constructor.
+Ordinary package attribute abbreviations apply to the generated
+top-level spellings as well. Parameter renames can change label-based
+imports and named calls; canonical spellings do not depend on them.
+
+Writable CLR members remain separate, named-only operands on every
+view. Kotlin class literals still feed CLR `System.Type` operands in
+annotation applications. K2 resolves the projected declarations using
+the standard KLIB reader. DotKt checks the supplied fixed slots
+against the constructor plan in the selected KLIB declaration before
+filling any actual constructor defaults, then passes that exact
+constructor identity through BIR. Standard tooling without this
+checker can accept a hole such as specifying only the last of two
+optional view parameters. The views do not define CLR types or new
+CLR metadata carriers.
+
 ### Types and nullability
 
 Primitive, class, array, generic, by-reference, function, extension-function,

@@ -176,6 +176,12 @@ static void VerifyCSharpKlib(string path)
     (PackageFragment Fragment, Class Declaration) FindClass(string name) =>
         fragments.SelectMany(fragment => fragment.Class.Select(declaration => (Fragment: fragment, Declaration: declaration)))
             .Single(item => QualifiedName(item.Fragment, item.Declaration.FqName) == "ClrPInvoke." + name);
+    (PackageFragment Fragment, Class Declaration) FindView(string name)
+    {
+        var (source, alias) = fragments.SelectMany(part => part.Package.TypeAlias.Select(item => (part, item)))
+            .Single(item => String(item.part, item.item.Name) == name);
+        return FindClass(QualifiedName(source, alias.ExpandedType.ClassName)["ClrPInvoke.".Length..]);
+    }
 
     var (fragment, declaration) = FindClass("NativeMethods");
     foreach (var name in new[] { "Add", "Increment" })
@@ -201,21 +207,25 @@ static void VerifyCSharpKlib(string path)
 
     var (overloadFragment, overload) = FindClass("OverloadProbeAttribute");
     static bool Primary(Constructor constructor) => (constructor.Flags & (1 << 4)) == 0;
-    var primary = overload.Constructor.Single(Primary);
+    Require(!overload.Constructor.Any(Primary), "incompatible constructors acquired a bare annotation primary");
+    Require(!fragments.Any(part => part.Package.TypeAlias.Any(alias => String(part, alias.Name) == "OverloadProbeValue")),
+        "identical parameter labels acquired an ambiguous short name");
+    var (viewFragment, view) = FindView("OverloadProbeInt32");
+    var primary = view.Constructor.Single(Primary);
     Require((primary.Flags & 0xe) == 6 &&
-        primary.ValueParameter.Select(parameter => String(overloadFragment, parameter.Name))
+        primary.ValueParameter.Select(parameter => String(viewFragment, parameter.Name))
             .SequenceEqual(new[] { "__fixed_Value", "Value", "Name" }) &&
-        QualifiedName(overloadFragment, primary.ValueParameter[0].Type.ClassName) == "kotlin.Int",
+        QualifiedName(viewFragment, primary.ValueParameter[0].Type.ClassName) == "kotlin.Int",
         "overloaded CLR attribute did not expose its public int constructor with named members");
     var secondaryShapes = overload.Constructor.Where(constructor => !Primary(constructor))
         .Select(constructor => string.Join(",", constructor.ValueParameter.Select(parameter => String(overloadFragment, parameter.Name))))
         .OrderBy(shape => shape, StringComparer.Ordinal)
         .ToArray();
-    Require(secondaryShapes.SequenceEqual(new[] { "", "Value", "text" }),
+    Require(secondaryShapes.SequenceEqual(new[] { "", "Value", "Value" }),
         "secondary CLR attribute constructors acquired named members");
     var (_, protectedOnly) = FindClass("ProtectedOnlyAttribute");
     Require(!protectedOnly.Constructor.Any(Primary), "a protected-only CLR attribute acquired a primary constructor");
-    var (_, narrowed) = FindClass("NullableOverloadAttribute");
+    var (_, narrowed) = FindView("NullableOverloadValue");
     Require(narrowed.Constructor.Single(Primary).ValueParameter.Single().Type.Nullable,
         "a synthetic overload displaced the nullable annotation primary");
 }
@@ -248,6 +258,26 @@ static void VerifyProjectedAttributes(string path)
         explicitNamed.Constructor == overload.Constructor && (int)explicitNamed.ConstructorArguments.Single().Value! == 7 &&
         explicitNamed.NamedArguments is [{ IsField: false, MemberName: "Name", TypedValue.Value: "x" }],
         "CLR attribute did not retain its exact int constructor and explicit named property");
+
+    var text = Attribute("TextOverloadCarrier", "ClrPInvoke.OverloadProbeAttribute");
+    Require(text.ConstructorArguments is [{ ArgumentType: var type, Value: "text" }] && type == typeof(string) &&
+        text.NamedArguments is [{ IsField: false, MemberName: "Name", TypedValue.Value: "y" }],
+        "explicit string view lost its constructor or named property");
+    var zero = Attribute("ChainZero", "ClrPInvoke.ChainProbeAttribute");
+    var one = Attribute("ChainOne", "ClrPInvoke.ChainProbeAttribute");
+    var two = Attribute("ChainTwo", "ClrPInvoke.ChainProbeAttribute");
+    Require(zero.Constructor.GetParameters().Length == 0 &&
+        zero.NamedArguments is [{ MemberName: "Name", TypedValue.Value: "omitted" }] &&
+        one.ConstructorArguments is [{ Value: "" }] &&
+        two.ConstructorArguments is [{ Value: "" }, { Value: false }, { Value: 42 }] &&
+        two.NamedArguments is [{ MemberName: "Name", TypedValue.Value: "explicit" }],
+        "chain did not distinguish omitted fixed arguments from explicit default-valued arguments");
+    Require(Attribute("NestedChoice", "ClrPInvoke.AttributeHost+ChoiceAttribute").ConstructorArguments is [{ Value: 3 }],
+        "the sibling annotation view did not select the nested CLR attribute");
+
+    CustomAttributeData Attribute(string owner, string typeName) =>
+        CustomAttributeData.GetCustomAttributes(assembly.GetType(owner, throwOnError: true)!)
+            .Single(attribute => attribute.AttributeType.FullName == typeName);
 }
 
 static bool BooleanValue(Annotation.Types.Argument.Types.Value value) => value.IntValue != 0;

@@ -10,6 +10,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   imports see the new short names when they don't conflict; the full
   spellings remain available.
 
+- Kotlin can apply overloaded CLR attributes through one name when
+  their constructors form an unambiguous trailing-parameter chain.
+  Other overloads use explicit constructor spellings. Ordinary
+  construction still uses the original CLR constructors.
+
 - **Breaking:** supported concrete suspend callbacks now use delegates
   returning `Task` or `Task<T>` at the C# boundary, instead of opaque
   `object` slots. Rebuild .NET callers. Storing a callback does not start it.

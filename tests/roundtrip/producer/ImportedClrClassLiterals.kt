@@ -3,12 +3,13 @@ package roundtrip.annotationproperties
 import RoundtripPropertyInterop.AnnotationChoice
 import RoundtripPropertyInterop.NativeAnnotationMarshaler
 import RoundtripPropertyInterop.NativeClassSlotsAttribute
+import RoundtripPropertyInterop.NativeClassSlotsFixedTypeChoiceMode
 import System.Runtime.CompilerServices.IteratorStateMachineAttribute
 import System.Runtime.InteropServices.MarshalAsAttribute
 import System.Runtime.InteropServices.UnmanagedType
 import System.Runtime.InteropServices.VarEnum
 
-@NativeClassSlotsAttribute(ImportedClrTypeSlots::class, AnnotationChoice.Unique, Field = System.Uri::class,
+@NativeClassSlotsFixedTypeChoiceMode(ImportedClrTypeSlots::class, AnnotationChoice.Unique, Field = System.Uri::class,
     Types = [ImportedClrTypeSlots::class, System.Uri::class])
 class ImportedClrTypeSlots {
     @IteratorStateMachineAttribute(ImportedClrTypeSlots::class)

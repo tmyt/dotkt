@@ -1,3 +1,6 @@
 CLR attribute member 'Name' requires a named argument
 CLR attribute member 'Enabled' requires a named argument
 CLR attribute member 'Values' requires a named argument
+CLR attribute arguments do not select a constructor
+this type does not have a constructor
+CLR attribute argument form is only available in an annotation application

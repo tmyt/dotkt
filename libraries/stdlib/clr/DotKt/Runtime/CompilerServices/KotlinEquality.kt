@@ -2,6 +2,7 @@
 
 package DotKt.Runtime.CompilerServices
 
+import System.Diagnostics.CodeAnalysis.DynamicDependencyMemberTypesTypeNameAssemblyName as DynamicDependencyByName
 import kotlin.collections.ClrRawEnumerator
 
 @kotlin.clr.ClrTypeAlias("System.IDisposable")
@@ -199,12 +200,12 @@ private fun invokeEquality(method: StarProjectionMethod, receiver: Any, argument
 
 // The selected closed face supplies these methods. Retain only the declaring
 // interfaces' public methods, not every implementation's reflection metadata.
-@System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute(
+@DynamicDependencyByName(
     System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IDictionary`2", "System.Runtime")
 private fun mapLookupMethod(view: StarProjectionType, name: String): StarProjectionMethod =
     erasedProjectedMethod(view, name, 1)
 
-@System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute(
+@DynamicDependencyByName(
     System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IReadOnlyDictionary`2", "System.Runtime")
 private fun mapStructuralEquals(left: Any, leftView: StarProjectionType, right: Any, rightView: StarProjectionType): Boolean {
     // Common AbstractMap compares the peer's entries through this map's lookup,

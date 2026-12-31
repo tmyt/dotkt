@@ -44,7 +44,7 @@ internal class ClrInteropCheckers(session: FirSession) : FirAdditionalCheckersEx
     }
 
     override val expressionCheckers = object : ExpressionCheckers() {
-        override val annotationCallCheckers = setOf(NamedMemberChecker)
+        override val annotationCallCheckers = setOf(NamedMemberChecker, AnnotationOverloadChecker)
         override val qualifiedAccessExpressionCheckers = setOf(AnnotationOnlyConstructorChecker, WriteOnlyPropertyChecker)
     }
 
@@ -116,6 +116,22 @@ internal class ClrInteropCheckers(session: FirSession) : FirAdditionalCheckersEx
                         "CLR attribute member '${parameter.name}' requires a named argument ('${parameter.name} = ...')")
                 }
             }
+        }
+    }
+
+    private object AnnotationOverloadChecker : FirExpressionChecker<FirAnnotationCall>(MppCheckerKind.Common) {
+        context(context: CheckerContext, reporter: DiagnosticReporter)
+        override fun check(expression: FirAnnotationCall) {
+            val constructor = (expression.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirConstructorSymbol
+                ?: return
+            val plan = constructor.fir.clrAnnotationPlan() ?: return
+            val arguments = expression.argumentList as? FirResolvedArgumentList ?: return
+            val supplied = arguments.mapping.values.mapTo(hashSetOf()) { it.symbol }
+            val positions = constructor.fir.valueParameters.take(plan.arity).mapIndexedNotNull { index, parameter ->
+                index.takeIf { parameter.symbol in supplied }
+            }.toSet()
+            if (plan.select(positions) == null)
+                reporter.reportOn(expression.source, FirErrors.UNSUPPORTED, unsupportedClrAnnotationArguments)
         }
     }
 
