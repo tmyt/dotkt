@@ -7366,9 +7366,12 @@ internal static class Flags
         6 | (modality << 4) | (kind << 6)
         | (isInner ? 1 << 9 : 0) | (isValue ? 1 << 13 : 0) | (isFun ? 1 << 14 : 0)
         | (hasEnumEntries ? 1 << 15 : 0);
+    public static int DeclaredModality(int modality, int kotlinFlags) =>
+        (kotlinFlags & (int)MemberFlags.FacadeAbstract) != 0 ? 2 :
+        (kotlinFlags & (int)MemberFlags.FacadeOpen) != 0 ? 1 : modality;
+
     public static int Callable(MethodAttributes attrs, int modality, int kotlinFlags = 0, bool isInline = false) =>
-        Visibility(attrs) | (((kotlinFlags & (int)MemberFlags.FacadeAbstract) != 0 ? 2 :
-            (kotlinFlags & (int)MemberFlags.FacadeOpen) != 0 ? 1 : modality) << 4)
+        Visibility(attrs) | (DeclaredModality(modality, kotlinFlags) << 4)
         | (isInline ? 1 << 10 : 0)
         | ((kotlinFlags & (int)MemberFlags.Suspend) != 0 ? 1 << 13 : 0)
         // Kotlin 2.4 metadata Flags.IS_STATIC_FUNCTION. This is a frontend fact

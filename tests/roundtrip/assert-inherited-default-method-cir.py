@@ -56,13 +56,13 @@ imported_spec = {**native_spec, "args": [imported_carrier]}
 imported_obligation = {**obligations[0], "owner": {**imported_spec, "assembly": "System.Runtime"},
                        "params": [imported_carrier],
                        "memberRef": {**native_ref, "declaringType": imported_spec}}
-exact_owner_spec = {"t": "fqn", "name": owner + "`2", "args": [
-    {"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"}]}
+exact_owner_spec = {"t": "fqn", "name": owner + "`1", "args": [
+    {"t": "fqn", "name": "System.Object"}]}
 exact_owner = {**exact_owner_spec, "assembly": "RoundtripProducer"}
 body_ref = {**native_ref, "assembly": "RoundtripProducer",
             "declaringType": exact_owner_spec, "name": body["name"], "parameterTypes": [imported_carrier]}
 source_obligation = {**imported_obligation, "owner": exact_owner, "member": body["name"], "memberRef": body_ref}
-assert physical_type["typeParams"] == [{"name": "T"}, {"name": "$storage0"}]
+assert physical_type["typeParams"] == [{"name": "T"}]
 for name in ("ImportedGenericDefaultCollision", "ImportedIndirectGenericDefaultCollision"):
     implementation = next(item for item in consumer["types"] if item["name"] == name)
     bindings = [(method, slot) for method in implementation["methods"]
@@ -102,6 +102,7 @@ assert len(source_slots) == 1
 direct_calls = [node for node in objects(consumer) if node.get("k") == "callInstance"
                 and node.get("ownerType") == source_carrier]
 assert len(direct_calls) == 1 and direct_calls[0]["method"] == source_slots[0]["name"]
+assert direct_calls[0]["localMethodDefinitionSlot"] == source_slots[0]["localMethodDefinitionSlot"]
 assert direct_calls[0]["sig"] == [source_carrier]
 assert direct_calls[0]["calleeParams"] == [source_carrier]
 assert direct_calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}

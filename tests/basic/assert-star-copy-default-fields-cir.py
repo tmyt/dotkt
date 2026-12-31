@@ -242,8 +242,8 @@ if len(inherited_locals) != 1:
     )
 derived = next(item for item in root["types"] if item.get("name") == "DefaultArgStarDerived")
 if derived.get("base") != {"t": "fqn", "name": "DefaultArgStarBase", "args": [
-        {"t": "tv", "scope": "type", "i": 1}, {"t": "tv", "scope": "type", "i": 2}]}:
-    raise SystemExit(f"CIR: inherited construction lost B's ordinary/storage frames: {derived.get('base')!r}")
+        {"t": "tv", "scope": "type", "i": 1}]}:
+    raise SystemExit(f"CIR: inherited construction did not select B: {derived.get('base')!r}")
 logical_parameters = list(slot_payloads([(inherited_helpers[0]["params"][0], "attrs", "Parameter", inherited_helpers[0])],
                                         sys.argv[2], documents=[root]).values())
 if logical_parameters != [{"t": "fqn", "name": "DefaultArgStarDerived", "args": [

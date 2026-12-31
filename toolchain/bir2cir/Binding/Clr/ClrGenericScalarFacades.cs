@@ -234,7 +234,7 @@ sealed partial class ClrGenericScalarFacades
                 && selected.Method.DeclarationId.OrDefault() is { } id
                 && companionSignatures.TryGetValue(id, out var marker))
                 ApplyCompanionSignature(marker.Method, selected.Method);
-        var usesMaterialSlot = MaterialSlots(methods, refs);
+        var usesMaterialSlot = MaterialSlots(methods, roots, refs);
         var candidates = new List<Candidate>();
         foreach (var selected in methods)
         {

@@ -152,9 +152,11 @@ internal sealed partial class AssemblyScanner
                         {
                             // FIR omits fake overrides. A retained abstract class obligation
                             // owns a separate MethodDef even when several contracts meet.
+                            // Its Kotlin entry may be concrete to dispatch to an abstract CLR slot.
                             bool Obligation(MethodDefinitionHandle method) =>
                                 !method.IsNil && !authored.Contains(method) &&
-                                (_md.GetMethodDefinition(method).Attributes & MethodAttributes.Abstract) != 0 &&
+                                Flags.DeclaredModality(CallableModality(_md.GetMethodDefinition(method).Attributes),
+                                    _attrs.KotlinMemberFlags(method)) == 2 &&
                                 IsPublicOrProtected(_md.GetMethodDefinition(method).Attributes) &&
                                 _attrs.DeclarationIdentity(method) is { PhysicalOnly: false } &&
                                 _attrs.Member(method)?.Link?.Role is null or MethodRole.Inherited;
