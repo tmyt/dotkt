@@ -421,6 +421,11 @@ if (DefaultsKt.previous(42) != 42 || ApiKt.withDefault(42) != 42 ||
 if (!ReferenceEquals(new Box<Bound>(value).echo(value), value))
     throw new Exception("The implementation assembly did not execute.");
 
+if (DefaultsKt.relay<NativeMaterial>(new FixedBuilder()).GetType() != typeof(System.Collections.Generic.Queue<NativeMaterial>) ||
+    DefaultsKt.relayInterface<NativeMaterial>(new FixedInterfaceBuilder()).GetType() != typeof(System.Collections.Generic.Queue<NativeMaterial>) ||
+    DefaultsKt.countMaterial<NativeMaterial>() != 42)
+    throw new Exception("An ordinary CLR generic call lost its type argument or exact nominal input.");
+
 var constructed = new InvariantBox<string>("constructed");
 if (typeof(InvariantBox<string>).GetMethod("set_value", new[] { typeof(object) }) is not null)
     throw new Exception("An erased Kotlin setter must not bypass the typed property.");
@@ -729,6 +734,8 @@ static (string Type, string Attribute, string Blob)[] Placement(MetadataReader r
         .ToArray();
 }
 
+sealed class NativeMaterial : Material, InterfaceMaterial { }
+
 sealed class ClrEcho : Echo {
     public int Calls { get; private set; }
     public T echo<T>(T value) { Calls++; return value; }
@@ -782,6 +789,7 @@ inline fun <reified T, reified U> describe(): String =
 fun <T> previous(first: T, @IntroducedAt("1") second: T = first): T = second
 fun <T : Material> relay(factory: Builder<Material>): Any = System.Collections.Generic.Queue<T>()
 fun <T : InterfaceMaterial> relayInterface(factory: InterfaceBuilder<InterfaceMaterial>): Any = System.Collections.Generic.Queue<T>()
+fun <T : Material> countMaterial(): Int = 42
 private fun combine(y: Int, x: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 329) {
     check(c == 327 && d == 327 && e == 329)
@@ -817,6 +825,7 @@ inline fun <reified T, reified U> describe(): String = "unused"
 fun <T> previous(first: T): T = first
 fun <T : Material> relay(factory: Builder<Material>): Any = factory.build<T>()
 fun <T : InterfaceMaterial> relayInterface(factory: InterfaceBuilder<InterfaceMaterial>): Any = factory.build<T>()
+fun <T : Material> countMaterial(): Int = 42
 private fun combine(x: Int, y: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = a, e: Int = combine(a, b) + 1) {
     check(c == 327 && d == 3 && e == 328)

@@ -7,7 +7,8 @@ using DotKt.Cir;
 sealed partial class ClrGenericScalarFacades
 {
     sealed record SourceSlots(int Arity, TypeNode.Tv[] Parameters, TypeNode.Tv Return, int[] Reified,
-        bool CompanionExtension, bool Inherited = false, SlotDeclarationOrigin OwnerProof = null);
+        bool CompanionExtension, bool Inherited = false, SlotDeclarationOrigin OwnerProof = null,
+        IReadOnlyList<TypeNode> NominalInputs = null);
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder);
     sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker, bool OwnerScalar = false)
@@ -208,9 +209,13 @@ sealed partial class ClrGenericScalarFacades
             // also need a CLR entry when their existing CLR signature can be
             // forwarded unchanged apart from the appended runtime evidence.
             var reified = Enumerable.Range(0, parameters.Length).Where(i => parameters[i].Reified.OrDefault()).ToArray();
-            if (reified.Length == 0 && (!slots.All(Scalar) || !slots.Any(slot => slot is TypeNode.Tv))) continue;
+            var nominalInputs = reified.Length == 0 && !VirtualSlot(method) && !method.CompanionReceiver.HasValue
+                && signature.Parameters.Any(NominalInput) && signature.Parameters.All(slot => Scalar(slot) || NominalInput(slot))
+                && Scalar(signature.Return) ? signature.Parameters : null;
+            if (reified.Length == 0 && nominalInputs == null
+                && (!slots.All(Scalar) || VirtualSlot(method) && !slots.Any(slot => slot is TypeNode.Tv))) continue;
             sources.Add(id, new(parameters.Length, signature.Parameters.Select(VariableSlot).ToArray(),
-                VariableSlot(signature.Return), reified, method.CompanionReceiver.HasValue));
+                VariableSlot(signature.Return), reified, method.CompanionReceiver.HasValue, NominalInputs: nominalInputs));
         }
     }
 
@@ -260,7 +265,7 @@ sealed partial class ClrGenericScalarFacades
         ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
         IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions,
         BirTypeLowering.PhysicalTypeContext surfaceTypes,
-        Func<TypeNode, TypeNode, TypeNode> projectNominal)
+        Func<TypeNode, TypeNode, bool, TypeNode> projectNominal)
     {
         if (sources.Count == 0 && concrete.Count == 0 && staticExtensions.Count == 0) return allocatedNames;
         var methods = (from owner in Owners(roots)
@@ -299,7 +304,8 @@ sealed partial class ClrGenericScalarFacades
             var marker = companionSignatures.GetValueOrDefault(id);
             if (source.CompanionExtension && marker == null) continue;
             var surfaceName = marker?.Name ?? selected.Name;
-            var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild, runtimeKType);
+            var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild, runtimeKType,
+                surfaceTypes, projectNominal);
             if (draft == null) continue;
             draft.Method.Name = surfaceName;
             candidates.Add(new(selected, draft, marker, ownerScalar));
@@ -398,11 +404,13 @@ sealed partial class ClrGenericScalarFacades
     }
 
     static FacadeDraft Create(Owner owner, BirFunctionDeclaration target, SourceSlots source,
-        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType)
+        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
+        BirTypeLowering.PhysicalTypeContext surfaceTypes, Func<TypeNode, TypeNode, bool, TypeNode> projectNominal)
     {
         var ownerProof = source.OwnerProof;
         var frame = target.NullableRepresentationFrame.OrDefault() ??
-            (source.Reified.Length == 0 && ownerProof == null ? null : new NullableRepresentationFrame(source.Arity, []));
+            (source.Reified.Length == 0 && ownerProof == null && source.NominalInputs == null
+                ? null : new NullableRepresentationFrame(source.Arity, []));
         var originalParameters = target.Params.OrEmpty();
         var targetRows = target.TypeParams.OrEmpty();
         if ((!source.Inherited && !Eligible(owner, target, ownerScalar: ownerProof != null))
@@ -410,6 +418,8 @@ sealed partial class ClrGenericScalarFacades
             || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
             || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage)
             || originalParameters.Length != source.Parameters.Length + source.Reified.Length || !target.Ret.HasValue) return null;
+        if (!frame.Companions.Any() && source.NominalInputs == null && source.Reified.Length == 0 && ownerProof == null
+            && source.Return == null && source.Parameters.All(slot => slot == null)) return null;
 
         if (ownerProof != null)
         {
@@ -514,8 +524,17 @@ sealed partial class ClrGenericScalarFacades
 
         var targetReturn = target.Ret.Value;
         var targetSignature = originalParameters.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+        var nominal = new TypeNode[source.Parameters.Length];
+        if (source.NominalInputs is { } inputs)
+        {
+            // A nominal input proves CLR-to-Kotlin forwarding only.
+            if (projectNominal == null || VirtualSlot(target)) return null;
+            for (var i = 0; i < nominal.Length; i++)
+                if (NominalInput(inputs[i]) && (nominal[i] = projectNominal(inputs[i], targetSignature[i], true)) == null)
+                    return null;
+        }
         if (!Adaptable(source.Return, targetReturn)
-            || !source.Parameters.Zip(targetSignature, Adaptable).All(value => value)) return null;
+            || source.Parameters.Where((slot, i) => nominal[i] == null && !Adaptable(slot, targetSignature[i])).Any()) return null;
         bool Adaptable(TypeNode.Tv slot, TypeNode physical) => slot != null
             ? SignatureValueTypes.Of(physical) is TypeNode.Fqn { Name: "object" or "System.Object" } erased
                 && (ownerProof == null || erased is { LocalDefinition: not true, ProducerRelative: not true }
@@ -525,10 +544,15 @@ sealed partial class ClrGenericScalarFacades
                     && SignatureValueTypes.Of(physical) is TypeNode.Fqn or TypeNode.Fn;
 
         var parameters = originalParameters.Take(source.Parameters.Length).Select((p, i) =>
-            SurfaceParameter(p, source.Parameters[i] is { } slot ? SurfaceVariable(slot) : SignatureValueTypes.Of(targetSignature[i]))).ToArray();
+            SurfaceParameter(p, nominal[i] ?? (source.Parameters[i] is { } slot
+                ? SurfaceVariable(slot) : SignatureValueTypes.Of(targetSignature[i])))).ToArray();
+        if (source.NominalInputs is { } logicalInputs)
+            for (var i = 0; i < parameters.Length; i++)
+                if (nominal[i] != null)
+                    parameters[i].NullableFlags = NominalInputFlags(logicalInputs[i], surfaceTypes);
         var result = source.Return is { } resultSlot ? SurfaceVariable(resultSlot) : BirGraphValue.CopyType(targetReturn);
         return Forward(owner, target, refs, referenceBuild, rows, arguments, targetSignature, targetReturn,
-            parameters, result, checks, source.Parameters.Select(slot => slot != null).ToArray(), source.Return != null,
+            parameters, result, checks, source.Parameters.Select((slot, i) => slot != null || nominal[i] != null).ToArray(), source.Return != null,
             source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType())));
     }
 
@@ -567,7 +591,7 @@ sealed partial class ClrGenericScalarFacades
     }
 
     FacadeDraft ForConcrete(SelectedMethod selected, SourceDeclarationSignature signature,
-        BirTypeLowering.PhysicalTypeContext context, Func<TypeNode, TypeNode, TypeNode> project)
+        BirTypeLowering.PhysicalTypeContext context, Func<TypeNode, TypeNode, bool, TypeNode> project)
     {
         var target = selected.Method;
         var original = target.Params.OrEmpty();
@@ -578,7 +602,7 @@ sealed partial class ClrGenericScalarFacades
             if (taskCallbacks.TryGetValue((target.DeclarationId.Value, position), out var task))
                 return new(task.Slot, Task: task);
             return ProjectCallback(source, physical, context, position == signature.Parameters.Count)
-                ?? (project(source, physical) is { } nominal ? new SurfaceSlot(nominal) : null);
+                ?? (project(source, physical, position != signature.Parameters.Count) is { } nominal ? new SurfaceSlot(nominal) : null);
         }
         var slots = original.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         var projected = signature.Parameters.Select((s, i) => Slot(s, slots[i], i)).ToArray();
@@ -596,8 +620,9 @@ sealed partial class ClrGenericScalarFacades
                 NullableFlags.Convention.ClrSignature) is { } flags
                 ? OptionalField<int[]>.Of(flags) : default;
         for (int i = 0; i < parameters.Length; ++i)
-            if (projected[i] is { Conversion: not null } or { Task: not null })
-                parameters[i].NullableFlags = Flags(signature.Parameters[i], projected[i]);
+            if (projected[i] is { } slot)
+                parameters[i].NullableFlags = slot is { Conversion: not null } or { Task: not null }
+                    ? Flags(signature.Parameters[i], slot) : NominalInputFlags(signature.Parameters[i], context);
         var draft = Forward(selected.Owner, target, context.References, context.RefBuild, [], [], slots, target.Ret.Value,
             parameters, result?.Type ?? target.Ret.Value, [], projected.Select(slot => slot != null).ToArray(),
             result != null, [], projected, result);
