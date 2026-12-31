@@ -7,8 +7,9 @@ using DotKt.Cir;
 // awaiting a CLR delegate. Neither converting nor storing a value starts it.
 sealed partial class ClrGenericScalarFacades
 {
-    sealed record TaskCallback(TypeNode.Fqn Owner, TypeNode.Fqn Slot, TypeNode.Fn Delegate,
-        BirFunctionDeclaration Entry, string Constructor, BirMemberReference DelegateConstructor)
+    sealed record CallbackAdapter(TypeNode.Fqn Owner, TypeNode.Fqn Slot, TypeNode.Fn Delegate,
+        BirFunctionDeclaration Entry, string Constructor, BirMemberReference DelegateConstructor,
+        PhysicalDelegateDeclarations.WideBinding Wide = null, BirClassDefinition Adapter = null)
     {
         internal bool Export => DelegateConstructor != null;
 
@@ -17,6 +18,9 @@ sealed partial class ClrGenericScalarFacades
         internal TypeNode Annotated(TypeNode source) => source switch {
             TypeNode.Nullable n => n with { Of = Annotated(n.Of) },
             TypeNode.Oblivious o => o with { Of = Annotated(o.Of) },
+            TypeNode.Fn fn when Wide != null => Slot with {
+                Args = SignatureValueTypes.IsVoid(Delegate.Ret) ? fn.DelegateParams : [..fn.DelegateParams, fn.Ret]
+            },
             TypeNode.Fn fn when Delegate.Ret is TypeNode.Fqn task => Slot with {
                 Args = [..fn.DelegateParams, task.Args is { Length: 1 } ? task with { Args = [fn.Ret] } : task]
             },
@@ -24,7 +28,7 @@ sealed partial class ClrGenericScalarFacades
         };
     }
 
-    readonly Dictionary<(string Id, int Position), TaskCallback> taskCallbacks = new();
+    readonly Dictionary<(string Id, int Position), CallbackAdapter> taskCallbacks = new();
 
     internal void PrepareTaskCallbacks(BirFileDeclaration[] roots,
         BirTypeLowering.PhysicalTypeContext context, Func<string, string> allocateTypeName,
@@ -134,26 +138,31 @@ sealed partial class ClrGenericScalarFacades
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(lambda) } } };
     }
 
-    static IBirExpression ConvertTaskCallback(IBirExpression value, TaskCallback callback)
+    static IBirExpression ConvertCallback(IBirExpression value, CallbackAdapter callback)
     {
-        var temp = new BirVariable { Type = callback.Export ? Erased : callback.Slot,
+        var storage = callback.Wide == null ? Erased : callback.Export
+            ? callback.Adapter.Ctors.Value[0].Params.Value[0].Type.Value : callback.Entry.Ret.Value;
+        var temp = new BirVariable { Type = callback.Export ? storage : callback.Slot,
             Init = OptionalField<IBirExpression>.Of(value) };
         BirLocal Read() => new() { Binding = temp.Binding };
-        var result = callback.Export ? callback.Slot : Erased;
+        var result = callback.Export ? callback.Slot : storage;
         var entry = callback.Entry;
         IBirExpression adapted = callback.Export
             ? new BirNewBoundDelegate {
                 Recv = new BirNew { Type = callback.Owner, ConstructorDeclarationId = callback.Constructor,
-                    Args = new IBirExpression[] { Read() }, ArgTypes = new TypeNode[] { Erased } },
+                    Args = new IBirExpression[] { Read() }, ArgTypes = new TypeNode[] { storage } },
                 OwnerType = callback.Owner, CalleeOwner = callback.Owner, Method = entry.Name,
                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(entry),
-                FuncType = callback.Delegate, Sig = callback.Delegate.Params, CalleeRet = callback.Delegate.Ret, Virtual = false,
+                FuncType = (TypeNode)callback.Wide?.Slot ?? callback.Delegate, Sig = callback.Delegate.Params,
+                CalleeRet = callback.Delegate.Ret, Virtual = false,
                 DelegateCtorRef = callback.DelegateConstructor,
+                InvokeRef = callback.Wide == null ? default : OptionalField<BirMemberReference>.Of(
+                    (BirMemberReference)callback.Wide.Invoke.DeepClone()),
                 SourceClrBoundary = true,
             }
             : new BirCallStatic { Target = BirStaticTarget.Lowered(callback.Owner), Method = entry.Name,
                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(entry), TypeArgs = Array.Empty<TypeNode>(),
-                Sig = new TypeNode[] { callback.Slot }, Args = new IBirExpression[] { Read() }, Ret = Erased };
+                Sig = new TypeNode[] { callback.Slot }, Args = new IBirExpression[] { Read() }, Ret = storage };
         BirConstant Null() => new() { Type = Erased, Value = new BirLiteral.NullLiteral() };
         return new BirValueBlock { Type = result, Stmts = new IBirStatement[] { temp },
             Result = new BirConditional { Type = result, Cond = new BirBinaryOperation { Op = "==", Lhs = Read(), Rhs = Null() },

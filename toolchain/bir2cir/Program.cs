@@ -1490,11 +1490,17 @@ sealed class Pipeline
         var surfaceTypes = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: referenceBuild, isValue: isValueFqn,
             localTypes: physicalPreparation.EmittedLocalTypes, nullableFrames: physicalTypeFrames,
             interfaceMarkers: valueRepresentations.InterfaceMarkers);
+        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
         declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
                 scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,
             appBuild ? (source, physical) => ClrGenericScalarFacades.Nominal(source, physical, surfaceCarriers,
-                finalCarrierTypes, surfaceTypes) : null);
+                finalCarrierTypes, surfaceTypes) : null, delegateDeclarations, generatedTypeNames.AllocateTypeName,
+            (file, adapter) => {
+                file.Types = file.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
+                suspendTransitions.PublishTypes(file, [adapter]);
+                physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);
+            });
         DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,
             suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
             descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), overrideDisplacements, declarationPhysicalNames);
@@ -1519,7 +1525,6 @@ sealed class Pipeline
         completeSourceInsert?.Invoke();
         // CLR entry points own their attribute applications, including local
         // constructor selections. Publish them before those IDs are consumed.
-        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
         clrScalarFacades.PublishVirtualBodies(captured, referenceBuild, physicalPreparation.EmittedLocalTypes, refs,
             delegateDeclarations);
         clrScalarFacades.Publish(suspendTransitions.PublishMethods);
@@ -1933,7 +1938,7 @@ sealed class Pipeline
         // and must not be fed back through those passes. The fixed synthetic file also makes the ownership visible in
         // captured CIR instead of letting ilemit manufacture an undeclared ABI from a build-mode switch.
         var physicalDefinitions = new List<CirFile>();
-        var nextLocalMethodSlot = nativeViews?.NextMethodSlot ?? 0;
+        var nextLocalMethodSlot = Math.Max(nativeViews?.NextMethodSlot ?? 0, delegateDeclarations.NextWideMethodSlot);
         if (_options.StdlibMode != BuildStdlibMode.App)
         {
             if (pendingOutput.Any(f => f.OutputName == CanonicalDelegateSynthesis.OutputName))
