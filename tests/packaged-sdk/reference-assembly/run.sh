@@ -53,6 +53,10 @@ interface Slot<T> { var <R> Cell<R>.item: T }
 interface IntSlot : Slot<Int> { abstract override var <R> Cell<R>.item: Int }
 interface Tagged : IntSlot
 inline fun supplied(get: () -> Int): Int = get() + 1
+inline fun via(block: () -> Unit): String {
+    block()
+    return describe<List<String?>?, Int?>()
+}
 @kotlin.clr.ClrField val readOnlyField: Int = 42
 EOF
 cat > "$lib/WhitespaceOwner.kt" <<'EOF'
@@ -95,6 +99,7 @@ import refprobe.Cell
 import refprobe.Tagged
 import refprobe.replaceCell
 import refprobe.supplied
+import refprobe.via
 
 fun result(): Int {
     val box = Box(Bound(41))
@@ -133,6 +138,7 @@ fun main() {
     fun next(): Cell<Int> { calls++; return Cell(17) }
     val written = replaceCell(replacement = next(), cell = kotlin.clr.byref(slot))
     check(calls == 1 && slot === written && slot.n == 17)
+    println("witness:" + via {})
 }
 EOF
 cat > "$ws/csharp/Program.cs" <<'EOF'
@@ -265,8 +271,14 @@ impl="$lib/bin/Debug/net10.0/Producer.dll"
 ref="$obj/ref/Producer.dll"; refint="$obj/refint/Producer.dll"
 # Reuse the opt-out build as a replacement implementation. Keep the original
 # declaration but reverse first reads, drop inputs and fold to a CLR constant.
+# The replacement also inspects reified evidence ignored by the original body.
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
+import kotlin.reflect.typeOf
+
+inline fun <reified T, reified U> describe(): String =
+    if (typeOf<T>() == typeOf<List<String?>?>() && typeOf<U>() == typeOf<Int?>()) "complete" else "bad"
+
 private fun combine(y: Int, x: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 329) {
     check(c == 327 && d == 327 && e == 329)
@@ -277,6 +289,9 @@ build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 cp "$impl" "$ws/replacement.dll"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
+
+inline fun <reified T, reified U> describe(): String = "unused"
+
 private fun combine(x: Int, y: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = a, e: Int = combine(a, b) + 1) {
     check(c == 327 && d == 3 && e == 328)
@@ -303,7 +318,8 @@ grep -Fxq "$klib|$ref" "$consumer_obj/frontend-references-editor.txt"
 [[ "$(sha256sum "$klib")" == "$before_projection" ]]
 exe="$ws/kotlin/bin/Debug/net10.0/Consumer.dll"
 exe_ref="$consumer_obj/ref/Consumer.dll"
-dotnet "$exe"
+dotnet "$exe" | tee "$ws/kotlin-original.log"
+grep -Fxq 'witness:unused' "$ws/kotlin-original.log"
 
 # The compiler command must reference the ref image, while both consumers copy the implementation.
 build csharp "$ws/csharp/Consumer.csproj" -p:UseSharedCompilation=false
@@ -325,6 +341,7 @@ cmp "$ref" "$refint"
 dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_ref"
 # Keep the consumer compiled against the reference image byte-for-byte.
 cp "$ws/replacement.dll" "$ws/kotlin/bin/Debug/net10.0/Producer.dll"
-dotnet "$exe"
+dotnet "$exe" | tee "$ws/kotlin-replacement.log"
+grep -Fxq 'witness:complete' "$ws/kotlin-replacement.log"
 dotnet clean "$lib/Producer.ktproj" --nologo > "$ws/clean.log" 2>&1
 [[ ! -e "$ref" && ! -e "$refint" ]]
