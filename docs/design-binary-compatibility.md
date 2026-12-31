@@ -392,6 +392,21 @@ and signatures on two interfaces do not make those declarations the same.
 If producing a typed entry displaces an implicit implementation, bind the
 selected slot explicitly; this also applies to existential interfaces.
 
+An implementation belongs to its selected slot family, even if the owner
+substitution makes a bound disappear. For example, `<R : T>` closed over
+`T = Any` does not become a new, unrelated generic customization point.
+If the family requires independent material proofs, choose its public
+contract at the family boundary; projecting just one override cannot
+satisfy that obligation. This also applies when the ancestor is imported.
+
+A covariant implementation may have a generated forwarding MethodDef
+between the selected declaration and its source body. Carry the typed
+edge on that implementation as well, whether it fills a class or interface
+slot. A subclass may reimplement an interface without overriding the
+corresponding class member. Dispatch through these two declarations must
+then reach different bodies. A type merging two inherited abstract
+declarations must not acquire an extra abstract Kotlin-only method.
+
 A public caller and an override need different proofs. A restricted
 nonvirtual entry may require `IComparable<T>` from its CLR caller. A virtual
 entry invoked from an unconstrained Kotlin MethodDef cannot: it must admit
