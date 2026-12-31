@@ -9,6 +9,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   methods and inner-class factories. Their linkage no longer includes
   the declaration's position among its siblings.
 
+- C# can use ordinary bracket syntax for supported public Kotlin member
+  `get` and `set` operators. Their original methods and override slots remain
+  callable.
+
 - Hot Reload can switch between an expression body and a block containing
   a single explicit return when the declaration and returned code still
   correspond, including retained callbacks.
