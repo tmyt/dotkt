@@ -23,11 +23,23 @@ cat > "$lib/Producer.ktproj" <<EOF
 EOF
 cat > "$lib/Api.kt" <<'EOF'
 package refprobe
+import kotlin.reflect.typeOf
 
 // A Kotlin main in a library is an ordinary method, not a PE startup method.
 fun main() = Unit
 
 fun <T> echo(value: T): T = value
+inline fun <reified T> matches(value: Any?): Boolean = value is T
+inline fun <reified T : Number> numeric(value: T): T = value
+inline fun <reified E : Enum<E>> parse(name: String): E = enumValueOf<E>(name)
+class ReifiedHost {
+    inline fun <reified T> matchesUnsignedNullableList(): Boolean {
+        val actual = typeOf<T>()
+        val expected = typeOf<System.Collections.Generic.List<UInt?>>()
+        return actual == expected && actual.hashCode() == expected.hashCode()
+    }
+}
+
 @System.Diagnostics.ConditionalAttribute("DOTKT_TRACE_TEST")
 fun <T> trace(value: T) { error("The C# compiler should have omitted this call.") }
 fun <T> withDefault(value: T, count: Int = 3): T {
@@ -155,6 +167,7 @@ fun main() {
 EOF
 cat > "$ws/csharp/Program.cs" <<'EOF'
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection.Metadata;
@@ -165,6 +178,20 @@ using refprobe;
 var description = DefaultsKt.describe<string, int?>();
 if (description != (args.Length == 0 ? "clr" : "unused"))
     throw new Exception("Unexpected reified result.");
+var ints = new List<int> { 42 };
+if (!ApiKt.matches<int?>(null) || !ApiKt.matches<int?>((object)42) ||
+    ApiKt.matches<int>(null) || ApiKt.matches<string>(null) ||
+    !ApiKt.matches<List<int>>(ints) || ApiKt.matches<List<string>>(ints))
+    throw new Exception("CLR reified runtime tests lost nullability or closed type identity.");
+if (ApiKt.parse<DayOfWeek>("Monday") != DayOfWeek.Monday || ApiKt.numeric(42) != 42)
+    throw new Exception("A valid bounded argument did not reach the Kotlin body.");
+try {
+    ApiKt.numeric("not a number");
+    throw new Exception("An erased Kotlin bound was ignored.");
+} catch (ArgumentException) { }
+var host = new ReifiedHost();
+if (!host.matchesUnsignedNullableList<List<uint?>>() || host.matchesUnsignedNullableList<List<uint>>())
+    throw new Exception("CLR and Kotlin reflected closed types disagree.");
 
 // Evaluator results must not cancel the variance of the declared inputs.
 if (!typeof(Source<object>).IsAssignableFrom(typeof(Source<string>)) ||

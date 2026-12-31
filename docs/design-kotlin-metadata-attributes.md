@@ -757,7 +757,12 @@ For a public static or final method with a scalar CLR projection, the ordinary
 For example, C# calls `DefaultsKt.describe<string, int?>()`. The wrapper
 forwards to the selected Kotlin definition and supplies evidence for **all**
 of its reified parameters, including those ignored by the current body.
-The wrapper is not a second Kotlin overload.
+The wrapper is not a second Kotlin overload. An unchanged constructed or
+delegate parameter can also pass through the wrapper when no representation
+slots need rebasing. This does not itself make an erased delegate typed.
+An extension group's signature tracks the selected executable entry,
+including its actual constraints; the group has no body from which to
+derive witness demand.
 
 Only runtime type arguments are available at that boundary. Nullable reference
 annotations do not survive as distinct CLR types: `string` and `string?` both

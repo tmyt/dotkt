@@ -66,7 +66,18 @@ pass just its type arguments and values. For example, call
 `int?` admits null; `string` and `string?` both mean a non-null Kotlin String
 because CLR type arguments do not retain nullable reference annotations.
 A foreign generic type keeps its CLR arguments, not Kotlin use-site variance.
-For Kotlin-specific type projections, call from Kotlin.
+For a constructed DotKt type the CLR token does not identify which arguments
+are Kotlin arguments, so the reflected type omits them. For Kotlin-specific
+type projections, call from Kotlin.
+
+- `T : Any` projects as C# `notnull`. This is a nullable-analysis constraint,
+  not a runtime guard or a restriction to reference types.
+- For `E : Enum<E>`, the C# entry accepts CLR enums (`where E : struct, Enum`).
+  Use the Kotlin entry for class-based rich enums.
+- A bound such as `T : Number` has no equivalent CLR base class. Where Kotlin
+  provides an exact runtime type test, the reified entry checks the type
+  argument before executing the body. For example, `numeric<int>(42)` works;
+  `numeric<string>("text")` compiles in C# but throws `ArgumentException`.
 
 ## Collections use BCL storage and Kotlin type metadata
 

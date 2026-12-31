@@ -1124,16 +1124,27 @@ static void VerifySourceVariance(string implementation, string reference, string
 
 static void VerifyDefaultWitnessContract(string producerPath, string consumerPath)
 {
-    static void Check(string path, string facade, Dictionary<string, string[]> expected)
+    static void Check(string path, string facade, Dictionary<string, string[]> expected, params string[] projected)
     {
         using var stream = File.OpenRead(path);
         using var pe = new PEReader(stream);
         var md = MetadataAttributes.ReadImage(pe);
         var type = md.TypeDefinitions.Single(handle => DefinitionName(md, handle) == facade);
+        var metadata = new MetadataAttributes(md);
+        var methods = md.GetTypeDefinition(type).GetMethods();
         foreach (var (name, parameters) in expected)
         {
-            var handle = md.GetTypeDefinition(type).GetMethods().Single(candidate =>
-                md.GetString(md.GetMethodDefinition(candidate).Name) == name);
+            var handle = methods.Single(candidate => md.StringComparer.Equals(md.GetMethodDefinition(candidate).Name, name));
+            if (projected.Contains(name))
+            {
+                CheckParameters(handle, name, parameters[..^1]);
+                handle = methods.Single(candidate => metadata.DeclarationIdentity(candidate)?.DistinctName == name);
+            }
+            CheckParameters(handle, name, parameters);
+        }
+
+        void CheckParameters(MethodDefinitionHandle handle, string name, string[] parameters)
+        {
             var actual = md.GetMethodDefinition(handle).GetParameters()
                 .Select(parameter => md.GetParameter(parameter))
                 .Where(parameter => parameter.SequenceNumber > 0)
@@ -1148,7 +1159,7 @@ static void VerifyDefaultWitnessContract(string producerPath, string consumerPat
         ["matchesDefault"] = new[] { "item", "block", "dotkt$nullableWitness$0" },
         ["ordinaryDefault"] = new[] { "item", "block", "dotkt$nullableWitness$0" },
         ["nullDefault"] = new[] { "block", "dotkt$nullableWitness$0" },
-    });
+    }, "ordinaryDefault", "nullDefault");
     Check(consumerPath, "roundtriptests.defaultwitness.DefaultWitnessDemandTestsKt", new()
     {
         ["ordinaryForward"] = new[] { "item", "dotkt$nullableWitness$0" },

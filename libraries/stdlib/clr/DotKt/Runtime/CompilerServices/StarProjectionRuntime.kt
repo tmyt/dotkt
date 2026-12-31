@@ -148,6 +148,15 @@ internal interface StarProjectionType {
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "FullName")
     val fullName: String?
 
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Name")
+    val name: String
+
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Namespace")
+    val namespace: String?
+
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "DeclaringType")
+    val declaringType: StarProjectionType?
+
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Module")
     val module: StarProjectionModule
 

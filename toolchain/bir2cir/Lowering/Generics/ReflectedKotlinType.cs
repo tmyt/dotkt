@@ -135,15 +135,24 @@ static class ReflectedKotlinType
             _ => throw new InvalidOperationException($"No Kotlin reflected classifier for {core}"),
         };
         var projection = helpers.StdlibClassifier(ProjectionName);
-        var classifierType = new TypeNode.Nullable(helpers.StdlibClassifier("kotlin.reflect.KClassifier"));
-        return Call("reflectedType", [String, classifierType, Boolean, new TypeNode.Array(projection)],
-            [new BirConstant { Type = String, Value = new BirLiteral.TextLiteral(name) },
-             classifier == null ? new BirConstant { Type = classifierType, Value = new BirLiteral.NullLiteral() }
-             : new BirClassReference { Type = RepresentationLiteral(core, helpers.References)
+        var classifierHead = helpers.StdlibClassifier("kotlin.reflect.KClassifier");
+        var classifierType = new TypeNode.Nullable(classifierHead);
+        var token = classifier == null ? (IBirExpression)new BirConstant { Type = classifierType, Value = new BirLiteral.NullLiteral() }
+            : new BirClassReference { Type = RepresentationLiteral(core, helpers.References)
                 ?? CollectionLiteral(core, helpers.References) ?? selectClassifier?.Invoke(classifier) ?? classifier,
-                KotlinClassifierRef = true },
-             new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) },
-             new BirNewArray { Elem = projection, Elems = projections ?? arguments.Select(Project).ToArray() }],
+                KotlinClassifierRef = true };
+        var markedNullable = new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) };
+        var argumentTypes = new TypeNode.Array(projection);
+        var argumentValues = new BirNewArray { Elem = projection, Elems = projections ?? arguments.Select(Project).ToArray() };
+        // A selected CLR declaration has a token-based display name. A Kotlin
+        // declaration may merely share its storage; keep its own source name.
+        if (core is TypeNode.Fqn { Assembly: not null, KotlinAssembly: null } scoped
+            && helpers.References?.FindSelectedType(scoped) is { } definition
+            && !ReferenceMetadataReader.IsDotKtEmittedAssembly(definition.Assembly))
+            return Call("reflectedNativeType", [classifierHead, Boolean, argumentTypes],
+                [token, markedNullable, argumentValues], helpers.StdlibClassifier(KTypeName));
+        return Call("reflectedType", [String, classifierType, Boolean, argumentTypes],
+            [new BirConstant { Type = String, Value = new BirLiteral.TextLiteral(name) }, token, markedNullable, argumentValues],
             helpers.StdlibClassifier(KTypeName));
 
         IBirExpression Project(TypeNode argument) => argument switch {

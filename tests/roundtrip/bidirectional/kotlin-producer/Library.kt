@@ -135,6 +135,9 @@ companion fun BidirectionalStaticAlpha.answer(): Int = 42
 companion fun BidirectionalStaticAlpha.answer(value: Int): Int = 40 + value
 companion fun BidirectionalStaticBeta.answer(): Int = 84
 companion fun <T : Comparable<T>> BidirectionalStaticAlpha.echo(value: T): T = value
+companion inline fun <reified T : Any> BidirectionalStaticAlpha.hasExactClass(value: T): Boolean = value::class == T::class
+companion inline fun <reified T> BidirectionalStaticAlpha.sameList(value: System.Collections.Generic.List<T>, other: Any): Boolean =
+    value === other
 companion inline fun BidirectionalStaticAlpha.compute(block: () -> Int): Int = block()
 internal companion fun BidirectionalStaticAlpha.internalAnswer(): Int = 9
 private companion fun BidirectionalStaticAlpha.privateAnswer(): Int = 11
