@@ -49,6 +49,13 @@ A genuinely incompatible product line would need an explicit new identity,
 migration and release decision. No automatic escape on minor/major bumps.
 Once a stable baseline exists, previews exercise it but never become baselines.
 
+**Migration evidence, not a gate.** Compare representative 0.9.45 programs
+with the candidate to estimate disruption. Distinguish running an unchanged
+client, importing an existing library and rebuilding from source. Investigate
+unexpected differences; fix defects in the candidate contract, not differences
+solely because 0.9.45 behaved differently. Do not add legacy readers or pin
+0.9.45 output in the compatibility suite.
+
 The contract covers supported managed binaries and their use as inputs to a
 fresh supported publish (including trimming/AOT where supported). It is not an
 in-place patching promise for a linked, trimmed, single-file or native executable,
