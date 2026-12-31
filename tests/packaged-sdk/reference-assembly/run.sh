@@ -27,7 +27,16 @@ package refprobe
 // A Kotlin main in a library is an ordinary method, not a PE startup method.
 fun main() = Unit
 
-open class Bound(val number: Int)
+fun <T> echo(value: T): T = value
+@System.Diagnostics.ConditionalAttribute("DOTKT_TRACE_TEST")
+fun <T> trace(value: T) { error("The C# compiler should have omitted this call.") }
+fun <T> withDefault(value: T, count: Int = 3): T {
+    check(count == 3)
+    return value
+}
+open class Bound(val number: Int) {
+    fun <A, B> second(first: A, second: B): B = second
+}
 class Box<T : Bound>(val value: T) {
     fun echo(other: T = value): T = other
     companion object Named { fun named(): Int = 19 }
@@ -102,7 +111,9 @@ import refprobe.supplied
 import refprobe.via
 
 fun result(): Int {
-    val box = Box(Bound(41))
+    val value = Bound(41)
+    check(refprobe.echo(value) === value && refprobe.echo<Int?>(null) == null)
+    val box = Box(value)
     // Without the inline carrier on the reference image, this return is illegal.
     supplied { return box.echo().number + 1 }
     return 0
@@ -123,6 +134,7 @@ fun main() {
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
+    check(refprobe.previous(42) == 42)
     check((object : refprobe.Source<String> {}).collect())
     check((object : refprobe.Sink<String> {}).put(System.Collections.Generic.List<String>()))
     check(Box.Named.named() + Box.marker() == 42)
@@ -149,14 +161,25 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using refprobe;
 
+// CLR type arguments are the only evidence a C# caller supplies.
+var description = DefaultsKt.describe<string, int?>();
+if (description != (args.Length == 0 ? "clr" : "unused"))
+    throw new Exception("Unexpected reified result.");
+
 // Evaluator results must not cancel the variance of the declared inputs.
 if (!typeof(Source<object>).IsAssignableFrom(typeof(Source<string>)) ||
     !typeof(Sink<string>).IsAssignableFrom(typeof(Sink<object>)))
     throw new Exception("A default evaluator invalidated interface variance.");
 var value = new Bound(42);
+ApiKt.trace(42);
+if (DefaultsKt.previous(42) != 42 || ApiKt.withDefault(42) != 42 ||
+    ApiKt.echo(42) != 42 || ApiKt.echo<int?>(null) != null || ApiKt.echo<int?>(42) != 42 ||
+    !ReferenceEquals(ApiKt.echo(value), value) || value.second("first", 42) != 42)
+    throw new Exception("The CLR generic entry did not preserve its source argument.");
 if (!ReferenceEquals(new Box<Bound, Bound>(value).echo(value), value))
     throw new Exception("The implementation assembly did not execute.");
 
+if (args.Length == 0) return; // Same client, replacement implementation only.
 using var stream = File.OpenRead(args[0]);
 using var pe = new PEReader(stream);
 var md = pe.GetMetadataReader();
@@ -277,8 +300,13 @@ package refprobe
 import kotlin.reflect.typeOf
 
 inline fun <reified T, reified U> describe(): String =
-    if (typeOf<T>() == typeOf<List<String?>?>() && typeOf<U>() == typeOf<Int?>()) "complete" else "bad"
+    when {
+        typeOf<T>() == typeOf<List<String?>?>() && typeOf<U>() == typeOf<Int?>() -> "complete"
+        typeOf<T>() == typeOf<String>() && typeOf<U>() == typeOf<Int?>() -> "clr"
+        else -> "bad"
+    }
 
+fun <T> previous(first: T, @IntroducedAt("1") second: T = first): T = second
 private fun combine(y: Int, x: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 329) {
     check(c == 327 && d == 327 && e == 329)
@@ -292,6 +320,7 @@ package refprobe
 
 inline fun <reified T, reified U> describe(): String = "unused"
 
+fun <T> previous(first: T): T = first
 private fun combine(x: Int, y: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = a, e: Int = combine(a, b) + 1) {
     check(c == 327 && d == 3 && e == 328)
@@ -343,5 +372,7 @@ dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_r
 cp "$ws/replacement.dll" "$ws/kotlin/bin/Debug/net10.0/Producer.dll"
 dotnet "$exe" | tee "$ws/kotlin-replacement.log"
 grep -Fxq 'witness:complete' "$ws/kotlin-replacement.log"
+cp "$ws/replacement.dll" "$ws/csharp/bin/Debug/net10.0/Producer.dll"
+dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll"
 dotnet clean "$lib/Producer.ktproj" --nologo > "$ws/clean.log" 2>&1
 [[ ! -e "$ref" && ! -e "$refint" ]]

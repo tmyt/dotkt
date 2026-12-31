@@ -21,6 +21,7 @@ static partial class CompanionExtensionBinding
         SourceDeclarationSignatures signatures, NullableWitnessDemand witnesses)
     {
         var bindings = new Dictionary<string, Binding>(StringComparer.Ordinal);
+        var staticMethods = new List<StaticMethodPair>();
         ExtensionMarker marker = null;
         var localTypes = roots.SelectMany(root => root.Types.OrEmpty()).Where(type => type.Name.HasValue)
             .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
@@ -59,12 +60,12 @@ static partial class CompanionExtensionBinding
             foreach (var (receiver, group) in groups)
             {
                 marker ??= new ExtensionMarker(refs.RuntimeCapabilities.ExtensionMarkerConstructor());
-                MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker);
+                MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker, staticMethods);
             }
         }
         MaterializeExtensionIndexers(roots, localTypes, refs, signatures, witnesses, ref marker);
         foreach (var root in roots) RewriteUses(root, bindings, refs);
-        return new LocalIndex(bindings, marker is { Constructor: null });
+        return new LocalIndex(bindings, marker is { Constructor: null }, staticMethods);
     }
 
     static void BindDeclaration(string owner, BirFunctionDeclaration declaration, Dictionary<string, Binding> bindings)
@@ -85,7 +86,8 @@ static partial class CompanionExtensionBinding
 
     static void MaterializeCSharp14Members(BirFileDeclaration root, string semanticOwner, string receiver,
         ExtensionGroup declarations, Dictionary<string, Binding> bindings,
-        IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs, ExtensionMarker markerAttribute)
+        IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs, ExtensionMarker markerAttribute,
+        List<StaticMethodPair> staticMethods)
     {
         var movedProperties = new Dictionary<string, BirPropertyDeclaration>(StringComparer.Ordinal);
         if (declarations.Accessors.Count != 0)
@@ -140,6 +142,8 @@ static partial class CompanionExtensionBinding
                 AddBinding(bindings, DeclarationKey(functionId), new Binding(coreName, new TypeNode.Fqn(containerName)), semanticOwner, name);
             var signature = Signature(refs, declaration, name, markerAttribute.Apply(markerSimple), specialName: false);
             signatures.Add(signature);
+            if (arity == 0 && declaration.DeclarationId.OrDefault() is { } implementationId)
+                staticMethods.Add(new(implementationId, RuntimeMethodDefinitions.IdentityOf(signature)));
             declaration.Name = coreName;
             RemoveCompanionFacts(declaration);
             implementations.Add(declaration);

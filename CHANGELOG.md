@@ -5,6 +5,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- C# can infer the type argument of supported scalar generic methods, e.g.
+  `echo(42)` or `echo<string>("text")`. **Breaking:** rebuild callers that
+  supplied extra CLR arguments. Check overload resolution when recompiling:
+  the typed method now participates in inference and may win over an
+  `object` overload or an inherited member.
+
 - Keep generated default-argument methods callable when a library changes
   which earlier arguments a default reads, their evaluation order, or whether
   the default is a constant.
