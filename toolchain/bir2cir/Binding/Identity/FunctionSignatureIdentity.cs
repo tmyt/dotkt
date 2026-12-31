@@ -27,7 +27,8 @@ static class FunctionSignatureIdentity
                 // A generic dispatch stub can fail to load even a closed Func
                 // TypeSpec in modopt. Keep an open declaration discriminator,
                 // including for overloads introduced by a different owner.
-                parameter.FunctionSignatureType = generic && parameter.NominalParameterSignatureIdentity.HasValue
+                parameter.FunctionSignatureType = (generic || FunctionValueRepresentation.ContainsWideFunction(signature))
+                    && parameter.NominalParameterSignatureIdentity.HasValue
                     ? parameter.NominalParameterSignatureIdentity.Value : BirGraphValue.CopyType(signature);
             }
         }
@@ -60,6 +61,7 @@ static class FunctionSignatureIdentity
     internal static TypeNode DeclarationType(TypeNode type) => type switch
     {
         TypeNode.Fqn { Name: FunctionPointerVocabulary.Pointer } => type,
+        TypeNode.Fn fn when BirTypeLowering.IsWideFunction(fn) => fn,
         TypeNode.Fn { Suspend: false } fn => BirTypeLowering.PhysicalDelegate(
             DeclarationType(BirTypeLowering.DelegateReturnSlot(fn)),
             fn.Params.Select(DeclarationType).ToArray(),

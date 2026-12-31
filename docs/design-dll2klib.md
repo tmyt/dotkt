@@ -428,7 +428,7 @@ reference set. A conversion consults the defining assembly metadata only when a
 referenced delegate requires it. Cross-assembly delegate definitions therefore
 influence incremental staleness without becoming KLIB manifest dependencies.
 
-See [function-value carriers and arity limits](dotkt-semantics.md#8e-bis-ordinary-kotlin-function-values-use-identity-preserving-delegate-carriers).
+See [function-value carriers by arity](dotkt-semantics.md#8e-bis-ordinary-kotlin-function-values-use-identity-preserving-carriers).
 
 ### Default arguments
 

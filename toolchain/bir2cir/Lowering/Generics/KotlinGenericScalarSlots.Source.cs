@@ -78,7 +78,11 @@ static partial class KotlinGenericScalarSlots
             if (overrides == null) return;
             var indices = projection.CallParameters(identity, overrides.Select(edge => edge.DeclarationId.OrDefault()));
             if (signature != null)
-                foreach (var index in indices) signature[index] = new TypeNode.Fqn("object");
+                foreach (var index in indices)
+                {
+                    ProjectWideCallArgument(node, signature[index], index, references);
+                    signature[index] = new TypeNode.Fqn("object");
+                }
             if (identity == null || !projection.Returns.Contains(identity)) return;
             var selected = declarations.GetValueOrDefault(identity);
             switch (node)
@@ -96,6 +100,21 @@ static partial class KotlinGenericScalarSlots
         }
         foreach (var root in roots) Calls(root);
         return projection;
+    }
+
+    static void ProjectWideCallArgument(BirGraphValue call, TypeNode parameter, int index, ReferenceMetadataIndex refs)
+    {
+        if (refs == null) return;
+        var (owner, typeArgs, actuals) = call switch {
+            BirCallStatic use => (use.CalleeOwner.OrDefault() ?? use.OwnerType.OrDefault() ?? use.Owner.OrDefault(), use.TypeArgs.OrDefault(), use.Args.OrDefault()),
+            BirCallInstance use => (use.OwnerType.OrDefault(), use.TypeArgs.OrDefault(), use.Args.OrDefault()),
+            BirConstrainedCall use => (use.Iface.OrDefault(), use.TypeArgs.OrDefault(), use.Args.OrDefault()),
+            _ => (null, null, null),
+        };
+        if (actuals == null || index >= actuals.Length) return;
+        var selected = PhysicalValueCoercion.Close(parameter, (owner as TypeNode.Fqn)?.Args, typeArgs);
+        if (FunctionValueRepresentation.WideOperandType(selected) is TypeNode.Fn function && BirTypeLowering.IsWideFunction(function))
+            actuals[index] = FunctionValueRepresentation.WideFunctionStorageCall(actuals[index], function.DelegateParams.Length, refs);
     }
 
     internal sealed partial record Projection

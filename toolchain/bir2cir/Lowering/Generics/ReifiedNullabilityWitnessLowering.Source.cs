@@ -184,10 +184,17 @@ static partial class ReifiedNullabilityWitnessLowering
             {
                 var witness = SourceWitnessFor(literalVariable, witnesses, values, refs);
                 var native = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
-                return helpers.Create(new("DotKt.Runtime.CompilerServices.ReflectionRuntimeKt", "reifiedKClass",
+                var ordinary = helpers.Create(new("DotKt.Runtime.CompilerServices.ReflectionRuntimeKt", "reifiedKClass",
                     [native, new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))],
                     [KotlinRuntimeTypeWitness.ClassifierValue(witness, refs),
                         KotlinRuntimeTypeWitness.ReflectedValue(witness, refs)], native));
+                if (refs.CompileStdlibName == null && !refs.OwnsStdlibRuntimeDeclaration(BirTypeLowering.WideFunction)) return ordinary;
+                return new BirConditional { Type = new TypeNode.Fqn("kotlin.Any"),
+                    Cond = OptionalField<IBirExpression>.Of(KotlinTypeWitness.HasWideFunctionArity(KotlinRuntimeTypeWitness.FlagsValue(witness, refs))),
+                    Then = FunctionValueRepresentation.WideFunctionClassCall(
+                        KotlinTypeWitness.WideFunctionArity(KotlinRuntimeTypeWitness.FlagsValue(witness, refs)), refs),
+                    Else = ordinary,
+                };
             }
             var tested = node switch {
                 BirCast cast when KotlinTypeWitness.NeedsWitness(cast.Tag, cast.ReifiedTypeOperand.OrDefault()) => cast.Type.OrDefault(),

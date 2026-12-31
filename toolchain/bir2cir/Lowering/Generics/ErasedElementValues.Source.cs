@@ -208,11 +208,11 @@ static partial class ErasedElementValues
                 reads[node] = scalarResult;
                 scalarReads.Add(node);
             }
-            // Ordinary function carriers return object. Retain the logical
-            // variable without extracting the caller's closed CLR witness.
+            // Both delegate and vector invocations return object. The
+            // restoration marks that result, independently of its call opcode.
             if (!location && node is BirCast restoration && restoration.FunctionValueRestoration.OrDefault()
                 && restoration.Type.OrDefault() is TypeNode.Tv functionResult
-                && restoration.E.OrDefault() is BirDelegateInvoke)
+                && restoration.E.OrDefault() is BirDelegateInvoke or BirCallInstance)
                 reads[node] = functionResult;
             if (iteratorValues != null && !location && node is BirArrayGet arrayRead
                 && Element(arrayRead.Array.OrDefault(), scope) is { } arrayElement)

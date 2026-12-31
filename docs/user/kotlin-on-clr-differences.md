@@ -1,5 +1,9 @@
 # Kotlin on the CLR — what's different from Kotlin/JVM
 
+For 23 or more parameters, a supported entry exposes a typed delegate from
+its own assembly. Pass a lambda or use `var` for a returned delegate. To pass
+it to another library, use its `Invoke` method group: the two libraries can
+define distinct delegate types even when their parameters match.
 DotKt runs real Kotlin, but it is a **.NET program**, not a JVM program wearing a mask. Where
 Kotlin's surface carries JVM-specific baggage, DotKt follows the .NET host instead — openly and
 by design. This page is the friendly tour; the canonical, exhaustive reference is

@@ -73,6 +73,10 @@ static partial class KotlinRuntimeTypeWitness
         var core = type;
         while (core is TypeNode.Nullable or TypeNode.Oblivious)
             core = core is TypeNode.Nullable nullable ? nullable.Of : ((TypeNode.Oblivious)core).Of;
+        if (core is TypeNode.Fn function && BirTypeLowering.IsWideFunction(function))
+            return CreateValue(refs, KotlinTypeWitness.ConstantValue(KotlinTypeWitness.WideFunctionFlags(function, type)),
+                new BirClassReference { Type = refs.CompilerRuntimePhysicalDeclaration(BirTypeLowering.WideFunction) },
+                new BirConstant { Type = PredicateType, Value = new BirLiteral.NullLiteral() }, reflected);
         return CreateValue(refs, KotlinTypeWitness.ConstantValue(KotlinTypeWitness.Flags(type)),
             new BirClassReference { Type = BirGraphValue.CopyType(values?.ClassifierType(core) ?? core), KotlinClassifierRef = true },
             values?.PredicateValue(core) ?? new BirConstant { Type = PredicateType, Value = new BirLiteral.NullLiteral() },

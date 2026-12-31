@@ -105,7 +105,9 @@ static partial class ExactMutableViewDispatch
                 // The direct branch also reads this explicit boxed slot. Its
                 // extra boxing cost belongs in the eventual paired benchmark;
                 // it is not hidden by guessing an unstamped argument's type.
-                var captured = new BirVariable { Type = new TypeNode.Nullable(Copy(Any)), Init = E(_arguments[index]) };
+                // This is a transport slot, not a Kotlin widening to Any. A
+                // selected function view must reach the actual member slot.
+                var captured = new BirVariable { Type = new TypeNode.Nullable(Copy(Any)), Init = E(_arguments[index]), BoxPhysical = true };
                 _postGuard.Add(captured);
                 _argumentBindings[index] = captured.Binding.Value;
             }

@@ -51,9 +51,16 @@ static class ReflectedKotlinType
                 var lowered = Lower(child);
                 if (!ReferenceEquals(child, lowered)) slot.Replace(lowered);
             });
-            if (node is BirClassReference { Type.Value: TypeNode.Fn { Reflective: true, Suspend: false } } literal)
-                literal.Type = ReflectiveCallableClassifier(references);
-            if (node is BirClassReference reference) BindKnownLiteral(reference, references);
+            if (node is BirClassReference reference)
+            {
+                if (reference.Type.OrDefault() is TypeNode.Fn fn)
+                {
+                    if (fn.Reflective == true && !fn.Suspend) reference.Type = ReflectiveCallableClassifier(references);
+                    else if (reference.ReifiedLiteral.HasValue && references != null && BirTypeLowering.IsWideFunction(fn))
+                        return FunctionValueRepresentation.WideFunctionClassCall(KotlinTypeWitness.ConstantValue(fn.DelegateParams.Length), references);
+                }
+                BindKnownLiteral(reference, references);
+            }
             return node switch {
                 BirReflectedParameter parameter => (BirGraphValue)Declared(parameter, helpers, value => value),
                 BirReflectedType reflected => (BirGraphValue)Value(reflected.Operand.Value, helpers,
@@ -137,7 +144,10 @@ static class ReflectedKotlinType
         var projection = helpers.StdlibClassifier(ProjectionName);
         var classifierHead = helpers.StdlibClassifier("kotlin.reflect.KClassifier");
         var classifierType = new TypeNode.Nullable(classifierHead);
-        var token = classifier == null ? (IBirExpression)new BirConstant { Type = classifierType, Value = new BirLiteral.NullLiteral() }
+        IBirExpression token = core is TypeNode.Fn wide && wide.Reflective != true && BirTypeLowering.IsWideFunction(wide)
+            && helpers.References is { } refs
+            ? FunctionValueRepresentation.WideFunctionClassCall(KotlinTypeWitness.ConstantValue(wide.DelegateParams.Length), refs)
+            : classifier == null ? new BirConstant { Type = classifierType, Value = new BirLiteral.NullLiteral() }
             : new BirClassReference { Type = RepresentationLiteral(core, helpers.References)
                 ?? CollectionLiteral(core, helpers.References) ?? selectClassifier?.Invoke(classifier) ?? classifier,
                 KotlinClassifierRef = true };
