@@ -521,8 +521,12 @@ sealed partial class ClrGenericScalarFacades
         var projected = signature.Parameters.Select((s, i) => Slot(s, slots[i], i)).ToArray();
         var result = Slot(signature.Return, target.Ret.Value, slots.Length);
         if (result == null && projected.All(slot => slot == null)) return null;
-        if (projected.Where((slot, i) => slot == null && !Scalar(signature.Parameters[i])).Any()
-            || result == null && !Scalar(signature.Return)) return null;
+        // A sibling array crosses this entry with its existing signature and
+        // storage. It is not an element of the delegate being adapted.
+        bool Unchanged(TypeNode type) => Scalar(type) || type is TypeNode.Array
+            or TypeNode.Nullable { Of: TypeNode.Array } or TypeNode.Oblivious { Of: TypeNode.Array };
+        if (projected.Where((slot, i) => slot == null && !Unchanged(signature.Parameters[i])).Any()
+            || result == null && !Unchanged(signature.Return)) return null;
         var parameters = original.Select((p, i) => SurfaceParameter(p, projected[i]?.Type ?? slots[i])).ToArray();
         OptionalField<int[]> Flags(TypeNode source, SurfaceSlot slot) =>
             NullableFlags.ComputeValues(slot.Task?.Annotated(source) ?? source, context.IsValue,

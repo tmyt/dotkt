@@ -33,6 +33,10 @@ fun passAction(callback: (String?) -> Unit): (String?) -> Unit = callback
 fun passOptional(callback: ((String?) -> Unit)?): ((String?) -> Unit)? = callback
 fun passNumber(callback: (Int) -> Int): (Int) -> Int = callback
 fun acceptAction(callback: (String?) -> Unit) = callback(null)
+fun visit(items: Array<String>, callback: (String?) -> Unit): Array<String> {
+    callback(items[0])
+    return items
+}
 fun makeAction(prefix: String): (String?) -> Unit = { value ->
     if (value != null) throw System.InvalidOperationException(prefix + value)
 }
@@ -455,6 +459,10 @@ static void CheckCallbacks()
     ApiKt.acceptAction(action);
     if (ApiKt.passOptional(null) is not null || !inputs.SequenceEqual(new string?[] { null, "optional", null }))
         throw new Exception("Action callbacks must preserve nullability, arguments, and call counts.");
+
+    string[] items = ["sibling"];
+    if (!ReferenceEquals(ApiKt.visit(items, action), items) || inputs.Last() != "sibling")
+        throw new Exception("An unchanged array slot must not change the callback or copy the array.");
 
     var phases = new List<Phase?>();
     Action<Phase?> phaseAction = new CallbackOwner().roundtrip(phases.Add);
