@@ -559,6 +559,22 @@ prior entries, including their default slots, for compatible evolution.
   Isolate private storage behind a private representation when legal. Never
   extend a public frame from a call graph or a private field, deduce an exact
   type from a sample value, or replace an invariant address with an object.
+- A lexical receiver and all occurrences of its binder are one unit when
+  moving a body. Move the receiver, caller-provided representations and
+  constraints together. In particular a constructor expecting `Queue<!!0>`
+  cannot accept `Queue<!0>` just because both slots were closed with the
+  same argument at run time. Use the same lifted binder at both ends, not
+  a cast. Keep referenced declarations in their own frames.
+- Choose the physical slot of a private field **before** computing public
+  frame demand. The same selected FieldDef links initializer, property
+  implementation and accesses. A field stored as `System.Array` need not
+  add a nullable owner argument just to store the array. Its allocation
+  and element operations still require the correct component. An opaque
+  slot for a native invariant construction may hold the actual closed
+  instance, never a differently constructed substitute. Preserve the
+  constructor's original store, ordering, and init-only rules. Do not use
+  this policy for address-taken storage or externally observable layout.
+  An exposed accessor still contributes its own signature.
 - An inline declaration has **two consumers**. Ordinary calls and callable
   references use the stable MethodDef contract. A selected inline expansion
   consumes its executable payload, with the parameter bindings, original
