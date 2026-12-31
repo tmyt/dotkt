@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <Target Name="CheckCompatibility" DependsOnTargets="CollectApiCompatInputs">
+    <ReadLinesFromFile File="$(ProducerReferencesFile)">
+      <Output TaskParameter="Lines" ItemName="ProducerReference" />
+    </ReadLinesFromFile>
+    <Error Condition="'@(ProducerReference)' == ''" Text="No producer references in $(ProducerReferencesFile)." />
+
+    <ItemGroup>
+      <Comparison Include="$(ProducerReferenceAssembly)">
+        <Candidate>$(ProducerImplementationAssembly)</Candidate>
+      </Comparison>
+      <Comparison Include="$(ProducerImplementationAssembly)">
+        <Candidate>$(ProducerReplacementAssembly)</Candidate>
+      </Comparison>
+    </ItemGroup>
+
+    <Message Importance="high" Text="Checking CLR compatibility: %(Comparison.Identity) -> %(Comparison.Candidate)" />
+    <!-- Check what old callers and implementers need, not equality with the candidate surface. -->
+    <Microsoft.DotNet.ApiCompat.Task.ValidateAssembliesTask
+        LeftAssemblies="%(Comparison.Identity)" RightAssemblies="%(Comparison.Candidate)"
+        LeftAssembliesReferences="@(ProducerReference, ',')" RightAssembliesReferences="@(ProducerReference, ',')"
+        RoslynAssembliesPath="$(RoslynAssembliesPath)" />
+  </Target>
+</Project>

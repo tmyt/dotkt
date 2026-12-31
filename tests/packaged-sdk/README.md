@@ -48,6 +48,14 @@ active edits, safe breakpoint relocation, refusal of ambiguous breakpoint
 moves, stepping and locals in a live
 debugger. The default gate does not download a debugger.
 
+The reference-assembly case uses the .NET SDK's ApiCompat to check the fixture's
+public and protected CLR surface from reference to implementation, then from
+implementation to replacement. This supplements the Kotlin metadata and
+unchanged-client runtime checks; it does not validate exact CLR dispatch, native
+layout, or the Kotlin publication format. This is not a general API evolution
+check: for example, ApiCompat can reject a new concrete static interface method
+even though it imposes no obligation on old implementers.
+
 The [bundled JRE case](bundled-jre.py) checks template switches, launcher
 selection, Unix permissions, and isolation with a probe launcher. The
 [JRE repository](https://github.com/tmyt/dotkt.build.jre) tests the real Temurin
