@@ -10,7 +10,7 @@ force a rebuild of the user's dependency graph.
 **Decision: retain the pipeline, do not freeze the 0.9.45 wire image.** A
 working 0.9.44 → 0.9.45 upgrade is useful evidence for that particular graph.
 It does not test replacing one dependency, or changing a private implementation
-without recompiling a caller. Three boundaries must change before the promise:
+without recompiling a caller. Four boundaries must change before the promise:
 
 1. An image-local identity lasts until that image is replaced. Publish an
    exact relocatable reference across that boundary, not a foreign row ID.
@@ -18,9 +18,10 @@ without recompiling a caller. Three boundaries must change before the promise:
    an implementation, including the meaning and order of its hidden operands.
 3. A library outlives the SDK that wrote it. Specify what is published, keep
    old readers at the import boundary, and distribute a replaceable runtime.
-
-This deliberately spends the last coordinated break on those boundaries,
-not on making ordinary C# calls prettier or on freezing internal IR.
+4. A CLR API is for ordinary callers **and implementers**, not just for another
+   DotKt compiler. A stable but unusable signature is a freeze veto. A .NET
+   caller must not choose a carrier, manufacture evidence, implement a compiler
+   protocol or manipulate a state machine.
 
 ## The promise
 
@@ -124,7 +125,7 @@ graph; the compiler host's installed runtime does not choose a target ABI.
 
 Keep the FIR-to-CLR links **inside the image**. Do not restore a global
 KotlinDeclarationIdentity attribute, an ID on every parameter, or a second
-shadow API. The current [operand writer](../toolchain/bir-common/DeclarationIdentityMetadata.cs)
+Kotlin declaration for a CLR projection. The current [operand writer](../toolchain/bir-common/DeclarationIdentityMetadata.cs)
 can persist foreign MVIDs; a row belongs to an image, not a library version.
 Use this closed reference vocabulary at publication:
 
@@ -244,6 +245,110 @@ specialization. Validate the final rows against that plan, including metadata
 and body references. Reference and implementation generation share the plan,
 not row numbers.
 
+### One declaration, two consumers
+
+The .NET projection and the Kotlin cross-module entry are roles of **one
+selected declaration**. They are both binary contracts when reachable. An
+implementation detail of the latter is not an argument of the former. Use
+one row when they coincide. Otherwise:
+
+1. Before erasure, capture the declared receiver, visibility, binders, value
+   and result types, nullability, constraints and chosen inherited slots.
+   Do not expose a promoted `@PublishedApi internal` member as source API.
+2. In `bir2cir`, project the .NET surface recursively, including types reached
+   through properties, delegates, events, bases, arrays and tasks. Preserve
+   fixed imported CLR slots. Allocate the public name (including `@ClrName`)
+   and the C# overload key first: no overload by return type, nullable
+   annotation, generic constraints or modopts alone. Give a distinct compiler
+   entry a separate generated identity, not an extra competing overload.
+3. Emit adapters against selected definitions and explicit substitutions.
+   Neither look up a method by name nor reconstruct meaning by undoing a
+   mangling rule. Give reference and implementation images the same contracts.
+   One FIR declaration links to its Kotlin entry; the CLR surface must not
+   become another Kotlin overload. Retain explicit role links only where
+   needed. Keep `ilemit` mechanical.
+4. Compiler-only cross-image rows may require CLR public access. Keep them
+   out of ordinary member lookup and completion; hiding a required argument
+   in IntelliSense is **not** an adapter. A private helper used solely by a
+   wrapper needs no public row. Neither C# source nor its emitted references
+   should need compiler-only definitions to express the operation.
+
+Roslyn's [explicit implementation forwarder](https://github.com/dotnet/roslyn/blob/main/src/Compilers/CSharp/Portable/Symbols/Synthesized/SynthesizedExplicitImplementationForwardingMethod.cs)
+pairs a contract with a selected implementation. Its [state-machine rewriter](https://github.com/dotnet/roslyn/blob/main/src/Compilers/CSharp/Portable/Lowering/StateMachineRewriter/StateMachineRewriter.cs)
+keeps the callable entry distinct from execution machinery. DotKt additionally
+needs the Kotlin entry when CLR arguments cannot convey Kotlin semantics.
+
+#### Projection inventory and acceptance criteria
+
+Audit both producer images and external source uses. Include any declaration
+reachable from a supported signature, not just top-level functions. The middle
+column describes obligations, **not** the current wire image.
+
+| Contract | Ordinary CLR use | Compiler-only detail |
+|---|---|---|
+| Owner and constructor | `new InvariantBox<string>(s)`, typed value and typed return of the same instance; enclosing binders once | Storage, nullable, non-null and element companions, projected constructors, existential views |
+| Method | Inference and `echo<string>(s)` with source constraints, named arguments and true CLR byrefs | Evidence, erased operands, separate proofs and storage parameters |
+| Defaults and metadata | CLR constants where representable, otherwise the full argument list or an unambiguous forwarding overload | Selected evaluators, masks, inline bodies, metadata carriers |
+| Virtual, abstract, interface | A derived or implementing C# type supplies one typed slot. Calls from either language reach it; `base` calls the selected base body | MethodImpl rows, exact/projected bridges, continuation and dispatch helpers |
+| Ordinary function value | Typed delegate; e.g. `(String?) -> Unit` is `Action<string?>`; a nullable callback is itself nullable | Boxed Func/KFunc or nominal function object, erasure, Unit object, invoke bridges |
+| Suspend function value | `suspend () -> Int` is `Func<Task<int>>`, not an already running task; named suspend entries retain their established Task contract | Cold invoke, continuation, sentinel, state machine and captured frame |
+| Properties, fields, events | Consistent accessor signatures, one event and a working subscribe/unsubscribe pair | Backing fields, event handles, adapter and registration machinery |
+| Reified operation | Caller supplies only the public type arguments and ordinary arguments | Complete per-binder evidence, including the descriptor needed by a future body |
+
+**Ordinary construction is not a star projection.** A closed, writable
+`Box<string>` must not require knowledge of a second storage parameter. Use
+one nominal CLR type at that boundary. A second unrelated TypeDef or a
+derived convenience type is not sufficient: an instance returned from Kotlin
+must still satisfy the public type, and reads, writes, locks and identity
+must see that instance. Put alternate storage behind the public type or an
+explicit existential view where the declared type really is projected.
+Do not promise a writable `Box<object>` in place of `Box<*>`. A read-only
+capability interface or an explicit capture operation is appropriate for a
+genuine existential. No copy-in/copy-out for byrefs or mutable aliases.
+
+**One override obligation.** Start at the selected base/interface, not the
+implementing method's current body. For a faithfully projected virtual slot
+the typed CLR slot is the external customization point. An adapter for
+Kotlin must have a concrete implementation (including an interface default
+where appropriate) reaching that slot, never a second abstract obligation.
+An exact base call must target the selected base implementation without
+re-entering the adapter. Never let an inherited specialized body bypass a CLR
+override. Where split proofs are needed even for pure Kotlin dispatch, prove
+this property for mixed-language grandchildren before declaring the shape
+supported. A wrapper for callers alone does not solve inheritance.
+
+**Delegates.** Project a concrete non-null Unit result to void; generic or
+nullable Unit is a result. Preserve outer delegate and nested nullability.
+Adapt at the boundary, retaining the Kotlin object through Kotlin paths,
+not by changing the canonical function-value ABI. Preserve delegate removal,
+exception behavior and a single evaluation. A suspend delegate starts a fresh
+cold operation per invocation via the existing Task bridge; reverse adapters
+await the selected CLR operation. Never expose a continuation, invent a
+cancellation token or swallow synchronous completion.
+
+**C# reified convention.** Supply no evidence argument at the public
+entry. Its adapter must supply the full capabilities of the corresponding
+Kotlin entry even for a constant body. Construct the CLR view from the
+actual type arguments, not a sample value. CLR primitives with a unique
+Kotlin mapping use it. Reference arguments are unmarked (non-null), including
+nested positions; C# nullable reference annotations cannot distinguish two
+instantiations. A real `Nullable<V>` has classifier V and admits null.
+This does not mean that `Nullable<V>` can replace a boxed nullable argument
+inside an invariant construction. Use exact foreign constructions for
+runtime membership, and declared parameters in order for their reflected
+arguments. Do not infer collection mutability, declaration-site projections,
+function syntax or hidden DotKt parameter roles. Preserve linked classifiers
+and only the arguments with an explicit correspondence. A full Kotlin
+descriptor passed by Kotlin must never take this path.
+
+A constraint is a reason to use a different projection, **not** to ask C#
+to choose an invisible type argument. For each family first prove that the
+conversion holds for all legal substitutions, including value types and null,
+without rebinding by name, dynamic code generation or lossy writes. Where
+the source semantics genuinely have no CLR counterpart, document the exact
+lost capability and provide a typed restricted view where possible. Missing
+implementation is not such a limitation.
+
 ### Defaults and helper inputs
 
 The current [evaluator](../toolchain/bir2cir/Metadata/DefaultEvaluatorPublishing.cs)
@@ -287,8 +392,9 @@ prior entries, including their default slots, for compatible evolution.
   type from a sample value, or replace an invariant address with an object.
 - Evidence that a callee cannot derive must cross the boundary **before it
   first needs it**. For public semantic reified parameters reserve the complete
-  existing witness capability per reified binder in source order, not just the
-  subset read by today's body. Preserve the [witness tuple](design-kotlin-metadata-attributes.md#inline-bodies-semantic-reified-and-the-nullable-witness-abi)
+  evidence capability per reified binder in source order at the Kotlin entry,
+  not just the subset read by today's body. Preserve the information in the
+  [current witness tuple](design-kotlin-metadata-attributes.md#inline-bodies-semantic-reified-and-the-nullable-witness-abi)
   (flags, classifier, optional predicate, reflected type), including the
   ability to recover the full supported type from the fourth slot even when
   the original body never used `typeOf`. Reserving an empty slot alone would
@@ -437,7 +543,9 @@ the existing equality and identity semantics. An object with multiple applicable
 wide call slots needs a projection **per selected arity/slot** retaining its
 underlying Kotlin identity, not arbitrary interface selection. Test `is`,
 casts, callable equality, variance, erased overloads and `Any` round trips.
-C# sees the physical variadic ABI, not a fabricated generic signature.
+The variadic protocol is a compiler contract. A .NET caller needs a typed
+delegate, including a generated delegate beyond the platform delegate arity;
+if a signature cannot be adapted faithfully it has no such projection.
 The existing [view factory](../libraries/stdlib/clr/DotKt/Runtime/CompilerServices/NominalFunction.kt)
 returns a delegate. Do not add a required slot to narrow-only implementers.
 Give nominal wide sources a separate optional view factory returning
@@ -516,6 +624,18 @@ edit in the same process. Keep rejection of ambiguous edits. Do not turn
 debug-session correspondence or private PDB data into a stable library key.
 
 ## 6. The release oracle
+
+**Source gate before substitution.** Compile ordinary C# against the reference
+image without reflection, dynamic, compiler-specific arguments or generated
+helpers. Exercise construction, returned-object identity, inferred and explicit
+type arguments, subclassing, interface implementation, method groups, callbacks
+and real suspension. Use an ordinary Kotlin consumer against the same producer
+and call *into* the C# implementations. Check there is only one Kotlin overload
+per source declaration. Tests inspecting a carrier or helper are protocol tests;
+they cannot stand in for these clients. A fixture spelling the expected hidden
+parameter list in normal C# is evidence of a gap, not a public API baseline.
+Keep the same C# and Kotlin clients, derived type and implementer for the
+replacement run. Validate return types, identity and dispatch, not just loads.
 
 A passing same-SDK rebuild is not a compatibility result. Maintain **two
 independent baselines**: immutable output from the first stable writer of
