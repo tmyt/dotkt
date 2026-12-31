@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -68,6 +69,16 @@ internal static class CarrierAbiDeltaInspector
         }
 
         var facade = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == "compression.LibraryKt");
+        var firLinks = attributes.ReadDeclarations().Parts.Where(part => part.PackageName == "compression")
+            .SelectMany(part => new FirCallableTypes(part.Message).Links()).ToArray();
+        MethodDefinitionHandle FirFunction(string name)
+        {
+            var link = firLinks.Single(link => link.Types.Name == name && link.Types.AccessorKind == null);
+            var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(link.Operand);
+            Require(md.GetMethodDefinition(method).GetDeclaringType() == facade, $"FIR linked {name} to the wrong owner");
+            return method;
+        }
+
         var plain = Type("Plain");
         var callback = Type("Callback");
         foreach (var method in new[] { ".ctor", "unchanged", "get_number", "get_label", "set_label", "get_saved", "set_saved" }
@@ -87,12 +98,29 @@ internal static class CarrierAbiDeltaInspector
 
         foreach (var (name, index) in new[] { ("onlyBound", 0), ("mixedBounds", 1), ("checkedIdentity", 0) })
         {
-            var method = Methods(facade, name).Single();
+            var method = FirFunction(name);
             Require(Delta(method)?.Bounds == null &&
                     attributes.Member(method)?.Bounds?.GetValueOrDefault(index) is [TypeNode.Fqn { Name: "compression.LocalBound" }],
                 $"{name} must get its method bound from FIR");
         }
-        var arrayIdentity = Methods(facade, "arrayIdentity").Single();
+
+        // The callable linked from FIR owns the Kotlin bound. The public CLR
+        // projection owns a distinct CLI signature, not a copy of the FIR link.
+        var source = FirFunction("checkedIdentity");
+        NoSlotDeltas(source);
+        var projection = Methods(facade, "checkedIdentity").Single();
+        var definition = md.GetMethodDefinition(projection);
+        var signature = NativeSignatureReader.Declaration(md, projection);
+        Require(projection != source && attributes.DeclarationIdentity(projection) == null && Delta(projection) == null &&
+                (definition.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public &&
+                signature.GenericParameterCount == 1 &&
+                signature.ParameterTypes is [TypeNode.Tv { Scope: "method", I: 0 }, _] &&
+                signature.ReturnType is TypeNode.Tv { Scope: "method", I: 0 } &&
+                md.GetGenericParameter(definition.GetGenericParameters().Single()).GetConstraints()
+                    .Select(handle => md.GetGenericParameterConstraint(handle).Type).SequenceEqual([Type("LocalBound")]),
+            "checkedIdentity must expose a separate CLR projection with its CLI bound and no FIR delta");
+
+        var arrayIdentity = FirFunction("arrayIdentity");
         foreach (var sequence in new[] { 0, 1 })
             Require(attributes.WithDirectSlot(null, arrayIdentity, sequence)?.Exact is
                     TypeNode.Array { Elem: TypeNode.Tv { Scope: "method", I: 0 } },
@@ -104,7 +132,7 @@ internal static class CarrierAbiDeltaInspector
             if (Delta(method)?.Callable is { } callable)
                 Require(callable != new DeclarationIdentityMetadata(callable.Id), "empty callable delta");
 
-        var lookup = Methods(facade, "lookup").Single();
+        var lookup = FirFunction("lookup");
         Require(Delta(lookup)?.Callable is { Reified: null, NullableFrame: { SourceArity: 1, PhysicalArity: 2 } } &&
                 attributes.DeclarationIdentity(lookup)?.Reified is [0] && attributes.PhysicalMemberFrame(lookup).MethodArity == 2,
             "lookup must keep the physical representation frame and get its reified declaration from FIR");

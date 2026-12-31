@@ -206,7 +206,7 @@ class UncheckedGenericCastReturnTests {
 
         val method = Type.GetType("UncheckedGenericCastReturnTestsKt")!!
             .GetMethod("throughNestedClosure")!!
-        assertEquals("System.Object", method.ReturnType.FullName)
+        assertEquals(method.GetGenericArguments().single(), method.ReturnType)
     }
 
     @TestAttribute
@@ -216,6 +216,6 @@ class UncheckedGenericCastReturnTests {
 
         val method = Type.GetType("UncheckedGenericCastReturnTestsKt")!!
             .GetMethod("throughNestedSam")!!
-        assertEquals("System.Object", method.ReturnType.FullName)
+        assertEquals(method.GetGenericArguments().single(), method.ReturnType)
     }
 }
