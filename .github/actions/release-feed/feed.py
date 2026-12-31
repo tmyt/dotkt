@@ -8,12 +8,17 @@ from xml.etree import ElementTree as ET
 
 def dependencies(root):
     sdk = json.loads((root / "global.json").read_text())["msbuild-sdks"]["DotKt.Sdk"]
-    yield "dotkt", sdk, ["DotKt.Sdk", "DotKt.Sdk.Mpp", "DotKt.Toolchain", "DotKt.Stdlib"]
+    yield "tmyt/dotkt", f"v{sdk}", sdk, ["DotKt.Sdk", "DotKt.Sdk.Mpp", "DotKt.Toolchain", "DotKt.Stdlib"]
     props = ET.parse(root / "Directory.Build.props")
-    for name, repo in [("AtomicFU", "dotktx.atomicfu"), ("Coroutines", "dotktx.coroutines")]:
-        pin = props.findtext(f"PropertyGroup/DotKtX{name}Version")
+    for prop, repo, tag_prefix, package in [
+        ("DotKtXAtomicFUVersion", "tmyt/dotktx.atomicfu", "v", "DotKtX.AtomicFU"),
+        ("DotKtXAtomicFUCompilerVersion", "tmyt/dotktx.atomicfu", "compiler-v", "DotKtX.AtomicFU.Compiler"),
+        ("DotKtXCoroutinesVersion", "tmyt/dotktx.coroutines", "v", "DotKtX.Coroutines"),
+    ]:
+        pin = props.findtext(f"PropertyGroup/{prop}")
         if pin:
-            yield repo, pin.strip("[]"), [f"DotKtX.{name}"]
+            version = pin.strip("[]")
+            yield repo, f"{tag_prefix}{version}", version, [package]
 
 
 def add_feed(config, feed, names):
@@ -42,9 +47,9 @@ def main():
     feed.mkdir()
     roots = [Path(line) for line in os.environ["PROJECTS"].splitlines() if line]
     names = []
-    for repo, version, ids in dependencies(roots[0]):
+    for repo, tag, version, ids in dependencies(roots[0]):
         patterns = [arg for name in ids for arg in ("--pattern", f"{name}.{version}.nupkg")]
-        subprocess.run(["gh", "release", "download", "v" + version, "--repo", "tmyt/" + repo,
+        subprocess.run(["gh", "release", "download", tag, "--repo", repo,
                         "--dir", feed, *patterns], check=True)
         names.extend(ids)
     for root in roots:
