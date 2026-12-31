@@ -141,7 +141,7 @@ static class ReflectedKotlinType
              classifier == null ? new BirConstant { Type = classifierType, Value = new BirLiteral.NullLiteral() }
              : new BirClassReference { Type = RepresentationLiteral(core, helpers.References)
                 ?? CollectionLiteral(core, helpers.References) ?? selectClassifier?.Invoke(classifier) ?? classifier,
-                KotlinClassifierRef = helpers.References?.UnsignedView(core) != null ? OptionalField<bool>.Of(true) : default },
+                KotlinClassifierRef = true },
              new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) },
              new BirNewArray { Elem = projection, Elems = projections ?? arguments.Select(Project).ToArray() }],
             helpers.StdlibClassifier(KTypeName));
@@ -157,21 +157,47 @@ static class ReflectedKotlinType
 
     // Capture the Kotlin shape before representation passes rewrite the caller's type arguments.
     // Class literals and variable leaves then flow through the same passes as a direct typeOf.
-    internal static void CaptureCalls(BirFileDeclaration root, NullableWitnessDemand reflected, SourceHelperBinder helpers)
+    internal static void CaptureCalls(BirFileDeclaration root, NullableWitnessDemand reflected, SourceHelperBinder helpers,
+        ReflectedDeclarationParameters declarations)
     {
-        if (reflected == null) return;
-        root.Visit(node => {
+        Walk(root, new(null, null, null, null, declarations));
+        void Walk(BirGraphValue node, ReflectedDeclarationParameters.Scope scope)
+        {
+            if (node is IBirExecutablePayload) return;
+            if (node is BirLocalFunction local)
+            {
+                var source = local.Decl.Value;
+                var declaration = local.Binders.HasValue ? new ReflectedDeclarationParameters.Declaration(
+                    null, null, source.TypeParams.Value, Binders: local.Binders.Value) : null;
+                local.Binders = default;
+                source.VisitChildren(child => Walk(child, scope with { Method = declaration }));
+                return;
+            }
+            if (node is IBirTypeDeclaration type)
+            {
+                scope = new(null, null, declarations.Type(type.Name.OrDefault()), null, declarations);
+                if (type is BirClassDefinition cls) cls.DeclaredTypeParameterCount = default;
+            }
+            if (node is BirFunctionDeclaration method)
+                scope = scope with { Method = declarations.Method(method.DeclarationId.OrDefault()) };
+            if (node is BirClosureDefinition or BirNewSuspendLambda) scope = new(null, null, null, null, declarations);
+            node.VisitChildren(child => Walk(child, scope));
             if (node is not (BirCallStatic or BirCallInstance or BirConstrainedCall)
                 || node.DeclarationIdentityFact.OrDefault() is not string id
                 || reflected.Indices(id) is not { Length: > 0 } indices) return;
             var arguments = node.ApplicationTypeArguments.Value;
-            var shapes = indices.Select(i => Value(arguments[i], helpers)).ToArray();
+            // Resolve declared variables before lifting or inline substitution
+            // changes the lexical frame. Reified leaves still bind at the use.
+            IBirExpression Leaf(TypeNode.Tv tv, bool nullable) => scope.IsDeclared(tv)
+                ? scope.Value(tv, nullable, helpers)
+                : Value(nullable ? new TypeNode.Nullable(tv) : tv, helpers);
+            var shapes = indices.Select(i => Value(arguments[i], helpers, Leaf)).ToArray();
             switch (node) {
                 case BirCallStatic call: call.ReflectedArguments = shapes; break;
                 case BirCallInstance call: call.ReflectedArguments = shapes; break;
                 case BirConstrainedCall call: call.ReflectedArguments = shapes; break;
             }
-        });
+        }
     }
 
     internal static IBirExpression[] TakeCallShapes(BirGraphValue node)
@@ -218,11 +244,15 @@ static class ReflectedKotlinType
     static (string, TypeNode, TypeNode[]) Function(TypeNode.Fn fn, ReferenceMetadataIndex references)
     {
         var arguments = (fn.Ctx ?? []).Concat(fn.DelegateParams).Append(fn.Ret).ToArray();
+        // No nominal classifier exists for suspend function storage. Preserve
+        // the source kind and arity without advertising the erased object.
+        if (fn.Suspend)
+        {
+            var kind = fn.Reflective == true ? "kotlin.reflect.KSuspendFunction" : "kotlin.coroutines.SuspendFunction";
+            return (kind + (arguments.Length - 1), null, arguments);
+        }
         if (fn.Reflective == true)
             return ("kotlin.reflect.KFunction", ReflectiveCallableClassifier(references), arguments);
-        // No nominal classifier exists for suspend function storage. Keep
-        // the Kotlin shape without advertising its erased System.Object.
-        if (fn.Suspend) return ("kotlin.coroutines.SuspendFunction" + (arguments.Length - 1), null, arguments);
         var name = "kotlin.Function" + (arguments.Length - 1);
         return (name, new TypeNode.Fn(false, new TypeNode.Star(),
             arguments.SkipLast(1).Select(_ => (TypeNode)new TypeNode.Star()).ToArray()), arguments);

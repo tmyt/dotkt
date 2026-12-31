@@ -173,6 +173,7 @@ internal object BirMessagePack {
             is BirSourceLocal -> writeBirSourceLocal(value, packer, bindings, depth)
             is BirSourceScope -> writeBirSourceScope(value, packer, bindings, depth)
             is BirSourceSpan -> writeBirSourceSpan(value, packer, bindings, depth)
+            is BirLexicalBinder -> writeBirLexicalBinder(value, packer, bindings, depth)
         }
     }
 
@@ -1762,13 +1763,21 @@ internal object BirMessagePack {
 
     private fun writeBirLocalFunction(value: BirLocalFunction, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3)
+        packer.packMapHeader(3 + (if (value.binders == null) 0 else 1))
         packer.packString("k")
         packer.packString("localFun")
         packer.packString("id")
         MessagePackText.write(packer, value.id)
         packer.packString("decl")
         writeBirFunctionDeclaration(value.decl, packer, bindings, depth + 1)
+        value.binders?.let { child ->
+            packer.packString("binders")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            for (item0 in child) {
+                writeBirLexicalBinder(item0, packer, bindings, depth + 1 + 1)
+            }
+        }
     }
 
     private fun writeBirInheritedImplementation(value: BirInheritedImplementation, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
@@ -2474,7 +2483,7 @@ internal object BirMessagePack {
 
     private fun writeBirClassDefinition(value: BirClassDefinition, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(7 + (if (value.generated == null) 0 else 1) + (if (value.localClassifierName == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.properties == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.staticSemanticOwner == null) 0 else 1) + (if (value.outerTypeParamCount == null) 0 else 1) + (if (value.outerTypeParamOffset == null) 0 else 1) + (if (value.kotlinCompanion == null) 0 else 1) + (if (value.inheritedDefaultAccessors == null) 0 else 1) + (if (value.inheritedDefaultMethods == null) 0 else 1) + (if (value.inheritedClassMethods == null) 0 else 1) + (if (value.iteratorImplementation == null) 0 else 1) + (if (value.clrEvents == null) 0 else 1) + (if (value.clrEventForwarders == null) 0 else 1) + (if (value.enumRich == null) 0 else 1) + (if (value.richEnum == null) 0 else 1) + (if (value.clrClassAbi == null) 0 else 1) + (if (value.definitionKey == null) 0 else 1) + (if (value.stdlibType == null) 0 else 1))
+        packer.packMapHeader(7 + (if (value.generated == null) 0 else 1) + (if (value.localClassifierName == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.properties == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.staticSemanticOwner == null) 0 else 1) + (if (value.outerTypeParamCount == null) 0 else 1) + (if (value.outerTypeParamOffset == null) 0 else 1) + (if (value.kotlinCompanion == null) 0 else 1) + (if (value.inheritedDefaultAccessors == null) 0 else 1) + (if (value.inheritedDefaultMethods == null) 0 else 1) + (if (value.inheritedClassMethods == null) 0 else 1) + (if (value.iteratorImplementation == null) 0 else 1) + (if (value.clrEvents == null) 0 else 1) + (if (value.clrEventForwarders == null) 0 else 1) + (if (value.enumRich == null) 0 else 1) + (if (value.richEnum == null) 0 else 1) + (if (value.clrClassAbi == null) 0 else 1) + (if (value.definitionKey == null) 0 else 1) + (if (value.stdlibType == null) 0 else 1) + (if (value.declaredTypeParameterCount == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("kind")
@@ -2643,6 +2652,10 @@ internal object BirMessagePack {
         value.stdlibType?.let { child ->
             packer.packString("stdlibType")
             MessagePackText.write(packer, child)
+        }
+        value.declaredTypeParameterCount?.let { child ->
+            packer.packString("declaredTypeParameterCount")
+            packer.packInt(child)
         }
     }
 
@@ -4442,6 +4455,17 @@ internal object BirMessagePack {
         packer.packInt(value.el)
         packer.packString("ec")
         packer.packInt(value.ec)
+    }
+
+    private fun writeBirLexicalBinder(value: BirLexicalBinder, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(3)
+        packer.packString("owner")
+        writeType(value.owner, packer, bindings, depth + 1)
+        packer.packString("identity")
+        MessagePackText.write(packer, value.identity)
+        packer.packString("index")
+        packer.packInt(value.index)
     }
 
     private fun writeTypeParameterDeclaration(value: TypeParameterDeclaration, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {

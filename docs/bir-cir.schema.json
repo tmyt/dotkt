@@ -856,7 +856,8 @@
     },
     "birLocalFunction": {
       "type": "object", "x-dotkt-model": { "name": "BirLocalFunction", "domain": "birCore", "role": "statement" },
-      "properties": { "k": { "const": "localFun" }, "id": { "type": "string" }, "decl": { "x-dotkt-frame-role": "LocalDeclaration", "$ref": "#/$defs/birFunctionDeclaration" } },
+      "properties": { "k": { "const": "localFun" }, "id": { "type": "string" }, "decl": { "x-dotkt-frame-role": "LocalDeclaration", "$ref": "#/$defs/birFunctionDeclaration" },
+        "binders": { "type": "array", "items": { "$ref": "#/$defs/birLexicalBinder" }, "$comment": "Source declaration and position of each dense local-function parameter, including captures." } },
       "required": ["k", "id", "decl"], "additionalProperties": false
     },
     "birInheritedImplementation": {
@@ -1092,7 +1093,8 @@
         "enumRich": { "type": "boolean" }, "richEnum": { "$ref": "#/$defs/birRichEnumDeclaration" },
         "clrClassAbi": { "const": true, "description": "Source opt-in to an ordinary CLR declaration contract; not an emitted attribute." },
         "definitionKey": { "type": "string", "description": "Opaque compilation-local link from the FIR class to this declaration." },
-        "stdlibType": { "type": "string", "enum": ["ubyte", "ushort", "uint", "ulong", "ubyteArray", "ushortArray", "uintArray", "ulongArray"], "description": "Standard unsigned scalar or array selected by Kotlin symbol during stdlib compilation only." }
+        "stdlibType": { "type": "string", "enum": ["ubyte", "ushort", "uint", "ulong", "ubyteArray", "ushortArray", "uintArray", "ulongArray"], "description": "Standard unsigned scalar or array selected by Kotlin symbol during stdlib compilation only." },
+        "declaredTypeParameterCount": { "type": "integer", "$comment": "Own source binders preceding the captures on a lifted class." }
       },
       "required": ["name", "kind", "base", "interfaces", "fields", "ctors", "methods"], "additionalProperties": false
     },
@@ -3258,6 +3260,7 @@
           "additionalProperties": false
         },
         "capturedTypeParams": { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "$ref": "#/$defs/typeParam" }] }, "description": "CIR-only enclosing CLR generic slots physically re-declared by a nested type. A bare name is unconstrained; a typeParam object preserves Kotlin outer constraints." },
+        "declaredTypeParameterCount": { "type": "integer", "minimum": 0, "description": "BIR-only count of own type parameters before captures on a lifted class." },
         "outerTypeParamCount": { "type": "integer", "minimum": 0, "description": "#225 BIR-only number of typeParams inherited semantically from the lexical Kotlin owner. bir2cir projects these declarations to the leading capturedTypeParams CLR slots." },
         "outerTypeParamOffset": { "type": "integer", "minimum": 0, "description": "#225 BIR-only start of the outerTypeParamCount segment in semantic typeParams order. Absent means zero; lifted local/anonymous implementations keep own params before lexical-owner params until bir2cir chooses CLR slot order." },
         "inheritedDefaultAccessors": {
@@ -3405,6 +3408,11 @@
       },
       "required": ["f", "l", "c", "el", "ec"],
       "additionalProperties": false
+    },
+    "birLexicalBinder": {
+      "type": "object", "x-dotkt-model": { "name": "BirLexicalBinder", "domain": "birCoreValues" },
+      "properties": { "owner": { "$ref": "#/$defs/type" }, "identity": { "type": "string" }, "index": { "type": "integer" } },
+      "required": ["owner", "identity", "index"], "additionalProperties": false
     },
     "decl": {
       "oneOf": [ { "$ref": "#/$defs/funDecl" }, { "$ref": "#/$defs/propDecl" }, { "$ref": "#/$defs/fieldDecl" } ]
@@ -3680,7 +3688,7 @@
         { "properties": { "k": { "const": "enumParse" }, "type": { "$ref": "#/$defs/type" }, "arg": { "$ref": "#/$defs/node" } }, "required": ["type", "arg"] },
         { "properties": { "k": { "const": "default" }, "type": { "$ref": "#/$defs/type" } }, "required": ["type"] },
         { "properties": { "k": { "const": "nullableWrap" }, "e": { "$ref": "#/$defs/node" }, "elem": { "$ref": "#/$defs/type" } }, "required": ["e", "elem"], "$comment": "value-type nullable wrap; operand `e`, element type `elem` (shared with nullableValue/nullableHasValue/nullableNull)" },
-        { "properties": { "k": { "const": "localFun" }, "id": { "type": "string" }, "decl": { "type": "object" } }, "required": ["id", "decl"], "$comment": "BIR-only lexical Kotlin local-function declaration. The nested declaration is the semantic ownership fact; bir2cir consumes it into a physical MethodDef." },
+        { "properties": { "k": { "const": "localFun" }, "id": { "type": "string" }, "decl": { "type": "object" }, "binders": { "type": "array", "items": { "$ref": "#/$defs/birLexicalBinder" } } }, "required": ["id", "decl"], "$comment": "BIR-only lexical Kotlin local-function declaration. The nested declaration is the semantic ownership fact; bir2cir consumes it into a physical MethodDef." },
         { "properties": { "k": { "const": "block" }, "body": { "type": "array", "items": { "$ref": "#/$defs/node" } } }, "required": ["body"] },
         { "properties": { "k": { "const": "sourcePoint" }, "span": { "$ref": "#/$defs/sourceSpan" } }, "$comment": "Source boundary, no executable operation. An absent span marks a hidden generated range. Lowering preserves the original source document and range." },
         { "properties": { "k": { "const": "valueBlock" }, "stmts": { "type": "array", "items": { "$ref": "#/$defs/node" } }, "result": { "$ref": "#/$defs/node" }, "type": { "$ref": "#/$defs/type" }, "transparentScope": { "const": true }, "joinNullBranch": { "const": true, "$comment": "BIR-only frontend fact: this block passes through a null-yielding result. ValueJoinNullWidening consumes and removes it before CIR, as for var/cond joins." } }, "required": ["stmts", "result"] },

@@ -306,7 +306,7 @@ static partial class ReifiedNullabilityWitnessLowering
             && samSource.Fields.Value.Length == 1 && sam.Captures.Value.Length == 1 && samTest.KotlinTypeWitness.HasValue,
             "source closure and dense SAM capture correspondence");
         SourceCheck(delegated.ThisArgs.Value.Length == 1 && delegated.DelegationSig.Value.Length == 1
-            && initialized.Body.Value is [BirSetField] && initialized.Params.Value.Length == 1, "constructor delegation and direct field initialization");
+            && initialized.PreStmts.Value is [BirSetField] && initialized.Params.Value.Length == 1, "constructor delegation and direct field initialization");
 
         var generatedTest = SourceTest(new TypeNode.Tv("type", 0));
         var generated = new BirClassDefinition {
