@@ -7,6 +7,7 @@ Next steps after this page:
 
 - [Target frameworks](targeting.md) — choose a .NET version or build for several.
 - [Debug Kotlin](debugging.md) — set breakpoints, step through code, and inspect locals.
+- [Hot Reload](hot-reload.md) — apply supported edits to a running .NET 10 Debug app.
 - [Build and distribute a library](libraries.md) — use project references or package your library for NuGet.
 - [Using .NET from Kotlin](using-dotnet-from-kotlin.md) — `import System.X` and everything interop.
 - [Kotlin on the CLR — what's different](kotlin-on-clr-differences.md) — the friendly tour of
@@ -75,7 +76,7 @@ in CI. Use the same Java selection settings when creating and using a lock.
 
 ## 2. Install
 
-DotKt 0.9.44 ships five packages together on NuGet.org. The optional
+DotKt 0.9.45 ships five packages together on NuGet.org. The optional
 [Temurin packages](https://github.com/tmyt/dotkt.build.jre) have their own
 release cycle.
 
@@ -90,7 +91,7 @@ release cycle.
 Create a workspace directory and install the DotKt project templates from NuGet.org:
 
 ```bash
-dotnet new install DotKt.Templates@0.9.44
+dotnet new install DotKt.Templates@0.9.45
 ```
 
 The generated project pins the matching DotKt SDK.
@@ -119,7 +120,7 @@ The template generates two files: `hello.csproj` and `Program.kt`. The project u
 `DotKt.Sdk`, so the `.csproj` extension does not make it a C# compilation. The project file:
 
 ```xml
-<Project Sdk="DotKt.Sdk/0.9.44">
+<Project Sdk="DotKt.Sdk/0.9.45">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>

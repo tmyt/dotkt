@@ -4,9 +4,9 @@ A DotKt library builds to a .NET DLL. Use a `ProjectReference` while developing
 the library and its consumer together, or pack it as a NuGet package for
 consumers in other workspaces.
 
-This walkthrough uses **DotKt 0.9.44** for both projects. See [Getting started](getting-started.md) for the build
-prerequisites. The example needs both the .NET 8 and .NET 10 targeting packs;
-it runs the app on .NET 10.
+This walkthrough uses **DotKt 0.9.45** for both projects. See
+[Getting started](getting-started.md) for the build prerequisites. The example
+needs both the .NET 8 and .NET 10 targeting packs; it runs the app on .NET 10.
 
 ## Choose a library target
 
@@ -76,7 +76,7 @@ Pin both projects to the same SDK in `global.json`:
 ```json
 {
   "msbuild-sdks": {
-    "DotKt.Sdk": "0.9.44"
+    "DotKt.Sdk": "0.9.45"
   }
 }
 ```

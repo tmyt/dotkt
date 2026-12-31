@@ -32,7 +32,7 @@ Then use the DotKt templates from NuGet.org to create and run a Kotlin
 console app on .NET 10:
 
 ```sh
-dotnet new install DotKt.Templates@0.9.44
+dotnet new install DotKt.Templates@0.9.45
 dotnet new dotkt-cli --use-bundled-jre -o Hello
 cd Hello
 dotnet run
@@ -48,7 +48,7 @@ custom NuGet sources or package source mappings.
 Replace `Hello/Program.kt` with the Kotlin code above and run `dotnet run`
 from `Hello` again. It reads its own source and prints `6 non-blank lines`.
 The generated `.csproj` uses the Kotlin SDK (for example,
-`<Project Sdk="DotKt.Sdk/0.9.44">`), so there is no C# source to maintain.
+`<Project Sdk="DotKt.Sdk/0.9.45">`), so there is no C# source to maintain.
 
 ## Using DotKt
 
