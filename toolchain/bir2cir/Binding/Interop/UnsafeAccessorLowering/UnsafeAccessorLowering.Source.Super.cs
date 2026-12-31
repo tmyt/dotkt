@@ -420,7 +420,7 @@ static partial class UnsafeAccessorLowering
                 Ret = CopySourceType(result), Body = SourceReturningBody(targetCall, result), Attrs = Array.Empty<BirAttribute>(),
             };
             if (frame != null) forwarder.TypeParams = frame;
-            if (localEntry != null) forwarder.LocalBodyEntry = (localEntry, null);
+            if (localEntry != null) forwarder.LocalBodyEntry = new(localEntry, null);
             if (expose)
             {
                 forwarder.Vis = "public";

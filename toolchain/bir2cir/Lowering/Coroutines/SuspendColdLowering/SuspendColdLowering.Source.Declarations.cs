@@ -108,7 +108,7 @@ static partial class SuspendColdLowering
             {
                 method.DeclarationId = _declarationId + "|cold";
                 if (PrivateBodyEntry)
-                    method.LocalBodyEntry = (method.DeclarationId.Value, _m.LocalBodyEntry.Value.Frame);
+                    method.LocalBodyEntry = _m.LocalBodyEntry.Value with { Id = method.DeclarationId.Value };
                 if (_m.NullableRepresentationFrame.OrDefault() is { } frame)
                     method.ColdRepresentation = (_declarationId, frame);
                 method.DeclarationSourceName = _declarationSourceName
@@ -209,7 +209,7 @@ static partial class SuspendColdLowering
             if (_m.ExistentialCallable == ExistentialCallableRole.Forwarder && _m.SignatureOverrideDeclarations.HasValue)
                 method.SignatureOverrideDeclarations = _m.SignatureOverrideDeclarations.Value
                     .Select(id => coldEntry ? id + "|cold" : id).ToArray();
-            if (ForwarderEntry(coldEntry) is { } entry) method.LocalBodyEntry = (entry, null);
+            if (ForwarderEntry(coldEntry) is { } entry) method.LocalBodyEntry = new(entry, null);
             if (_m.ImplicitExistentialImplementationId is string implementation)
                 method.ImplicitExistentialImplementationId = coldEntry ? implementation + "|cold" : implementation;
             if (!_physicalSlotBridge) return;
