@@ -601,6 +601,7 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 		if python3 "$ROOT/tests/roundtrip/assert-unchecked-top-level-identity.py" \
 			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/UncheckedTopLevelIdentity.bir.json" \
+			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/UncheckedTopLevelIdentity.cir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/UncheckedTopLevelIdentityTests.bir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/UncheckedTopLevelIdentityTests.cir.json" \
 			>"$ROOT/build/nunit-$name.unchecked-top-level-identity.log" 2>&1; then

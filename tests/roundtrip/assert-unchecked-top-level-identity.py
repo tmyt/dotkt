@@ -15,34 +15,63 @@ def objects(node):
             yield from objects(child)
 
 
-documents = []
-for path in sys.argv[1:]:
+def load(path):
     with open(path, encoding="utf-8") as stream:
-        documents.append(json.load(stream))
-producer, bir, cir = documents
+        return json.load(stream)
+
+
+def definition(document, identity):
+    method, = (method for method in document["methods"] if method.get("definitionKey") == identity)
+    return method
+
+
+object_type = {"t": "fqn", "name": "System.Object"}
+
+
+def cli_type(slot):
+    return object_type if slot == {"t": "fqn", "name": "object"} else slot
+
+
+producer_bir, producer_cir, consumer_bir, consumer_cir = sys.argv[1:]
+producer, emitted, bir, cir = map(load, (producer_bir, producer_cir, consumer_bir, consumer_cir))
 source = {method["name"]: method for method in bir["methods"]}
-physical = {method["name"]: method for method in cir["methods"]}
-external = next(method for method in producer["methods"] if method["name"] == "read")
-reference = fixture_method(sys.argv[1], {"name": producer["fileClass"]}, external)
-for caller, selected in (("local", source["read"]["declarationId"]), ("referenced", reference)):
+local_id = source["read"]["declarationId"]
+local = definition(cir, local_id)
+external, = (method for method in producer["methods"] if method["name"] == "read")
+external_entry = definition(emitted, external["declarationId"])
+# The CLR facade can own the source spelling. Resolve the PE token from the
+# physical declaration with the FIR key, not from that spelling.
+reference = fixture_method(producer_cir, {"name": emitted["fileClass"]}, external_entry)
+
+for caller, selected, entry in (("local", local_id, local), ("referenced", reference, external_entry)):
     declaration = next(node for node in objects(source[caller]["body"]) if node.get("k") == "var")
     assert declaration["init"]["target"]["declarationId"] == selected, declaration
+    body = definition(cir, source[caller]["declarationId"])["body"]
+    lowered = next(node for node in objects(body) if node.get("k") == "var")
+    call, = (node for node in objects(lowered["init"]) if node.get("k") == "callStatic")
+    assert cli_type(lowered["type"]) == cli_type(call["ret"]) == cli_type(entry["ret"]) == object_type, lowered
+    assert call["method"] == entry["name"], call
+    effective_params = [cli_type(parameter["type"]) for parameter in entry["params"]]
+    assert list(map(cli_type, call["sig"])) == effective_params, call
+    arity = len(entry["typeParams"])
+    assert len(call["typeArgs"]) == arity, call
     if caller == "referenced":
         owner = declaration["init"]["target"]["ownerType"]
         assert owner["kotlinAssembly"] == "RoundtripProducer" and owner["name"] == producer["fileClass"], owner
-    lowered = next(node for node in objects(physical[caller]["body"]) if node.get("k") == "var")
-    assert lowered["type"].get("name") in ("object", "System.Object"), lowered
-    calls = [node for node in objects(lowered["init"])
-             if node.get("k") == "callStatic" and node.get("method") == "read"]
-    assert len(calls) == 1, lowered
-    call = calls[0]
-    if caller == "referenced":
         member = call["memberRef"]
-        assert member["assembly"] == "RoundtripProducer", member
-        assert member["declaringType"]["name"] == producer["fileClass"], member
-        assert member["returnType"].get("name") in ("object", "System.Object"), member
+        assert member == {
+            "kind": "method",
+            "assembly": "RoundtripProducer",
+            "declaringType": {"t": "fqn", "name": emitted["fileClass"]},
+            "name": entry["name"],
+            "genericArity": arity,
+            "returnType": object_type,
+            "callingConvention": "static",
+            "parameterTypes": effective_params,
+        }, member
     else:
         assert call.get("owner") is None and call.get("memberRef") is None, call
         assert call["calleeOwner"]["name"] == cir["fileClass"], call
-        assert physical["read"]["ret"].get("name") in ("object", "System.Object"), physical["read"]
+        assert call["localMethodDefinitionSlot"] == entry["localMethodDefinitionSlot"], call
+        assert cli_type(call["calleeRet"]) == object_type, call
 print("Opaque local and referenced results retain their distinct selected declarations: OK")

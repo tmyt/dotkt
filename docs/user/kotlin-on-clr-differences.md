@@ -105,6 +105,26 @@ other CLR value types (including `Int?`), Kotlin collections, and explicit
 its properties requires a concrete construction. Other Kotlin types in the
 same assembly keep their existing Kotlin ABI.
 
+## Calling generic methods from C#
+
+For a declaration such as `fun <T> echo(value: T): T = value`, use
+`ApiKt.echo(42)` or `ApiKt.echo<string>("text")`. The public C# signature
+uses one CLR type argument per Kotlin type parameter. Kotlin consumers use
+a separate compiler entry that can carry different storage types.
+
+This projection covers static and final methods on non-generic owners with
+direct scalar type parameters, when the constraints and storage slots can
+be represented by the supplied CLR types. It does not cover virtual slots,
+nested uses of a type parameter, or signatures that collide with another
+declaration. For a Kotlin `T : Comparable<T>` bound the projected method
+requires `System.IComparable<T>`. A CLR enum satisfies only the non-generic
+interface and therefore cannot be supplied through that entry. Kotlin
+callers retain the Kotlin constraint.
+
+C# performs normal overload resolution, including type inference. For
+example, with both `pick(object)` and `pick<T>(T)`, `pick(42)` selects the
+generic overload. Write `pick((object)42)` to select the non-generic one.
+
 ## `value class` is a real class
 
 No inline-class erasure, no mangled names: `value class Money(val amount: Int)` emits

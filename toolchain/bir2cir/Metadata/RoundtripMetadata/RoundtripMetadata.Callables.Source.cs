@@ -478,7 +478,7 @@ static partial class RoundtripMetadata
 
     static BirAttribute NrtMarker(BirAttribute attribute)
     { attribute.AttrExternal = true; attribute.AttrAssembly = "System.Runtime"; return attribute; }
-    static BirAttribute NullableAttribute(OptionalField<int[]> flags)
+    internal static BirAttribute NullableAttribute(OptionalField<int[]> flags)
     {
         if (!flags.HasValue || flags.Value.Length == 0) return null;
         if (flags.Value.Length == 1) return NrtMarker(HeaderMarker(ANullable, "System.Byte", flags.Value[0]));

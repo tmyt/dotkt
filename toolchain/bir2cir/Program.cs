@@ -668,6 +668,7 @@ sealed class Pipeline
         var valuePolicy = new ValueRepresentationSourcePolicy(captured, refs, referenceBuild);
         for (var index = 0; index < captured.Length; index++) captured[index] = valuePolicy.EraseBounds(captured[index]);
         captured = CallableVisibilityLowering.ApplyAll(captured, refs);
+        var clrScalarFacades = new ClrGenericScalarFacades(captured, signatures);
         FunctionValueRepresentation.MaterializeNominalFunctions(captured, refs);
         captured = FunctionValueRepresentation.PreserveSourceFacts(captured,
             refs.CompilerRuntimeDeclaration(FunctionValueRepresentation.RootMarker));
@@ -1465,6 +1466,8 @@ sealed class Pipeline
             suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
             descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), collisionDisplacements, declarationPhysicalNames);
         nativeProofs.ApplyRefLikeOverrideRows();
+        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, refs, referenceBuild,
+            companionExtensionBindings.StaticMethods);
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, (file, owner, method, id) => {
                 suspendTransitions.ReportPhysicalIdentityConsumption(file, owner, method, id);
@@ -1482,6 +1485,9 @@ sealed class Pipeline
         // collision allocation, without creating another source inventory.
         listGetters.CompletePhysical();
         completeSourceInsert?.Invoke();
+        // CLR entry points own their attribute applications, including local
+        // constructor selections. Publish them before those IDs are consumed.
+        clrScalarFacades.Publish(suspendTransitions.PublishMethods);
         ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured, referenceBuild);
         ClrMemberResolution.ResolveInheritedExternalCalls(physicalPreparation.EmittedLocalTypes, captured, refs);
         for (var index = 0; index < captured.Length; index++)
