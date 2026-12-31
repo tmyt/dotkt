@@ -1278,12 +1278,26 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
     foreach (var owner in new[] { "kotlin.UByteArray", "kotlin.UShortArray", "kotlin.UIntArray", "kotlin.ULongArray" })
     {
         var type = reference.TypeDefinitions.Single(handle => DefinitionName(reference, handle) == owner);
-        var sizeProperty = reference.GetTypeDefinition(type).GetProperties()
+        var definition = reference.GetTypeDefinition(type);
+        var sizeProperty = definition.GetProperties()
             .Single(handle => reference.GetString(reference.GetPropertyDefinition(handle).Name) == "size");
         var sizeGetter = reference.GetPropertyDefinition(sizeProperty).GetAccessors().Getter;
         Require(!sizeGetter.IsNil, $"{owner}.size must retain its getter declaration");
-        var methods = reference.GetTypeDefinition(type).GetMethods()
-            .Where(handle => !reference.GetString(reference.GetMethodDefinition(handle).Name).StartsWith('.')).ToArray();
+        // CLR indexer accessors are projections, not additional Kotlin declarations.
+        bool IsKotlinCallable(MethodDefinitionHandle method) =>
+            referenceAttributes.Has(method, CompilerCarrierCatalog.StdlibCallable);
+        foreach (var property in definition.GetProperties().Select(reference.GetPropertyDefinition))
+        {
+            var signature = reference.GetBlobReader(property.Signature);
+            if (signature.ReadSignatureHeader().Kind != SignatureKind.Property || signature.ReadCompressedInteger() == 0)
+                continue;
+            var accessors = property.GetAccessors();
+            Require(new[] { accessors.Getter, accessors.Setter }.Where(method => !method.IsNil)
+                .All(method => !IsKotlinCallable(method) && referenceAttributes.DeclarationIdentity(method) is null),
+                $"{owner} published a CLR indexer accessor as a Kotlin declaration");
+        }
+        var methods = definition.GetMethods().Where(handle => IsKotlinCallable(handle) &&
+            (reference.GetMethodDefinition(handle).Attributes & MethodAttributes.RTSpecialName) == 0).ToArray();
         Require(methods.Length == 11, $"{owner} must expose all eleven Kotlin member declarations");
         Require(queryMethods.All(name => methods.Any(method => reference.GetString(reference.GetMethodDefinition(method).Name) == name)),
             $"{owner} lost an unsigned-array query member declaration");

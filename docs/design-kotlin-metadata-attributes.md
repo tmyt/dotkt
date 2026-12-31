@@ -580,10 +580,10 @@ transformations not represented by native rows retain their own deltas.
 Executable defaults and inline bodies use `bir-msgpack/1`. Each format gains
 `+deflate` before `/1` only when the shared Release policy actually compresses it.
 
-For a native CLR attribute, annotation applications
-use the first public instance constructor in metadata order (the `UnmanagedType` overload for `MarshalAsAttribute`).
-Only that constructor exposes writable named members; without a public constructor there is no annotation primary.
-Positional annotation arguments bind only to that constructor's fixed parameters. A projected CLR field or
+For a native CLR attribute, [the projected annotation view](design-dll2klib.md#clr-annotation-constructors)
+links the supplied fixed arguments to one exact public instance constructor.
+Every view exposes the eligible writable named members; those assignments never select a constructor.
+Positional annotation arguments bind only to the selected constructor's fixed parameters. A projected CLR field or
 property must be supplied by name (`@A(Name = "x")`), even if it is the only available argument.
 Those members describe assignments in an annotation application, not optional CLR constructor parameters.
 Constructing an attribute as an ordinary Kotlin value passes only its real constructor arguments; use

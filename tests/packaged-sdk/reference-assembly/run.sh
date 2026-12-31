@@ -47,6 +47,36 @@ fun visit(items: Array<String>, callback: (String?) -> Unit): Array<String> {
 fun makeAction(prefix: String): (String?) -> Unit = { value ->
     if (value != null) throw System.InvalidOperationException(prefix + value)
 }
+typealias Wide23 = (
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int,
+) -> Int
+typealias Wide40 = (
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+) -> Int
+typealias WideUnit23 = (
+    String?, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int,
+) -> Unit
+fun applyWide(callback: Wide23): Int =
+    callback(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+fun applyWide(callback: Wide40): Int =
+    callback(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40)
+fun makeWide(seed: Int): Wide23 {
+    val wideBias = seed + 7
+    return { first, _, _, _, _, _, _, _, _, _,
+        _, _, _, _, _, _, _, _, _, _, _, _, last -> 100 * first + last + wideBias }
+}
+fun passOptionalWide(callback: WideUnit23?): WideUnit23? {
+    callback?.invoke("kotlin", 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+    return callback
+}
 fun passSuspend(block: suspend () -> Int): suspend () -> Int = block
 fun passOptionalUnit(block: (suspend (Int) -> Unit)?): (suspend (Int) -> Unit)? = block
 suspend fun useSuspend(block: suspend () -> Int): Int = block()
@@ -82,6 +112,57 @@ class Box<T : Bound>(val value: T) {
     companion { fun marker(): Int = 23 }
 }
 private fun <E> throughHelper(value: E): E = value
+interface MemberRead {
+    operator fun get(key: String): Int
+}
+
+open class MemberIndex : MemberRead {
+    private val entries = IntArray(2)
+    @kotlin.clr.ClrName("ReadAt")
+    open operator fun get(index: Int): Int = entries[index]
+    operator fun set(index: Int, value: Int) { entries[index] = value }
+    override fun get(key: String): Int = key.length
+    operator fun get(keys: Iterable<String>): Int = keys.count()
+    operator fun set(key: String, value: String) { check(key == value) }
+    fun get(flag: Boolean): Int = if (flag) 42 else -1
+    @kotlin.clr.ClrName("get_Item")
+    fun extra(index: Int): Int = index + 70
+}
+
+class MixedIndex : System.Collections.ObjectModel.Collection<Int>() {
+    val Item: Int get() = 19
+    operator fun get(key: String): Int = this[0] + key.length
+}
+
+class ExtensionIndex {
+    val String.Item: Int get() = 71
+    operator fun get(key: String): Int = key.length
+    operator fun get(index: Int): Int = index
+}
+
+class MemberSlot<T>(private var value: T) {
+    operator fun get(key: T): T = value
+    operator fun set(key: T, replacement: T) { value = replacement }
+}
+
+class NullableIndex(private var value: String?) {
+    operator fun get(key: String?): String? = value
+    operator fun set(key: String?, replacement: String?) { value = replacement }
+}
+
+private const val INDEXER_NAME = "Ce" + "ll"
+@System.Reflection.DefaultMemberAttribute(INDEXER_NAME)
+class CallbackIndex {
+    private var callback: (String) -> Unit = { }
+    operator fun get(key: String): (String) -> Unit = callback
+    operator fun set(key: String, value: (String) -> Unit) { callback = value }
+}
+
+interface LeftIndex { operator fun get(index: Int): Int }
+interface RightIndex { operator fun get(index: Int): Int }
+interface JoinedIndex : LeftIndex, RightIndex { override fun get(index: Int): Int }
+class JoinedIndexBody : JoinedIndex { override fun get(index: Int): Int = index + 41 }
+
 open class StarBase {
     fun <R : Comparable<String>> label(value: R): String = "text"
     fun <R : Comparable<Int>> label(value: R): String = "number"
@@ -240,6 +321,7 @@ import refprobe.Box
 import refprobe.Cell
 import refprobe.Echo
 import refprobe.InvariantBox
+import refprobe.MemberIndex
 import refprobe.OpenEcho
 import refprobe.Tagged
 import refprobe.replaceCell
@@ -279,6 +361,10 @@ open class KotlinEcho : OpenEcho() {
 }
 
 private class InheritedEcho : KotlinEcho()
+
+class OverriddenIndex : MemberIndex() {
+    override fun get(index: Int): Int = super.get(index) + 1
+}
 
 class KotlinDirectEcho<X> : Echo {
     var calls = 0
@@ -343,6 +429,10 @@ fun main() {
     val inherited = InheritedEcho()
     // Kotlin dispatch, including super, must not cast the original Object[] to String[].
     check(refprobe.preservesErasedArray(inherited) && inherited.overrideCalls == 1 && inherited.baseCalls == 1)
+    val indexed: MemberIndex = OverriddenIndex()
+    indexed[1] = 41
+    indexed["callable"] = "callable"
+    check(indexed[1] == 42 && indexed.get(1) == 42 && indexed["read"] == 4 && indexed.get(true) == 42)
     println("witness:" + via {})
 }
 EOF
@@ -356,6 +446,52 @@ using System.Reflection.PortableExecutable;
 using System.Threading.Tasks;
 using refprobe;
 using Phase = refprobe.CallbackOwner.Phase;
+
+var derivedIndex = new OverriddenIndex();
+derivedIndex[1] = 41;
+MemberIndex baseIndex = derivedIndex;
+MemberRead interfaceIndex = derivedIndex;
+if (baseIndex[1] != 42 || derivedIndex[1] != 42 || baseIndex.ReadAt(1) != 42 || baseIndex[new[] { "x" }] != 1 ||
+    baseIndex["read"] != 4 || interfaceIndex["read"] != 4 || baseIndex.get(true) != 42 || baseIndex.get_Item(1) != 71)
+    throw new Exception("Member bracket projection changed the selected methods or virtual dispatch");
+var memberIndexes = typeof(MemberIndex).GetDefaultMembers().OfType<System.Reflection.PropertyInfo>().ToArray();
+if (memberIndexes.Length != 3 || !memberIndexes.Single(p => p.GetIndexParameters()[0].ParameterType == typeof(int)).CanWrite ||
+    memberIndexes.Single(p => p.GetIndexParameters()[0].ParameterType == typeof(string)).CanWrite)
+    throw new Exception("Incompatible setters and non-operator functions must not become indexer accessors");
+var mixedIndex = new MixedIndex();
+mixedIndex.Add(0);
+mixedIndex[0] = 41;
+if (mixedIndex["x"] != 42 || mixedIndex[0] != 41 || mixedIndex.Item != 19)
+    throw new Exception("The new overload did not preserve the existing CLR default indexer or normal Item property");
+if (new ExtensionIndex()["abc"] != 3 || new ExtensionIndex()[42] != 42)
+    throw new Exception("An unrelated indexed PropertyDef displaced the operator projection");
+
+var memberSlot = new MemberSlot<string>("first");
+string original = memberSlot["key"];
+memberSlot["key"] = "second";
+if (original != "first" || memberSlot["key"] != "second")
+    throw new Exception("The indexer must share the typed CLR facade of its generic owner methods");
+
+var nullableIndex = new NullableIndex("initial");
+nullableIndex[null] = null;
+var nullableProperty = typeof(NullableIndex).GetDefaultMembers().OfType<System.Reflection.PropertyInfo>().Single();
+if (nullableIndex[null] is not null || new System.Reflection.NullabilityInfoContext().Create(nullableProperty).ReadState
+    != System.Reflection.NullabilityState.Nullable)
+    throw new Exception("The indexer must publish its nullable CLR contract");
+
+string callbackResult = "";
+var callbackIndex = new CallbackIndex();
+callbackIndex["key"] = s => callbackResult = s.ToUpperInvariant();
+Action<string> callback = callbackIndex["key"];
+callback("value");
+var defaultAttribute = (System.Reflection.DefaultMemberAttribute)typeof(CallbackIndex)
+    .GetCustomAttributes(typeof(System.Reflection.DefaultMemberAttribute), false).Single();
+if (callbackResult != "VALUE" || defaultAttribute.MemberName != "Cell")
+    throw new Exception("The indexer must forward through the typed callback facade and keep the authored default name");
+
+JoinedIndex joinedIndex = new JoinedIndexBody();
+if (joinedIndex[1] != 42)
+    throw new Exception("An explicit operator redeclaration must join the competing inherited indexers");
 
 // CLR type arguments are the only evidence a C# caller supplies.
 var description = DefaultsKt.describe<string, int?>();
@@ -417,6 +553,7 @@ if (current != 7 || mutable.accesses != 4)
 
 CheckVirtualEcho();
 CheckCallbacks();
+CheckWideCallbacks(args.Length == 0 ? 7 : 0);
 await CheckSuspendCallbacks();
 if (args.Length == 0) return; // Same client, replacement implementation only.
 using var stream = File.OpenRead(args[0]);
@@ -474,6 +611,31 @@ if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribut
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
 
 #nullable enable
+static void CheckWideCallbacks(int replacementBias)
+{
+    if (ApiKt.applyWide((first, _, _, _, _, _, _, _, _, _,
+            _, _, _, _, _, _, _, _, _, _, _, _, last) => 100 * first + last) != 123 ||
+        ApiKt.applyWide((first, _, _, _, _, _, _, _, _, _,
+            _, _, _, _, _, _, _, _, _, _,
+            _, _, _, _, _, _, _, _, _, _,
+            _, _, _, _, _, _, _, _, _, last) => 100 * first + last) != 140)
+        throw new Exception("C# could not select and invoke the ordinary wide overload by lambda arity.");
+
+    var returned = ApiKt.makeWide(5);
+    var expected = 128 + replacementBias;
+    if (returned(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23) != expected ||
+        ApiKt.applyWide(returned) != expected)
+        throw new Exception("The returned wide delegate could not be invoked or passed back to Kotlin.");
+
+    var calls = new List<(string?, int)>();
+    var action = ApiKt.passOptionalWide((first, _, _, _, _, _, _, _, _, _,
+        _, _, _, _, _, _, _, _, _, _, _, _, last) => calls.Add((first, last)));
+    action?.Invoke(null, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 42);
+    if (!calls.SequenceEqual(new (string?, int)[] { ("kotlin", 23), (null, 42) }) ||
+        ApiKt.passOptionalWide(null) is not null)
+        throw new Exception("The nullable wide Unit callback did not preserve arguments, invocation, or null.");
+}
+
 static async Task CheckSuspendCallbacks()
 {
     int calls = 0;
@@ -753,6 +915,10 @@ fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 3
     check(c == 327 && d == 327 && e == 329)
 }
 EOF
+# The old C# bracket calls must remain linked when the replacement adds
+# ordinary private members named Item and get_Item with an indexer's signature.
+sed -i '/^open class MemberIndex : MemberRead {$/a\    private val Item = 1\n    private fun get_Item(key: String): Int = key.length * Item\n    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70' "$lib/Api.kt"
+sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key: String): Int = get_Item(key)/' "$lib/Api.kt"
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
@@ -774,6 +940,9 @@ sed -i '/^        constructor(value: Int) { code = value }$/{h;d;};
 sed -i '/Comparable<String>> label/{h;d;}; /Comparable<Int>> label/G' "$lib/Api.kt"
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
+sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; /^    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"
+# Let the same C# client distinguish the two wide callback bodies after the swap.
+sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 

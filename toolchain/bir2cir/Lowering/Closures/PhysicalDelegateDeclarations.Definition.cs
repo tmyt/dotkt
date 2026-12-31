@@ -4,6 +4,23 @@ using DotKt.Cir;
 
 sealed partial class PhysicalDelegateDeclarations
 {
+    internal static CirTypeDeclaration DefineVariantDelegate(string name, int arity, bool returnsValue,
+        int methodSlot, bool shared = false)
+    {
+        var genericArity = arity + (returnsValue ? 1 : 0);
+        var typeParams = new CirTypeParameter[genericArity];
+        var parameters = new CirParameter[arity];
+        for (var i = 0; i < arity; i++)
+        {
+            typeParams[i] = new CirTypeParameter { Name = "T" + (i + 1), Variance = "in" };
+            parameters[i] = new CirParameter { Name = "p" + (i + 1), Type = new TypeNode.Tv("type", i) };
+        }
+        if (returnsValue) typeParams[arity] = new CirTypeParameter { Name = "TResult", Variance = "out" };
+
+        return Define(name, "public", typeParams, parameters,
+            returnsValue ? new TypeNode.Tv("type", arity) : new TypeNode.Fqn("System.Void"), shared, methodSlot);
+    }
+
     internal static BirMemberReference SelectLocalMember(CirTypeDeclaration owner, TypeNode.Fqn application, bool constructor)
     {
         if (owner.Name != application.Name || owner.TypeParams.OrEmpty().Length != (application.Args?.Length ?? 0))

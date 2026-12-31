@@ -261,7 +261,7 @@ mkdir -p "$alias_out/reordered"
 alias_klib="$alias_out/klib/NativePropertySlots.klib"
 fixture_references "$PROPERTY_SLOTS" > "$alias_out/references.rsp"
 dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/references.rsp"
-dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" Ambiguous,ModifiedConstructor,Occupied,occupied
+dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" Ambiguous,ModifiedConstructor,Occupied,occupied > "$alias_out/views"
 cp "$alias_klib" "$alias_out/before-conflicts.klib"
 cp "$PROBE_REF" "$alias_out/Probe.dll"
 fixture_references "$PROPERTY_SLOTS" "$alias_out/Probe.dll" "$CONTRACTS_REF" > "$alias_out/with-conflicts.rsp"
@@ -282,7 +282,8 @@ dotnet "$OUT/tools/transitive-reference/TransitiveReferenceGenerator.dll" --reor
 printf '%s\n' "$CONTRACTS_REF" "$PROBE_REF" "$alias_out/reordered/NativePropertySlots.dll" \
 	"$DOTNET_REFPACK_DIR/System.Runtime.dll" > "$alias_out/reordered.rsp"
 dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/reordered.rsp"
-dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" ModifiedConstructor,occupied
+dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" ModifiedConstructor,occupied > "$alias_out/reordered/views"
+cmp "$alias_out/views" "$alias_out/reordered/views" || die "constructor views changed with metadata order"
 
 for entry in default/manifest default/linkdata/module default/linkdata/root_package/0_.knm default/linkdata/package_Probe/0_Probe.knm; do
 	unzip -Z1 "$PROBE_KLIB" | grep -qx "$entry" || die "generated KLIB is missing $entry"

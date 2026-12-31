@@ -9,6 +9,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   methods and inner-class factories. Their linkage no longer includes
   the declaration's position among its siblings.
 
+- C# can use ordinary bracket syntax for supported public Kotlin member
+  `get` and `set` operators. Their original methods and override slots remain
+  callable.
+
 - Hot Reload can switch between an expression body and a block containing
   a single explicit return when the declaration and returned code still
   correspond, including retained callbacks.
@@ -23,6 +27,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   imports see the new short names when they don't conflict; the full
   spellings remain available.
 
+- Kotlin can apply overloaded CLR attributes through one name when
+  their constructors form an unambiguous trailing-parameter chain.
+  Other overloads use explicit constructor spellings. Ordinary
+  construction still uses the original CLR constructors.
+
 - **Breaking:** supported concrete suspend callbacks now use delegates
   returning `Task` or `Task<T>` at the C# boundary, instead of opaque
   `object` slots. Rebuild .NET callers. Storing a callback does not start it.
@@ -31,6 +40,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   too many or too few arguments now throws `IllegalArgumentException`
   before the body runs instead of ignoring excess arguments or failing
   during array access.
+
+- Ordinary Kotlin function types with 23 or more arguments can now cross
+  assembly boundaries. Each invocation uses an argument array; parameters
+  and results must support boxing. Smaller arities keep their delegates.
 
 - C# callers can pass typed delegates to supported Kotlin methods, e.g.
   `Action<string?>` for `(String?) -> Unit`. **Breaking:** rebuild .NET

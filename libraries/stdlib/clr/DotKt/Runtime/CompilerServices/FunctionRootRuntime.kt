@@ -28,12 +28,14 @@ private fun canonicalFunctionCarrier(type: StarProjectionType): Boolean {
 internal fun functionRootMatches(value: Any?, shape: String): Boolean {
     if (shape.isNotEmpty()) return value != null &&
         objectCarrierArrayMatches(value.starProjectionRuntimeType(), shape, ::functionRootComponentMatches)
-    return value is KotlinFunctionMarker || value is FunctionDelegate && canonicalFunctionCarrier(value.starProjectionRuntimeType())
+    return value is KotlinFunctionMarker || value is IFunctionN ||
+        value is FunctionDelegate && canonicalFunctionCarrier(value.starProjectionRuntimeType())
 }
 
 @PublishedApi
 internal fun functionRootComponentMatches(component: StarProjectionType): Boolean =
-    (KotlinFunctionMarker::class as StarProjectionType).isAssignableFrom(component) || canonicalFunctionCarrier(component)
+    (KotlinFunctionMarker::class as StarProjectionType).isAssignableFrom(component) ||
+        (IFunctionN::class as StarProjectionType).isAssignableFrom(component) || canonicalFunctionCarrier(component)
 
 @PublishedApi
 internal fun functionRootClassifier(shape: String): (Any?) -> Boolean = { functionRootMatches(it, shape) }

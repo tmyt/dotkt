@@ -1,5 +1,7 @@
 package DotKt.Runtime.CompilerServices
 
+import System.Diagnostics.CodeAnalysis.DynamicDependencyMemberTypesTypeNameAssemblyName as DynamicDependencyByName
+
 // Ephemeron keys do not keep collectible runtime types/assemblies alive. Cells
 // cache only immutable type facts, never a collection instance or its history.
 @kotlin.clr.ClrTypeAlias("System.Runtime.CompilerServices.ConditionalWeakTable")
@@ -36,7 +38,7 @@ internal fun equalityTypePlan(value: Any, type: StarProjectionType): EqualityTyp
     } finally { exitEqualityCell(cell) }
 }
 
-@System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute(
+@DynamicDependencyByName(
     System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties,
     "System.Collections.Generic.KeyValuePair`2", "System.Runtime")
 internal fun equalityEntryAccess(type: StarProjectionType): EqualityEntryAccess {

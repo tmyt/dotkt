@@ -663,6 +663,7 @@ sealed class Pipeline
         // physical shaping can rename accessors, companion cores or suspend entries.
         // Later metadata must not reconstruct them from get_/set_ or CLR names.
         captured = signatures.Capture(captured);
+        var memberIndexers = MemberIndexerProjection.Capture(captured, signatures);
         CollectionHelperBinding.AllocateReceiverViews(captured);
         if (!referenceBuild)
             for (var index = 0; index < captured.Length; index++)
@@ -925,6 +926,7 @@ sealed class Pipeline
         // consumers' original module clock before any file creates an adapter.
         // Function-typed field stores may target a sibling file's declaration.
         var propertyFunctionFields = PropertyReferenceFunctionLowering.CollectFieldSlots(captured);
+        if (appBuild) FunctionValueRepresentation.MaterializeWideFunctions(captured, refs);
         var localPropertyInvokeSlots = PropertyReferenceFunctionLowering.CollectLocalInvokeSlots(captured, refs);
         var localStatics = LocalStaticOwnerBinding.Collect(captured);
         var localReferenceTypes = AnySlotRebind.CollectLocalTypes(captured);
@@ -980,7 +982,7 @@ sealed class Pipeline
         }
         // Collect demands across files before mutating any target. Reflow the
         // declaring file with the same source visibility it owned above.
-        var aligned = uncheckedDeclarations.AlignDelegateTargets(captured, isValueFqn);
+        var aligned = uncheckedDeclarations.AlignDelegateTargets(captured, isValueFqn, refs);
         for (var index = 0; index < captured.Length; index++)
         {
             var source = captured[index];
@@ -1039,7 +1041,7 @@ sealed class Pipeline
             NullableTvErasureCallRealign.ApplyMaterialized(materializedEventHandles, sourceUses, isValueFqn, refs);
             var eventClosures = ClosureSynthesis.ApplyMaterialized(source, materializedEventHandles, refs, scalarSlots.ProjectMethod, origins);
             aliasTransitions.AdmitMaterializedTypes(source, eventClosures.AppendedTypes);
-            if (DelegateTargetSlotAlignment.ApplyMaterialized(eventClosures, isValueFqn))
+            if (DelegateTargetSlotAlignment.ApplyMaterialized(eventClosures, isValueFqn, refs))
                 foreach (var owner in eventClosures.AppendedTypes)
                     NullableTvErasureCallRealign.ApplyAfterDelegateSlotAlignment(owner, sourceUses, isValueFqn, refs);
             // SharedSyntheticSynthesis already consumed the original classes.
@@ -1490,11 +1492,19 @@ sealed class Pipeline
         var surfaceTypes = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: referenceBuild, isValue: isValueFqn,
             localTypes: physicalPreparation.EmittedLocalTypes, nullableFrames: physicalTypeFrames,
             interfaceMarkers: valueRepresentations.InterfaceMarkers);
+        var delegateDeclarations = new PhysicalDelegateDeclarations {
+            Origins = origins, AllocateTypeName = generatedTypeNames.AllocateTypeName,
+        };
         declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
                 scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,
             appBuild ? (source, physical) => ClrGenericScalarFacades.Nominal(source, physical, surfaceCarriers,
-                finalCarrierTypes, surfaceTypes) : null);
+                finalCarrierTypes, surfaceTypes) : null, delegateDeclarations, generatedTypeNames.AllocateTypeName,
+            (file, adapter) => {
+                file.Types = file.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
+                suspendTransitions.PublishTypes(file, [adapter]);
+                physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);
+            });
         DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,
             suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
             descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), overrideDisplacements, declarationPhysicalNames);
@@ -1519,10 +1529,9 @@ sealed class Pipeline
         completeSourceInsert?.Invoke();
         // CLR entry points own their attribute applications, including local
         // constructor selections. Publish them before those IDs are consumed.
-        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
         clrScalarFacades.PublishVirtualBodies(captured, referenceBuild, physicalPreparation.EmittedLocalTypes, refs,
             delegateDeclarations);
-        clrScalarFacades.Publish(suspendTransitions.PublishMethods);
+        clrScalarFacades.Publish(suspendTransitions.PublishMethods, memberIndexers.SelectPublicMethod);
         KotlinGenericScalarSlots.PublishConstructorForwarders(captured, declarationCollisionSources, clrConstructorForwarders,
             refs, referenceBuild);
         ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured, referenceBuild);
@@ -1632,7 +1641,7 @@ sealed class Pipeline
             valueRepresentations, representationMethodFrames,
             new ModulePreparation(inventory, enums,
                 carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, delegateDeclarations,
-                companionExtensionBindings.EmbedExtensionMarker));
+                companionExtensionBindings.EmbedExtensionMarker, memberIndexers));
     }
 
     List<CirFile> TransformFiles(LoadedBirModule module, ReferenceMetadataIndex refs)
@@ -1762,6 +1771,7 @@ sealed class Pipeline
         if (physicalCapturedInvocations.HasDeferredFixedCalls)
             foreach (var root in physicalDocuments)
                 physicalCapturedInvocations.Apply(root, refs, emittedLocalTypes, finishFixedCalls: true);
+        module.Preparation.MemberIndexers.Publish(physicalDocuments, refs, _options.RefBuild);
         // Only declarations marked at the original metadata phase own a header
         // obligation. Later synthesized types do not acquire source metadata;
         // pending source facts are opaque to the intervening physical binders.
@@ -1933,7 +1943,7 @@ sealed class Pipeline
         // and must not be fed back through those passes. The fixed synthetic file also makes the ownership visible in
         // captured CIR instead of letting ilemit manufacture an undeclared ABI from a build-mode switch.
         var physicalDefinitions = new List<CirFile>();
-        var nextLocalMethodSlot = nativeViews?.NextMethodSlot ?? 0;
+        var nextLocalMethodSlot = Math.Max(nativeViews?.NextMethodSlot ?? 0, delegateDeclarations.NextWideMethodSlot);
         if (_options.StdlibMode != BuildStdlibMode.App)
         {
             if (pendingOutput.Any(f => f.OutputName == CanonicalDelegateSynthesis.OutputName))
@@ -2184,7 +2194,7 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
     PhysicalAbiPreparation PhysicalAbi,
     CapturedGenericInvocation.PendingDeclarations CapturedInvocations,
     IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, PhysicalDelegateDeclarations DelegateDeclarations,
-    bool EmbedExtensionMarker);
+    bool EmbedExtensionMarker, MemberIndexerProjection MemberIndexers);
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,

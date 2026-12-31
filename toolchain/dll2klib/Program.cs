@@ -28,7 +28,7 @@ internal sealed record Dll2KlibProjectionInput(
 
 internal static class Program
 {
-    private const int ProjectionStateVersion = 12;
+    private const int ProjectionStateVersion = 13;
 
     public static async Task<int> Main(string[] args)
     {
@@ -250,9 +250,9 @@ internal static class Program
             foreach (var (input, output) in work)
             {
                 var fresh = freshSurfaces.TryGetValue(input, out var surface);
-                var before = fresh ? [] : oldAliases.GetValueOrDefault(input) ?? [];
-                var after = newAliases.GetValueOrDefault(input) ?? [];
-                if (before.SequenceEqual(after)) continue;
+                var before = fresh ? AttributePublication.Empty : oldAliases.GetValueOrDefault(input) ?? AttributePublication.Empty;
+                var after = newAliases.GetValueOrDefault(input) ?? AttributePublication.Empty;
+                if (before.SameAs(after)) continue;
                 var staged = Staged(output);
                 if (!fresh)
                 {
@@ -403,11 +403,9 @@ internal static class Program
                 foreach (var fragment in fragments)
                 {
                     fragment.Message.DeclaringAssembly = assemblyName;
-                    var dir = PackageDirectory(fragment.PackageName);
-                    var shortName = fragment.PackageName.Split('.').LastOrDefault() ?? "";
                     var index = partIndices.GetValueOrDefault(fragment.PackageName);
                     partIndices[fragment.PackageName] = index + 1;
-                    Write(zip, $"{dir}/{index}_{shortName}.knm", fragment.Message.ToByteArray());
+                    Write(zip, PackagePartPath(fragment.PackageName, index), fragment.Message.ToByteArray());
                 }
             }
             File.Move(temp, output, overwrite: true);
@@ -533,7 +531,7 @@ internal static class Program
                 state.Inputs.Any(input => input is not
                     { Path: not null, Mvid: not null, ArityKeys: not null,
                       ReferencedArityKeys: not null, Dependencies: not null,
-                      AttributeAliases: { Classifiers: not null, Targets: not null } }) ||
+                      AttributeAliases: { Classifiers: not null, Targets: not null, Views: not null } }) ||
                 state.Inputs.Select(input => input.Path).Distinct(StringComparer.Ordinal).Count() != state.Inputs.Length)
                 return null;
             return state;
@@ -601,6 +599,9 @@ internal static class Program
 
     internal static string PackageDirectory(string package) => string.IsNullOrEmpty(package)
         ? "default/linkdata/root_package" : "default/linkdata/package_" + package;
+
+    internal static string PackagePartPath(string package, int index) =>
+        $"{PackageDirectory(package)}/{index}_{package.Split('.').Last()}.knm";
 
     internal static void Write(ZipArchive zip, string name, byte[] bytes)
     {
@@ -1604,6 +1605,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             RemoveShadowedComparisonViews(fragment.Package, names);
             MarkLowPriorityDelegateOverloads(fragment.Package.Function, names);
+            var attributeViews = AddAttributeViews(fragment, names);
             fragment.Strings = names.Strings;
             fragment.QualifiedNames = names.QualifiedNames;
             fragment.ClassifierAuthority.Add(names.ClassifierAuthorities);
@@ -1611,7 +1613,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 fragment.Package.Function.Count != 0 ||
                 fragment.Package.Property.Count != 0 ||
                 fragment.Package.TypeAlias.Count != 0)
-                return new Fragment(packageName, fragment);
+                return new Fragment(packageName, fragment) { AttributeViews = attributeViews };
             return null;
         }
     }
@@ -1903,7 +1905,6 @@ internal sealed partial class AssemblyScanner : IDisposable
 
         var projectedFunctions = new List<ProjectedFunction>();
         var projectedConstructors = new List<ProjectedConstructor>();
-        var hasAnnotationPrimary = false;
         List<ProjectedFunction>? comparisons = null;
         foreach (var methodHandle in def.GetMethods())
         {
@@ -1931,79 +1932,27 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if (isKotlinRichEnum) continue;
                 var parameters = Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context)
                     .Skip(isKotlinInner ? 1 : 0).ToList();
-                // MethodDefs are visited in metadata order. K2 applies annotations through their primary only.
-                var primary = declarationIdentity?.ConstructorPrimary ?? (isAnnotation && !hasAnnotationPrimary &&
-                    (method.Attributes & (MethodAttributes.MemberAccessMask | MethodAttributes.Static)) == MethodAttributes.Public &&
-                    (!isSystemMarshalAs || parameters is [var value] && value.Type.HasClassName &&
-                        names.ClassName(value.Type.ClassName) == "System.Runtime.InteropServices.UnmanagedType"));
-                if (isAnnotation && primary) hasAnnotationPrimary = true;
-                var namedArgumentsForConstructor = isAnnotation && primary
-                    ? attributeNamedArguments : Array.Empty<AttributeNamedArgument>();
-                var annotationSlots = isAnnotation && primary && declarationIdentity is null
-                    ? NativeAnnotationSlots(_md, method.Signature) : null;
-                var classLiteralView = declarationIdentity is null &&
-                    (annotationSlots?.Any(slot => slot.Element == NativeAnnotationValues.ClassToken) == true ||
-                        namedArgumentsForConstructor.Any(argument => argument.ClassLiteralArray.HasValue));
                 var constructor = new Constructor
                 {
-                    Flags = CallableVisibility(methodHandle, Flags.Constructor(method.Attributes, primary)),
+                    Flags = CallableVisibility(methodHandle, Flags.Constructor(method.Attributes,
+                        declarationIdentity?.ConstructorPrimary == true)),
                     ValueParameter = { parameters },
                 };
-                Annotation? nativeBinding = null;
                 if (declarationIdentity is { } constructorIdentity)
                     BindMethod(names, constructor.CompilerPluginData, constructorIdentity.Id, "");
                 else
                 {
                     // Even a required parameter may project only the Kotlin arguments of a physical CLR type.
                     // Carry the selected constructor rather than using that projection for overload resolution again.
-                    nativeBinding = ClrExternalAnnotation(names, handle);
+                    var nativeBinding = ClrExternalAnnotation(names, handle);
                     AddStringAnnotationArgument(nativeBinding, names, "constructorKey", RawSignatureTypeProvider.ConstructorKey(_md, methodHandle));
                     constructor.ConstructorAnnotation.Add(nativeBinding);
                     constructor.Flags |= 1;
                 }
-                // K2 applies an annotation through its primary. Ordinary construction must resolve
-                // against the real CLR signatures, not the member parameters of that annotation view.
-                var ordinary = constructor;
-                if (namedArgumentsForConstructor.Length != 0 || classLiteralView)
-                {
-                    ordinary = constructor.Clone();
-                    ordinary.Flags |= 1 << 4; // secondary
-                    result.Constructor.Add(ordinary);
-                    RenameFixedAttributeParameters(parameters, namedArgumentsForConstructor, names);
-                    AddLowPriorityAnnotation(constructor.ConstructorAnnotation, names);
-                }
-                if (classLiteralView && nativeBinding is not null)
-                {
-                    if (annotationSlots is not null)
-                        for (var i = 0; i < parameters.Count; i++)
-                            if (annotationSlots[i].Element == NativeAnnotationValues.ClassToken)
-                            {
-                                var parameter = parameters[i];
-                                parameter.Type = ClassLiteralAnnotationType(names, annotationSlots[i].Array);
-                                if (annotationSlots[i].Array && parameter.VarargElementType is not null)
-                                    parameter.VarargElementType = parameter.Type.Argument.Single().Type.Clone();
-                            }
-                    AddBooleanAnnotationArgument(nativeBinding, names, "annotationOnly", true);
-                }
-                foreach (var named in namedArgumentsForConstructor)
-                {
-                    var parameter = new ValueParameter
-                    {
-                        Name = names.String(named.Name),
-                        Type = classLiteralView && named.ClassLiteralArray is bool array
-                            ? ClassLiteralAnnotationType(names, array) : named.Type.Clone(),
-                        // HAS_ANNOTATIONS + DECLARES_DEFAULT_VALUE. Absence at an application remains absence in IR;
-                        // an explicit value is transported as a CLR named argument by the marker below.
-                        Flags = (1 << 0) | (1 << 1),
-                    };
-                    parameter.ParameterAnnotation.Add(
-                        ClrAttributeNamedArgumentAnnotation(names, named.Kind, named.Name));
-                    constructor.ValueParameter.Add(parameter);
-                }
                 result.Constructor.Add(constructor);
                 projectedConstructors.Add(new ProjectedConstructor(
                     methodHandle,
-                    ordinary,
+                    constructor,
                     PhysicalParameterKeys(method, context)));
             }
             else if (!name.StartsWith('<') && ((method.Attributes & MethodAttributes.SpecialName) == 0 ||
@@ -2033,6 +1982,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 }
             }
         }
+        if (isAnnotation && !kotlinAbi)
+            ProjectAttributeConstructors(handle, result, projectedConstructors, attributeNamedArguments, names, isSystemMarshalAs);
         if (!kotlinAbi)
         {
             AddNrtParamsOverloadBridges(projectedConstructors, result.Constructor, names, isAnnotation);
@@ -7475,6 +7426,15 @@ internal sealed class NameTable
         Strings.String.Add(value);
         _strings.Add(value, id);
         return id;
+    }
+
+    // A synthetic view's final spelling is admitted against the whole batch.
+    // Its private row can be changed without modifying any real declaration.
+    internal int AttributeView(int parent, string canonical, string? assembly)
+    {
+        var shortName = Strings.String.Count;
+        Strings.String.Add(canonical);
+        return Qualified(parent, shortName, QualifiedNameTable.Types.QualifiedName.Types.Kind.Class, assembly);
     }
 
     public int Package(string fqName)

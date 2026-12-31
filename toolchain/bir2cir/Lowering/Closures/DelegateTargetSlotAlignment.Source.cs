@@ -6,12 +6,12 @@ static partial class DelegateTargetSlotAlignment
 {
     // Receivers can contain previously lowered lambdas. Only constructions
     // born in this materialization own new delegate-slot demands.
-    internal static bool ApplyMaterialized(ClosureSynthesis.MaterializedClosures materialized, ValueTypeOracle isValue)
-        => Apply([], isValue, null, materialized).Count != 0;
+    internal static bool ApplyMaterialized(ClosureSynthesis.MaterializedClosures materialized, ValueTypeOracle isValue,
+        ReferenceMetadataIndex refs = null) => Apply([], isValue, null, materialized, refs).Count != 0;
 
     internal static HashSet<int> Apply(IReadOnlyList<BirFileDeclaration> files, ValueTypeOracle isValue,
         Action<BirFunctionDeclaration, TypeNode, TypeNode> returnChanged,
-        ClosureSynthesis.MaterializedClosures materialized = null)
+        ClosureSynthesis.MaterializedClosures materialized = null, ReferenceMetadataIndex refs = null)
     {
         _isValue = isValue ?? (_ => false);
         var targets = new LocalDelegateTargets<Target>();
@@ -37,7 +37,7 @@ static partial class DelegateTargetSlotAlignment
         }
         var moved = new HashSet<int>();
         foreach (var (target, demand) in demands)
-            if (AlignSource(target.Method, demand, returnChanged)) moved.Add(target.File);
+            if (AlignSource(target.Method, demand, returnChanged, refs)) moved.Add(target.File);
         return moved;
 
         void CollectSource(BirGraphValue node)
@@ -60,7 +60,7 @@ static partial class DelegateTargetSlotAlignment
     }
 
     static bool AlignSource(BirFunctionDeclaration method, Demand demand,
-        Action<BirFunctionDeclaration, TypeNode, TypeNode> returnChanged)
+        Action<BirFunctionDeclaration, TypeNode, TypeNode> returnChanged, ReferenceMetadataIndex refs)
     {
         var parameters = method.Params.OrEmpty();
         var plan = Plan(parameters.Select(parameter => parameter.Type.OrDefault()).ToArray(), method.Ret.OrDefault(), demand);
@@ -75,8 +75,8 @@ static partial class DelegateTargetSlotAlignment
                 var restored = parameter.Binding;
                 parameter.Binding = new BirLocalBinding();
                 (prologue ??= new()).Add(new BirVariable { Binding = restored, Name = parameter.Name, Type = BirGraphValue.CopyType(sourceType),
-                    Init = new BirCast { Type = BirGraphValue.CopyType(sourceType), _exactBridgeCast = true,
-                        FunctionValueRestoration = true, E = new BirLocal { Binding = parameter.Binding, Sty = ObjFqn } } });
+                    Init = OptionalField<IBirExpression>.Of((IBirExpression)FunctionValueRepresentation.RestoreFunctionSlot(
+                        new BirLocal { Binding = parameter.Binding, Sty = ObjFqn }, BirGraphValue.CopyType(sourceType), refs)) });
             }
             parameter.Type = ObjFqn;
         }

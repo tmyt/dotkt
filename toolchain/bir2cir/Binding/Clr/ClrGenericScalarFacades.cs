@@ -9,12 +9,13 @@ sealed partial class ClrGenericScalarFacades
     sealed record SourceSlots(int Arity, TypeNode.Tv[] Parameters, TypeNode.Tv Return, int[] Reified,
         bool CompanionExtension, bool Inherited = false, SlotDeclarationOrigin OwnerProof = null);
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
-    sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder);
+    sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder,
+        SurfaceSlot[] WideAdapters = null);
     sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker, bool OwnerScalar = false)
     {
         internal bool Dispatch => !OwnerScalar && VirtualSlot(Kotlin.Method);
     }
-    sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade);
+    sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade, bool PublicMethod = false);
     sealed record Owner(BirFileDeclaration File, IBirTypeDeclaration Type)
     {
         internal string Name => Type == null ? File.FileClass.OrDefault() : Type.Name.OrDefault();
@@ -157,6 +158,21 @@ sealed partial class ClrGenericScalarFacades
 
     internal ClrGenericScalarFacades(IEnumerable<BirFileDeclaration> roots, SourceDeclarationSignatures signatures)
     {
+        var ownersById = roots.SelectMany(file => file.Types.OrEmpty()).Where(type => type.Name.HasValue)
+            .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
+        bool IsExposed(IBirTypeDeclaration type)
+        {
+            while (type != null)
+            {
+                if ((type.RoundtripTypeFacts?.Visibility ?? type.Vis.OrDefault()) is not (null or "public" or "protected"))
+                    return false;
+                var enclosing = type.SemanticOwner.OrDefault() ?? type.NestedIn.OrDefault();
+                if (enclosing == null) break;
+                if (!ownersById.TryGetValue(enclosing, out type)) return false;
+            }
+            return true;
+        }
+
         foreach (var owner in Owners(roots))
         foreach (var method in owner.Methods)
         {
@@ -192,6 +208,9 @@ sealed partial class ClrGenericScalarFacades
             if (!Eligible(owner, method, allowSuspend: parameters.Length == 0)) continue;
             if (parameters.Length == 0)
             {
+                // A public method inside a hidden owner is not an export.
+                // It must not cause publication of a new public delegate.
+                if (!IsExposed(owner.Type)) continue;
                 // A suspend declaration returns Task<R>. R is nested, not a
                 // direct callback slot. Converting R would require mapping
                 // the Task itself; never treat it as the operation it returns.
@@ -260,7 +279,9 @@ sealed partial class ClrGenericScalarFacades
         ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
         IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions,
         BirTypeLowering.PhysicalTypeContext surfaceTypes,
-        Func<TypeNode, TypeNode, TypeNode> projectNominal)
+        Func<TypeNode, TypeNode, TypeNode> projectNominal,
+        PhysicalDelegateDeclarations declarations, Func<string, string> allocateTypeName,
+        Action<BirFileDeclaration, BirClassDefinition> publishAdapter)
     {
         if (sources.Count == 0 && concrete.Count == 0 && staticExtensions.Count == 0) return allocatedNames;
         var methods = (from owner in Owners(roots)
@@ -288,7 +309,7 @@ sealed partial class ClrGenericScalarFacades
                 : selected.Owner.Type is { } type && TypeParameterFrame.Count(type) != 0 && !VirtualSlot(selected.Method)) continue;
             if (projectNominal != null && concrete.TryGetValue(id, out var signature)
                 && !companionSignatures.ContainsKey(id)
-                && ForConcrete(selected, signature, surfaceTypes, projectNominal) is { } entry)
+                && ForConcrete(selected, signature, surfaceTypes, projectNominal, declarations, allocateTypeName) is { } entry)
             {
                 entry.Method.Name = selected.Name;
                 candidates.Add(new(selected, entry, null));
@@ -355,7 +376,13 @@ sealed partial class ClrGenericScalarFacades
                 ProjectVirtual(selected, candidate.Facade, kotlinName, bodyName, refs, referenceBuild);
             }
             if (candidate.Marker != null) ApplyCompanionSignature(candidate.Marker.Method, facade);
-            publications.Add(new(selected, kotlinName, facade));
+            // Only a winning CLR signature publishes its delegate and conversion code.
+            foreach (var callback in candidate.Facade.WideAdapters ?? [])
+            {
+                declarations.PublishWide(selected.Owner.File, callback.Wide);
+                if (callback.Adapter?.Definition is { } adapter) publishAdapter(selected.Owner.File, adapter);
+            }
+            publications.Add(new(selected, kotlinName, facade, PublicMethod: true));
         }
         return renamed;
     }
@@ -371,7 +398,8 @@ sealed partial class ClrGenericScalarFacades
             DeclarationIdentityBinding.PhysicalSignature(method.TypeParams.OrEmpty().Length,
                 method.Params.OrEmpty().Select(parameter => SignatureValueTypes.Of(parameter.Type.OrDefault())), null, refs));
 
-    internal void Publish(Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> admit)
+    internal void Publish(Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> admit,
+        Action<IBirTypeDeclaration, BirFunctionDeclaration, BirFunctionDeclaration> publicMethod = null)
     {
         foreach (var batch in publications.GroupBy(item => item.Kotlin.Owner))
         {
@@ -383,6 +411,8 @@ sealed partial class ClrGenericScalarFacades
             var added = batch.Select(item => item.Facade).ToArray();
             owner.Append(added);
             admit(owner.File, owner.Type, added);
+            foreach (var publication in batch)
+                if (publication.PublicMethod) publicMethod?.Invoke(owner.Type, publication.Kotlin.Method, publication.Facade);
         }
         publications.Clear();
     }
@@ -390,7 +420,7 @@ sealed partial class ClrGenericScalarFacades
     // Preserve the public CLR contract (including Conditional and caller
     // information). Kotlin default expressions belong only to the linked
     // Kotlin declaration; the separate Param constant is a CLR contract.
-    static OptionalField<BirAttribute[]> SurfaceAttributes(OptionalField<BirAttribute[]> attrs)
+    internal static OptionalField<BirAttribute[]> SurfaceAttributes(OptionalField<BirAttribute[]> attrs)
     {
         if (!attrs.HasValue) return default;
         return attrs.Value.Where(a => !DefaultBirCarrier.IsDefault(a))
@@ -532,19 +562,23 @@ sealed partial class ClrGenericScalarFacades
             source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType())));
     }
 
-    sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null, TaskCallback Task = null);
+    sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null, CallbackAdapter Adapter = null,
+        PhysicalDelegateDeclarations.WideBinding Wide = null);
 
     sealed record CallbackShape(TypeNode.Fn Storage, TypeNode.Fn Delegate);
 
     static CallbackShape CallbackSlots(TypeNode.Fn function, BirTypeLowering.PhysicalTypeContext context)
     {
-        if (function.DelegateParams.Length > BirTypeLowering.CanonicalDelegateMaxArity
+        if (function.Suspend && function.DelegateParams.Length > BirTypeLowering.CanonicalDelegateMaxArity
             || !function.DelegateParams.Append(function.Ret).All(Scalar)) return null;
         // Include the module's value types and logical text storage. A
         // classifier can also lower to a specialized array requiring its
         // own representation conversion, not just scalar boxing.
         var stored = (TypeNode.Fn)LogicalText.Storage(function);
-        var typed = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(stored, context, false);
+        var typed = BirTypeLowering.IsWideFunction(stored)
+            ? new TypeNode.Fn(false, BirTypeLowering.LowerPhysicalType(BirTypeLowering.DelegateReturnSlot(stored), context, false),
+                stored.DelegateParams.Select(p => BirTypeLowering.LowerPhysicalType(p, context, false)).ToArray())
+            : (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(stored, context, false);
         if (typed.DelegateParams.Append(typed.Ret).Any(slot => slot is TypeNode.Array
             || FieldLegality.Classify(slot, context.References.IsByRefLikeFqn, out _) != FieldRejection.None)) return null;
         return new(stored, typed);
@@ -556,6 +590,7 @@ sealed partial class ClrGenericScalarFacades
         BirTypeLowering.PhysicalTypeContext context, bool export)
     {
         if (ClrMemberResolution.FunctionTypeOf(source) is not { Suspend: false } function
+            || BirTypeLowering.IsWideFunction(function)
             || CallbackSlots(function, context) is not { Delegate: var typed }) return null;
         var refs = context.References;
         var ordinary = ClrMemberResolution.FunctionTypeOf(SignatureValueTypes.Of(physical));
@@ -567,7 +602,8 @@ sealed partial class ClrGenericScalarFacades
     }
 
     FacadeDraft ForConcrete(SelectedMethod selected, SourceDeclarationSignature signature,
-        BirTypeLowering.PhysicalTypeContext context, Func<TypeNode, TypeNode, TypeNode> project)
+        BirTypeLowering.PhysicalTypeContext context, Func<TypeNode, TypeNode, TypeNode> project,
+        PhysicalDelegateDeclarations declarations, Func<string, string> allocateTypeName)
     {
         var target = selected.Method;
         var original = target.Params.OrEmpty();
@@ -576,7 +612,19 @@ sealed partial class ClrGenericScalarFacades
         SurfaceSlot Slot(TypeNode source, TypeNode physical, int position)
         {
             if (taskCallbacks.TryGetValue((target.DeclarationId.Value, position), out var task))
-                return new(task.Slot, Task: task);
+                return new(task.Slot, Adapter: task);
+            if (ClrMemberResolution.FunctionTypeOf(source) is { } function && BirTypeLowering.IsWideFunction(function))
+            {
+                if (CallbackSlots(function, context) is not { Delegate: var typed }
+                    || declarations.WideDelegate(typed, context.References, context.LocalNames) is not { } wide)
+                    return null;
+                if (position == signature.Parameters.Count)
+                    return new(wide.Slot, new(function, typed, wide.Slot, true, wide.Constructor), Wide: wide);
+                var file = selected.Owner.File;
+                var adapter = ImportWideCallback(file, allocateTypeName(file.FileClass.OrDefault() + "$wideCallback"),
+                    function, wide, context.References);
+                return new(wide.Slot, Adapter: adapter, Wide: wide);
+            }
             return ProjectCallback(source, physical, context, position == signature.Parameters.Count)
                 ?? (project(source, physical) is { } nominal ? new SurfaceSlot(nominal) : null);
         }
@@ -592,18 +640,18 @@ sealed partial class ClrGenericScalarFacades
             || result == null && !Unchanged(signature.Return)) return null;
         var parameters = original.Select((p, i) => SurfaceParameter(p, projected[i]?.Type ?? slots[i])).ToArray();
         OptionalField<int[]> Flags(TypeNode source, SurfaceSlot slot) =>
-            NullableFlags.ComputeValues(slot.Task?.Annotated(source) ?? source, context.IsValue,
+            NullableFlags.ComputeValues(slot.Adapter?.Annotated(source) ?? source, context.IsValue,
                 NullableFlags.Convention.ClrSignature) is { } flags
                 ? OptionalField<int[]>.Of(flags) : default;
         for (int i = 0; i < parameters.Length; ++i)
-            if (projected[i] is { Conversion: not null } or { Task: not null })
+            if (projected[i] is { Conversion: not null } or { Adapter: not null })
                 parameters[i].NullableFlags = Flags(signature.Parameters[i], projected[i]);
         var draft = Forward(selected.Owner, target, context.References, context.RefBuild, [], [], slots, target.Ret.Value,
             parameters, result?.Type ?? target.Ret.Value, [], projected.Select(slot => slot != null).ToArray(),
             result != null, [], projected, result);
-        if (result is { Conversion: not null } or { Task: not null })
+        if (result is { Conversion: not null } or { Adapter: not null })
             draft.Method.RetNullableFlags = Flags(signature.Return, result);
-        return draft;
+        return draft with { WideAdapters = projected.Append(result).Where(slot => slot?.Wide != null).ToArray() };
     }
 
     static BirParameter SurfaceParameter(BirParameter p, TypeNode type) => new() {
@@ -623,7 +671,7 @@ sealed partial class ClrGenericScalarFacades
             Name = target.Name, Vis = target.Vis, Static = owner.Type == null || target.Static.OrDefault(),
             // CompilerGenerated excludes this CLR entry from dll2klib's source
             // API. It does not change the public MethodDef's CLI visibility.
-            Generated = true, Params = parameters, Ret = result, TypeParams = rows,
+            Generated = true, SourceClrBoundary = true, Params = parameters, Ret = result, TypeParams = rows,
             Attrs = SurfaceAttributes(target.Attrs), RetAttrs = SurfaceAttributes(target.RetAttrs),
             RetNullableFlags = target.RetNullableFlags,
         };
@@ -635,7 +683,7 @@ sealed partial class ClrGenericScalarFacades
 
         var values = parameters.Select((p, i) => {
             var local = new BirLocal { Binding = p.Binding };
-            if (projected?[i]?.Task is { } task) return ConvertTaskCallback(local, task);
+            if (projected?[i]?.Adapter is { } adapter) return ConvertCallback(local, adapter);
             return castParameters[i] ? new BirCast { Type = SignatureValueTypes.Of(targetSignature[i]), E = local,
                 BoxPhysical = true, CallbackConversion = projected?[i]?.Conversion } : (IBirExpression)local;
         }).Concat(evidence).ToArray();
@@ -649,8 +697,8 @@ sealed partial class ClrGenericScalarFacades
                 Recv = new BirThis(), Virtual = false };
         IBirStatement[] body = SignatureValueTypes.IsVoid(targetReturn)
             ? [new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }]
-            : [new BirReturn { Value = OptionalField<IBirExpression>.Of(projectedReturn?.Task is { } callback
-                ? ConvertTaskCallback(call, callback) : castResult
+            : [new BirReturn { Value = OptionalField<IBirExpression>.Of(projectedReturn?.Adapter is { } callback
+                ? ConvertCallback(call, callback) : castResult
                 ? new BirCast { Type = result, E = OptionalField<IBirExpression>.Of(call), BoxPhysical = true,
                     CallbackConversion = projectedReturn?.Conversion }
                 : call) }];

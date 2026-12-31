@@ -51,7 +51,7 @@ public static class DeclarationSelfTest
                 Operand = new CirStorageOperand { Kind = CirStorageKind.Argument, Index = 0 },
             } } },
             TypeParams = new[] { generic }, Attrs = attributes, EntryPoint = true, EntryPointAttrs = attributes, RetAttrs = attributes, Mods = modifiers,
-            Pos = position, Generated = true, ClrFinal = false, SpecialName = false,
+            Pos = position, Generated = true, ClrFinal = false, SpecialName = false, HideBySig = true,
             ClrInterfaceSlotBridge = true, RequiresClrOverride = true, ClrOverrideRef = reference, SuspendBridge = false,
             ClrInterfaceImpls = new[] { descriptor, localDescriptor }, ClrBaseImpls = new[] { descriptor }, Extern = false,
             Pinvoke = import, BodyTerminates = true, IndependentAliasSlot = false, PhysicalSlotBridge = true,

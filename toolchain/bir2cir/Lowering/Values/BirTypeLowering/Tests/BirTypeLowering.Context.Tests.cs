@@ -126,14 +126,6 @@ static partial class BirTypeLowering
             Ret: TypeNode.Fqn { Name: "void" }, Params: [TypeNode.Array { Rank: 2, SzArray: false,
                 Elem: TypeNode.Mod { Req: false, Of: TypeNode.Fqn { Name: "System.Int32" } } }] },
             "native function-pointer/modifier/ranked-array recursion bypassed the context");
-        var wide = new TypeNode.Fn(false, unit, Enumerable.Repeat<TypeNode>(text, CanonicalDelegateMaxArity + 1).ToArray());
-        try
-        {
-            LowerSlot(wide, reference, PhysicalSlotRole.Delegate);
-            throw new InvalidOperationException("wide function unexpectedly acquired a CLR delegate");
-        }
-        catch (InvalidOperationException failure) when (failure.Message.Contains("has no CLR delegate", StringComparison.Ordinal))
-        { Require(failure.Message.Contains("reference.kt", StringComparison.Ordinal), "delegate refusal inherited another file"); }
         Console.WriteLine("[physical type context] self-test OK (actual/shadow/ref/force isolation, positions, aliases, frames, native slots and diagnostics)");
     }
 }
