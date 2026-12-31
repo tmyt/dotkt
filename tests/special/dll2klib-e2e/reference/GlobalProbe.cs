@@ -32,3 +32,11 @@ namespace OverrideProjection.Second
 {
     public sealed class Derived : First.Base { public override string Describe(string? value) => value ?? ""; }
 }
+
+namespace PropertySlots
+{
+    // The first is a real short-name declaration. The second makes the
+    // projected attribute's full name ambiguous to unmodified K2.
+    public sealed class Occupied { }
+    public sealed class AmbiguousAttribute { }
+}

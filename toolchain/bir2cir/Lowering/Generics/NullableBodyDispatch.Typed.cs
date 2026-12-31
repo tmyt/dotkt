@@ -2,6 +2,11 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
+// Source slots at and after CapturedOwnerStart belong to the lexical
+// TypeDef. A lifted body binds them on a method, but callers cannot choose
+// independent witnesses for an already constructed receiver.
+internal readonly record struct LocalBodyBinding(string Id, NullableRepresentationFrame Frame, int? CapturedOwnerStart = null);
+
 static partial class NullableBodyDispatch
 {
     internal static void Build(NullableRepresentationViews.Owner owner, BirFunctionDeclaration source, BirFunctionDeclaration entry,
@@ -78,7 +83,7 @@ static partial class NullableBodyDispatch
                 OwnerConstrainedMethodLowering.RecordOverride(helper, openParameters, ownerArgs,
                     owner.Parameters.OrEmpty(), sourceParameters: true);
             }
-            helper.LocalBodyEntry = (helper.DeclarationId.Value, frame);
+            helper.LocalBodyEntry = new(helper.DeclarationId.Value, frame, lift ? entryFrame.SourceArity : null);
             methods.Add(helper);
             chain.Add((helper, frame));
         }

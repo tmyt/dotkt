@@ -28,6 +28,17 @@ An extension or context receiver counts toward the arity. Non-suspend arities ab
 refused by `bir2cir`; suspend function values use object state-machine carriers and have no delegate
 arity limit. See [dotkt-semantics.md §8e-bis](dotkt-semantics.md#8e-bis-ordinary-kotlin-function-values-use-identity-preserving-delegate-carriers).
 
+## Suspend function values
+
+Suspend values use the coroutine protocol at every arity. Zero and one argument
+have dedicated entries. For two or more, including 23 and above, the caller
+evaluates the Kotlin arguments once in order and passes an exact-length object
+array to `startSuspendUninterceptedOrReturnN`. The completion is separate and
+does not contribute to the arity. The generated `create(args, completion)`
+rejects either a short or a long vector before entering the user body. The
+call either returns synchronously or suspends and resumes via the continuation.
+The array is a compiler protocol, not a public C# delegate or Task signature.
+
 ## Native CLR delegate boundary
 
 Every imported CLR delegate, including `System.Func` and `System.Action`, is a nominal Kotlin

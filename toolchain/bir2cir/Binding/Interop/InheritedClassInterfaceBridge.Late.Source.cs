@@ -141,7 +141,7 @@ static partial class InheritedClassInterfaceBridge
                 forwarders.Add(identity, bridge);
                 bridge.DeclarationId = DeclarationIdentityBinding.InheritedProjectionId(owner.Name, new[] { identity });
                 if (bridge.MaterialFrameOrigin != null)
-                    bridge.LocalBodyEntry = (bridge.DeclarationId.Value, slot.NullableRepresentationFrame.OrDefault());
+                    bridge.LocalBodyEntry = new(bridge.DeclarationId.Value, slot.NullableRepresentationFrame.OrDefault());
                 bridge.DeclarationSourceName = bridge.Name;
                 bridge.Generated = true;
                 owner.Declaration.Methods = owner.Methods.Append(bridge).ToArray();

@@ -488,6 +488,7 @@ sealed partial class ProjectedCallableEntries
         var representations = RepresentationsFor(m);
         bool NeedsIndependentOrdinary(int source)
         {
+            if (source >= m.LocalBodyEntry?.CapturedOwnerStart) return false;
             var ordinary = new TypeNode.Tv("method", representations.SourcePosition(source));
             var nullable = representations.NullableVariable(new TypeNode.Tv("method", source));
             bool Mentions(TypeNode type, TypeNode variable)
@@ -607,7 +608,8 @@ sealed partial class ProjectedCallableEntries
         return declarationPlans[method] = frame == null ? null : ProjectedMethodPlan.Declare(frame, method.Params.OrEmpty(), references,
             RepresentationsFor(method),
             method.Ret.OrDefault(), Nominal, values,
-            IndependentVirtualArguments(method).Concat(interfaces.SelectMany(p => p.NativeIndices)), classHierarchy.Value);
+            IndependentVirtualArguments(method).Concat(interfaces.SelectMany(p => p.NativeIndices)), classHierarchy.Value,
+            method.LocalBodyEntry?.CapturedOwnerStart);
     }
 
     BirFunctionDeclaration[] Declare(BirFunctionDeclaration[] source, IBirTypeDeclaration owner, List<Body> bodies)
@@ -621,7 +623,7 @@ sealed partial class ProjectedCallableEntries
             var carrierSlot = m.ExistentialCallable == ExistentialCallableRole.Slot;
             var carrierBridge = m.ExistentialCallable == ExistentialCallableRole.Forwarder;
             if (bodyEntry == null && carrierBridge && m.SelectedGenericOverrides is { Count: > 0 } implemented)
-                bodyEntry = (DeclarationIdentityBinding.InheritedProjectionId(owner.Name.Value, implemented), null);
+                bodyEntry = new(DeclarationIdentityBinding.InheritedProjectionId(owner.Name.Value, implemented), null);
             if (HasFixedAbi(m, null, references))
             {
                 if (owner != null && m.TypeParams.OrEmpty().Length != 0 && m.SelectedGenericOverrides is { Count: > 0 })
@@ -704,7 +706,7 @@ sealed partial class ProjectedCallableEntries
             RuntimeMethodDefinitions.IdentityOf(copy).GeneratedFrom = (MethodRole.ConstraintEntry, id);
             if (bodyEntry is { } local)
             {
-                copy.LocalBodyEntry = (EntryId(id), local.Frame);
+                copy.LocalBodyEntry = local with { Id = EntryId(id) };
                 // A copy of a published local body owns a distinct MethodDef.
                 if (identity != null) RoundtripMetadata.PublishPhysicalMethodDefinition(copy, EntryId(id));
             }

@@ -45,9 +45,6 @@ inline fun firstStructuralValue(source: StructuralSourceWithOtherFaces, transfor
 infix fun Int.downTo(end: Int): IntProgression = IntProgression.fromClosedRange(this + 100, end + 100, -2)
 infix fun Long.until(end: Long): LongRange = (this + 100)..(end + 99)
 
-@PropertySlots.ModifiedConstructorAttribute(42)
-class ModifiedAnnotationSite
-
 class DefaultOverride : Probe.OptionalDefaultBase() {
     override fun InheritedDefault(value: Int): Int = value + 100
 }
