@@ -122,6 +122,7 @@ internal fun editOriginSyntax(
 	val statementCalls = java.util.IdentityHashMap<KtCallExpression, String>()
 	val blocks = mutableListOf<EditBlock>()
 	val leafInteriors = mutableMapOf<IntRange, String>()
+	val returnValues = mutableListOf<IntRange>()
 	val shape = buildString {
 		// Length framing keeps token boundaries unambiguous even in quoted and raw string text.
 		fun part(text: String) { append(text.length).append(':').append(text) }
@@ -300,6 +301,15 @@ internal fun editOriginSyntax(
 				}
 				append(']')
 			}
+			// A retained return must have the same chunk boundaries before and
+			// after another statement is inserted beside it. Only a sole return
+			// is evidence for replacing the declaration's body envelope.
+			if (editable && psi is KtExpression) {
+				val statement = psi.parent as? KtReturnExpression
+				if (statement?.returnedExpression === psi && statement.getTargetLabel() == null &&
+					(statement.parent as? KtBlockExpression)?.parent is KtDeclarationWithBody)
+					returnValues += nodeStart until length
+			}
 			if (enclosingBody != null && psi === enclosingBody.returnedExpression)
 				enclosingBody.returnedValue = EditReturnedValue(occurrencePath, nodeStart, length, enclosingBody.explicitReturn)
 			// The adapter has its own declaration and may need replacing together with
@@ -334,6 +344,7 @@ internal fun editOriginSyntax(
 	// Partition the syntax once at the recorded region boundaries. A range refers to
 	// chunks of this exact syntax tree, never character offsets in another file.
 	val cuts = java.util.TreeSet(listOf(0, shape.length))
+	returnValues.forEach { cuts.add(it.first); cuts.add(it.last + 1) }
 	bodies.mapNotNull { it.syntax }.forEach { syntax ->
 		cuts.add(syntax.begin); cuts.add(syntax.end)
 		syntax.value?.let { cuts.add(it.begin); cuts.add(it.end) }

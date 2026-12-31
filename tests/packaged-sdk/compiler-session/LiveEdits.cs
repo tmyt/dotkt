@@ -14,6 +14,7 @@ static class LiveEdits
 
             fun marker() = "{{label}}"
             fun caption(i: Int): () -> String = { "count=" + i }
+            fun forward(i: Int): Int = addOne(i)
             fun addOne(i: Int) = i + 1
             fun addTwo(i: Int) = i + 2
             fun choose(): (Int) -> Int = ::addOne
@@ -164,8 +165,10 @@ static class LiveEdits
         // Wrap the same returned expression, then edit its value through the
         // retained closure before unwrapping it in the same live module.
         const string returned = "{ \"total=\" + i }";
-        var wrapped = changedCode.Replace("= " + returned, "{ return " + returned + " }");
+        var wrapped = changedCode.Replace("= " + returned, "{ return " + returned + " }")
+            .Replace(": Int = addOne(i)", ": Int { return addOne(i) }");
         foreach (var (source, prefix) in new[] { (wrapped, "total="),
+            (wrapped.Replace("return " + returned, "forward(i); return " + returned), "total="),
             (wrapped.Replace("total=", "updated="), "updated="), (changedCode.Replace("total=", "updated="), "updated=") })
         {
             using var output = await Build(source);
@@ -177,7 +180,8 @@ static class LiveEdits
                 expected++;
             }
             else if (preparation is not NoChange) throw new Exception($"Expected a return body edit: {preparation}");
-            if (edits.Generation != expected || !Equals(caption.DynamicInvoke(), prefix + 42) ||
+            if (edits.Generation != expected || !Equals(Call("forward", 41), 42) ||
+                !Equals(caption.DynamicInvoke(), prefix + 42) ||
                 !Equals(((Delegate)Call("caption", 43)!).DynamicInvoke(), prefix + 43))
                 throw new Exception("Wrong caption target after rewriting its return body.");
         }
@@ -205,7 +209,7 @@ static class LiveEdits
             strings = baseline.GetHeapSize(HeapIndex.String);
             blobs = baseline.GetHeapSize(HeapIndex.Blob);
             userStrings = baseline.GetHeapSize(HeapIndex.UserString);
-            Tokens = new[] { "marker", "amount", "counter", "caption", "selected", "guarded" }.ToDictionary(name => name, name =>
+            Tokens = new[] { "marker", "amount", "counter", "caption", "selected", "guarded", "forward" }.ToDictionary(name => name, name =>
                 MetadataTokens.GetToken(baseline.MethodDefinitions.Single(handle => baseline.GetString(baseline.GetMethodDefinition(handle).Name) == name)));
         }
 

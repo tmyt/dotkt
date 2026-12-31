@@ -139,13 +139,14 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 if (Previous(b.Path) != a.Path) return false;
                 int checkpoint = Links.Count;
                 prior.Add(to.Path, from.Path);
-                if (!PairContents(Returned(a, from), Returned(b, to)) || Links.Count != checkpoint) return false;
+                if (!Independent(a, b) &&
+                    (!PairContents(Returned(a, from), Returned(b, to)) || Links.Count != checkpoint)) return false;
                 Links.Add(new(from.Path, to.Path, b.Path, Evidence.ReturnEnvelope));
                 return true;
             }
             if (a.Argument is { } x && b.Argument is { } y)
             {
-                if (x.Contract != y.Contract) return false;
+                if (!SameTarget(x.Contract, y.Contract)) return false;
                 if (x.LambdaPath == null && y.LambdaPath == null && (x.Read != null || y.Read != null) && !SameRead(x, y)) return false;
                 if ((x.LambdaPath == null) != (y.LambdaPath == null))
                 {
@@ -208,14 +209,31 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
             return true;
         }
 
+        bool Independent(Region a, Region b) =>
+            previous.Bodies.Any(body => body.OwnerPath == (a.Block?.OwnerPath ?? a.Path) && body.Independent) &&
+            candidate.Bodies.Any(body => body.OwnerPath == (b.Block?.OwnerPath ?? b.Path) && body.Independent);
+
+        // The source key is a document-qualified occurrence, optionally
+        // followed by the selected formal ordinal. Only this document's
+        // coordinates can be relocated by this map.
+        bool SameTarget(string? old, string? next)
+        {
+            if (next == null || old == null) return old == next;
+            var prefix = $"source:{candidate.Path.Length}:{candidate.Path}:";
+            if (!next.StartsWith(prefix, StringComparison.Ordinal)) return old == next;
+            int end = next.IndexOf(':', prefix.Length);
+            if (end < 0) end = next.Length;
+            return Previous(next[prefix.Length..end]) is { } path &&
+                old == prefix + path + next[end..];
+        }
+
         bool Sequence(Region a, Region b)
         {
             var xs = a.Children;
             var ys = b.Children;
             if (xs.Any(r => r.Member == null) || ys.Any(r => r.Member == null)) return false;
             string owner = b.Block!.OwnerPath;
-            if (previous.Bodies.Any(body => body.OwnerPath == a.Block!.OwnerPath && body.Independent) &&
-                candidate.Bodies.Any(body => body.OwnerPath == owner && body.Independent)) return true;
+            if (Independent(a, b)) return true;
             if (xs.Count != ys.Count &&
                 oldImage.Environments.TryGetValue((previous.Path, a.Block!.OwnerPath), out var oldFrame) &&
                 newImage.Environments.TryGetValue((candidate.Path, owner), out var newFrame) &&
@@ -301,7 +319,8 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 // body need not retain the previous call (or even a call).
                 if (previous.Chunks[old.Begin].Leaf is { Direct: true } &&
                     candidate.Chunks[next.Begin].Leaf is { Direct: true }) continue;
-                if (old.Member!.Call != next.Member!.Call || old.Member.Initializer != next.Member.Initializer) return false;
+                if (!SameTarget(old.Member!.Call, next.Member!.Call) ||
+                    !SameTarget(old.Member.Initializer, next.Member.Initializer)) return false;
                 if (next.Member.Call != null && xs.Count != ys.Count &&
                     !SameInputs(old, next))
                 {
@@ -326,12 +345,12 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
         {
             var x = a.Member!;
             var y = b.Member!;
-            if (x.Call != y.Call || x.Initializer != y.Initializer) return false;
+            if (!SameTarget(x.Call, y.Call) || !SameTarget(x.Initializer, y.Initializer)) return false;
             if (x.Call == null && previous.Chunks[x.Begin].Syntax != candidate.Chunks[y.Begin].Syntax) return false;
             foreach (var (child, peer) in a.Children.Zip(b.Children))
             {
                 if (child.Argument is { LambdaPath: not null } left &&
-                    peer.Argument is { LambdaPath: not null } right && left.Contract != right.Contract) return false;
+                    peer.Argument is { LambdaPath: not null } right && !SameTarget(left.Contract, right.Contract)) return false;
             }
             return true;
         }
