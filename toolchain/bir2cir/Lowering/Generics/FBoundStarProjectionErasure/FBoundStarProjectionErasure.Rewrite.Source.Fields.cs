@@ -236,8 +236,8 @@ static partial class FBoundStarProjectionErasure
             Virtual = false, Sig = Array.Empty<TypeNode>(), Sty = field.Sty.HasValue ? BirGraphValue.CopyType(field.Sty.Value) : default,
         };
         var bound = BindInheritedStarMemberSource(call, state, alignResult: false);
-        if (bound is not BirCallInstance selected || selected.OwnerType.OrDefault() is not TypeNode.Fqn physical
-            || !IsExistentialPhysicalCarrier(physical, state.Owners, state.References)) return node;
+        if (bound is not BirCallInstance selected || selectedGetter.Slot.EmittedSlot is not { } emitted
+            || selected.LocalMethodDefinition != RuntimeMethodDefinitions.IdentityOf(emitted)) return node;
         if (selectedGetter.Slot.Declaration.Ret.OrDefault() is TypeNode getterResult)
         {
             var physicalResult = EraseOwnerTv(getterResult, state.Owners, state.References);

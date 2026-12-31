@@ -245,6 +245,8 @@ import refprobe.replaceCell
 import refprobe.supplied
 import refprobe.via
 
+private data class PeerValue<T>(private val payload: T)
+
 fun result(): Int {
     val value = Bound(41)
     check(refprobe.echo(value) === value && refprobe.echo(42) == 42 && refprobe.echo<Int?>(null) == null)
@@ -314,6 +316,9 @@ fun main() {
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
     check(InvariantBox("different T").readPeer(InvariantBox(42)) == 42)
+    // Generated equality reads a private getter through a projected peer.
+    val peer: Any = PeerValue("same")
+    check(peer == PeerValue("same") && peer == PeerValue<Any>("same") && peer != PeerValue(42))
     check(refprobe.previous(42) == 42)
     check(refprobe.Colliding("a", listOf<Int?>(null)).code == 1)
     check(refprobe.Colliding("a", listOf<Long?>(null)).code == 2)
