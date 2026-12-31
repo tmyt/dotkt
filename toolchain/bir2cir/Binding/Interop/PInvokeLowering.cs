@@ -86,7 +86,7 @@ static partial class PInvokeLowering
     static void ApplyMethod(BirFunctionDeclaration method, ReferenceMetadataIndex refs, IReadOnlySet<string> localEnums)
     {
         var external = method.Mods.OrDefault()?.External.OrDefault() == true;
-        var versionEntry = method.VersionOverload.OrDefault();
+        var versionEntry = method.VersionOverload.HasValue;
         method.VersionOverload = default;
         var attrs = method.Attrs.OrEmpty();
         var imports = attrs.Where(attr => IsCoreDllImport(attr, refs)).ToArray();

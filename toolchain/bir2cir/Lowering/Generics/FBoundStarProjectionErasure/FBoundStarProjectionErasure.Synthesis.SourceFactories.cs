@@ -13,8 +13,7 @@ static partial class FBoundStarProjectionErasure
         var original = constructor.Params.OrEmpty();
         if (original.Length == 0 || original[0].Type.OrDefault() is not TypeNode.Fqn hidden || hidden.Name != outer.Name)
             throw new InvalidOperationException($"inner constructor '{inner.Name}/{original.Length}' has no exact '{outer.Name}' outer slot");
-        var shape = constructor.DeclarationId.OrDefault() is string id && context.Overloads.TryGetValue(id, out var source)
-            ? source : PublishedCallableShape.Constructor(original.Skip(1));
+        var shape = context.Overloads.Constructor(constructor, inner.Name);
         var name = InnerConstructorFactoryName(inner, shape.Suffix("inner", inner.Name));
         var parameters = original.Skip(1).Select(ExecutableLocalBindings.Instantiate).ToArray();
         var exact = original.Skip(1).Select((parameter, index) =>

@@ -940,7 +940,7 @@
         "inheritedImplementation": { "x-dotkt-representation-role": "InheritedImplementation", "$ref": "#/$defs/birInheritedImplementation" },
         "_syntheticTypeArgs": { "x-dotkt-frame-role": "SyntheticApplication", "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-kotlin-name": "syntheticTypeArgs" },
         "payloadLift": { "type": "boolean", "$comment": "A callable lifted from an executable Kotlin body, eligible to be carried with that body's inline/default payload." },
-        "versionOverload": { "const": true, "$comment": "Kotlin VERSION_OVERLOAD_WRAPPER: binary entry, not another source declaration." },
+        "versionOverload": { "type": "string", "description": "On a Kotlin VERSION_OVERLOAD_WRAPPER, the selected original callable's declaration identity." },
         "collectionReceiverView": { "const": true, "description": "Standard library top-level extension with a Kotlin Collection<*> receiver whose operation view is supplied by the caller." },
         "stdlibFactory": { "type": "string", "enum": ["arrayOf"], "description": "Standard factory selected by Kotlin symbol during stdlib compilation only." },
         "compilerSuppliedBody": { "const": true, "description": "Authored concrete override whose implementation is supplied by the Kotlin compiler, not a Kotlin body." }
@@ -965,7 +965,7 @@
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } },
         "primary": { "type": "boolean", "$comment": "Exact IrConstructor.isPrimary source fact, including false. Absent on a purely physical synthesized constructor; bir2cir transports the source fact into trusted constructor identity metadata before CIR." },
-        "versionOverload": { "const": true, "$comment": "Kotlin VERSION_OVERLOAD_WRAPPER: binary entry, not another source declaration." },
+        "versionOverload": { "type": "string", "description": "On a Kotlin VERSION_OVERLOAD_WRAPPER, the selected original constructor's declaration identity." },
         "preStmts": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" }, "$comment": "IR statements preceding the constructor delegation, before evaluation of its arguments." }
       },
       "required": ["params", "baseArgs", "body"], "additionalProperties": false

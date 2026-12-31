@@ -130,8 +130,7 @@ static partial class FBoundStarProjectionErasure
         internal IReadOnlyDictionary<string, DeclarationBinding> SourceDefinitions => Bindings.SourceDefinitions;
         internal IReadOnlyDictionary<string, string> Aliases { get; }
         internal SourceCarrierDeclarations Declarations { get; } = new();
-        internal IReadOnlyDictionary<string, PublishedCallableShape> Overloads { get; init; } =
-            new Dictionary<string, PublishedCallableShape>();
+        internal PublishedCallableShapes Overloads { get; init; } = new();
         internal SupertypeGraph.NullableEdgeProjections SupertypeProjections { get; } = new();
         internal List<ProjectedStorageOwner> ProjectedStorage { get; } = new();
         internal Dictionary<(Owner Host, object Field, ProtectedStorageOperation Operation), ProtectedStorageSlot> ProtectedStorage { get; } = new();

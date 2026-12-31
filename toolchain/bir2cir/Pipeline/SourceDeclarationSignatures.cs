@@ -158,10 +158,7 @@ sealed record SourceDeclarationSignature(IReadOnlyList<TypeNode> Parameters, Typ
 sealed class SourceDeclarationSignatures
 {
     readonly Dictionary<string, SourceDeclarationSignature> signatures = new(StringComparer.Ordinal);
-    // Snapshot source overloads before representation passes rewrite their bounds
-    // or slots. The build-local ID connects the selected row; it is never hashed.
-    readonly Dictionary<string, PublishedCallableShape> overloads = new(StringComparer.Ordinal);
-    internal IReadOnlyDictionary<string, PublishedCallableShape> Overloads => overloads;
+    internal PublishedCallableShapes Overloads { get; } = new();
 
     internal bool TryGetValue(string identity, out SourceDeclarationSignature signature) =>
         signatures.TryGetValue(identity, out signature);
@@ -196,8 +193,6 @@ sealed class SourceDeclarationSignatures
                 if (signatures.TryGetValue(id, out var prior) && !prior.SameContent(signature))
                     throw new InvalidOperationException($"declaration identity '{id}' has conflicting semantic signatures");
                 signatures[id] = signature;
-                if (ownerFrame != null && !method.Static.OrDefault())
-                    overloads[id] = PublishedCallableShape.Method(method, signature);
                 // The selected declaration owns its occurrences, irrespective
                 // of who authored it. Independent clones lose these proofs.
                 var methodFrame = MarkFrame(method.TypeParams);
@@ -220,8 +215,6 @@ sealed class SourceDeclarationSignatures
             OptionalField<BirConstructor[]> Constructors(OptionalField<BirConstructor[]> ctors) =>
                 !ctors.HasValue ? ctors : ctors.Value.Select(ctor => {
                     if (ctor.DeclarationId.OrDefault() is not string id || !ctor.Params.HasValue) return ctor;
-                    if (type.Mods.OrDefault()?.Inner.OrDefault() == true)
-                        overloads[id] = PublishedCallableShape.Constructor(ctor.Params.Value.Where(p => !p.Outer.OrDefault()));
                     var origin = new SlotDeclarationOrigin(id, origins, []);
                     // An enclosing instance is an operand, not a FIR value parameter.
                     var index = 0;

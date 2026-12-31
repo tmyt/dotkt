@@ -656,11 +656,12 @@ sealed class Pipeline
         var accessNames = new UnsafeAccessorLowering.ModuleNames();
         UnsafeAccessorLowering.PrepareInlineSuper(captured, refs, accessNames, bindLocalDefaultFields);
         var declarationParameters = new ReflectedDeclarationParameters(captured, refs);
+        var signatures = new SourceDeclarationSignatures();
+        signatures.Overloads.Capture(captured);
         captured = ComparableRepresentationLowering.Apply(captured, referenceBuild, refs);
         // Keep the selected declaration's Kotlin spelling and signature before
         // physical shaping can rename accessors, companion cores or suspend entries.
         // Later metadata must not reconstruct them from get_/set_ or CLR names.
-        var signatures = new SourceDeclarationSignatures();
         captured = signatures.Capture(captured);
         CollectionHelperBinding.AllocateReceiverViews(captured);
         if (!referenceBuild)

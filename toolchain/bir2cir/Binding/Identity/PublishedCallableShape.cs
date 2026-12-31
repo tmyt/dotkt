@@ -6,12 +6,19 @@ using DotKt.Cir;
 // Names a role of an already selected callable. This is not a lookup key:
 // callers supply the preserved semantic signature, not its lowered slots.
 internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirTypeParameter> Binders,
-    IReadOnlyList<PublishedCallableShape.Input> Parameters, TypeNode Result, int ResultContexts, bool Suspend)
+    IReadOnlyList<PublishedCallableShape.Input> Parameters, TypeNode Result, int ResultContexts, bool Suspend,
+    PublishedCallableShape.CallableKind Kind, string ExplicitName)
 {
+    internal PublishedCallableShape VersionTarget { get; init; }
     static readonly Comparer<byte[]> BoundOrder = Comparer<byte[]>.Create(
         static (left, right) => left.AsSpan().SequenceCompareTo(right));
 
     internal readonly record struct Input(TypeNode Type, byte Role, int FunctionContexts);
+    internal enum CallableKind : byte
+    {
+        Method = 1, Getter = 2, Setter = 3, Constructor = 4,
+        FieldRead = 5, FieldWrite = 6, GeneratedMethod = 7,
+    }
 
     static Input Parameter(BirParameter parameter, TypeNode type)
     {
@@ -21,19 +28,44 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
         return new(type, role, parameter.CtxFnType.OrDefault());
     }
 
-    internal static PublishedCallableShape Method(BirFunctionDeclaration method, SourceDeclarationSignature signature) =>
-        new(method.Name.Value, method.TypeParams.OrEmpty().Select(row => (BirTypeParameter)row.DeepClone()).ToArray(),
-            method.Params.OrEmpty().Select((p, index) => Parameter(p, signature.Parameters[index])).ToArray(),
-            signature.Return, method.RetCtxFnType.OrDefault(), method.Mods.OrDefault()?.Suspend.OrDefault() == true);
+    internal static PublishedCallableShape Method(BirFunctionDeclaration method) =>
+        Method(method, static parameter => BirGraphValue.CopyType(parameter.Type.Value),
+            BirGraphValue.CopyType(method.Ret.Value), generated: false);
 
     internal static PublishedCallableShape GeneratedMethod(BirFunctionDeclaration method) =>
-        new(method.Name.Value, method.TypeParams.OrEmpty(),
-            method.Params.OrEmpty().Select(p => Parameter(p, FunctionSignatureIdentity.SignatureType(p))).ToArray(),
-            method.Ret.Value, method.RetCtxFnType.OrDefault(), method.Mods.OrDefault()?.Suspend.OrDefault() == true);
+        Method(method, FunctionSignatureIdentity.SignatureType, method.Ret.Value, generated: true);
 
-    internal static PublishedCallableShape Constructor(IEnumerable<BirParameter> parameters) =>
-        new(".ctor", [], parameters.Select(p => Parameter(p, BirGraphValue.CopyType(p.Type.Value))).ToArray(),
-            new TypeNode.Fqn("kotlin.Unit"), 0, false);
+    static PublishedCallableShape Method(BirFunctionDeclaration method, Func<BirParameter, TypeNode> parameterType,
+        TypeNode result, bool generated)
+    {
+        var property = KotlinPropertyAccessors.TryIdentity(method, out var propertyName, out var role);
+        var kind = !property ? generated ? CallableKind.GeneratedMethod : CallableKind.Method
+            : method.LocalMethodDefinition?.ProjectedField != null ? role == "get" ? CallableKind.FieldRead : CallableKind.FieldWrite
+            : role == "get" ? CallableKind.Getter : CallableKind.Setter;
+        return new(property ? propertyName : method.Name.Value,
+            method.TypeParams.OrEmpty().Select(row => (BirTypeParameter)row.DeepClone()).ToArray(),
+            method.Params.OrEmpty().Select(parameter => Parameter(parameter, parameterType(parameter))).ToArray(),
+            result, method.RetCtxFnType.OrDefault(), method.Mods.OrDefault()?.Suspend.OrDefault() == true,
+            kind, method.ExplicitClrName.OrDefault());
+    }
+
+    internal string LinkageStem => Kind switch {
+        CallableKind.Getter => "get_" + Name, CallableKind.Setter => "set_" + Name,
+        CallableKind.FieldRead => Name + "$field$get", CallableKind.FieldWrite => Name + "$field$set",
+        _ => Name,
+    };
+
+    // Accessor roles, versioned forwarders and bounds-only overloads can
+    // share a nominally lossless CLR name/signature. Reserve their linkage
+    // even in the absence of a competing overload.
+    internal bool NeedsOwnSlot => Kind is CallableKind.Getter or CallableKind.Setter || VersionTarget != null || Binders.Any(binder =>
+        binder.Constraints.OrEmpty().Length != 0 || binder.SpecialConstraints.OrEmpty().Length != 0
+        || binder.ErasedInnerConstraints.OrEmpty().Length != 0);
+
+    internal static PublishedCallableShape Constructor(BirConstructor constructor) =>
+        new(".ctor", [], constructor.Params.Value.Where(p => !p.Outer.OrDefault())
+            .Select(p => Parameter(p, BirGraphValue.CopyType(p.Type.Value))).ToArray(),
+            new TypeNode.Fqn("kotlin.Unit"), 0, false, CallableKind.Constructor, null);
 
     internal string Suffix(string role, string declaringType)
     {
@@ -43,7 +75,18 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
         writer.Write((byte)1);
         writer.Write(role);
         writer.Write(declaringType);
+        WriteShape(writer);
+        writer.Flush();
+        return Convert.ToHexString(SHA256.HashData(bytes.GetBuffer().AsSpan(0, (int)bytes.Length)).AsSpan(0, 16));
+    }
+
+    void WriteShape(BinaryWriter writer)
+    {
+        writer.Write((byte)Kind);
         writer.Write(Name);
+        writer.Write(VersionTarget != null);
+        VersionTarget?.WriteShape(writer);
+        WriteOptional(writer, ExplicitName);
         writer.Write(Suspend);
         writer.Write(Binders.Count);
         foreach (var binder in Binders) WriteBinder(writer, binder);
@@ -56,8 +99,12 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
         }
         writer.Write(ResultContexts);
         WriteType(writer, Result);
-        writer.Flush();
-        return Convert.ToHexString(SHA256.HashData(bytes.GetBuffer().AsSpan(0, (int)bytes.Length)).AsSpan(0, 16));
+    }
+
+    static void WriteOptional(BinaryWriter writer, string value)
+    {
+        writer.Write(value != null);
+        if (value != null) writer.Write(value);
     }
 
     static void WriteBinder(BinaryWriter writer, BirTypeParameter binder)
@@ -116,8 +163,7 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
                 }
                 else writer.Write(named.Name);
                 var assembly = classifier != null ? named.KotlinAssembly ?? named.DeclarationAssembly : named.DeclarationAssembly;
-                writer.Write(assembly != null);
-                if (assembly != null) writer.Write(assembly);
+                WriteOptional(writer, assembly);
                 // Relative and exact-local links are scope, not cache flags.
                 writer.Write(named.ProducerRelative == true);
                 writer.Write(named.LocalDefinition == true);
@@ -135,6 +181,7 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
                 break;
             case TypeNode.Fn fn:
                 writer.Write((byte)5); writer.Write(fn.Suspend); writer.Write(fn.Reflective == true);
+                WriteOptional(writer, fn.Clr);
                 writer.Write(fn.Recv != null);
                 if (fn.Recv != null) WriteType(writer, fn.Recv);
                 WriteTypes(writer, fn.Ctx); WriteTypes(writer, fn.Params); WriteType(writer, fn.Ret);
@@ -165,5 +212,70 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
             default:
                 throw new InvalidOperationException("Unsupported published callable type: " + type?.GetType().Name);
         }
+    }
+}
+
+// Capture naming facts before representation passes can change any bound, type,
+// accessor name, or calling convention. Build-local identities connect the
+// selected rows to these facts; they are not part of the published grammar.
+internal sealed class PublishedCallableShapes
+{
+    readonly Dictionary<string, PublishedCallableShape> declarations = new(StringComparer.Ordinal);
+    readonly Dictionary<MethodDefinitionIdentity, PublishedCallableShape> inherited = new();
+
+    internal void Capture(IEnumerable<BirFileDeclaration> roots)
+    {
+        var versions = new Dictionary<string, string>(StringComparer.Ordinal);
+        void Record(string id, PublishedCallableShape shape, string target)
+        {
+            declarations[id] = shape;
+            if (target != null) versions.Add(id, target);
+        }
+        foreach (var owner in roots.SelectMany(root => root.Types.OrEmpty()))
+        {
+            foreach (var method in owner.Methods.OrEmpty())
+            {
+                if (method.Static.OrDefault()) continue;
+                if (method.DeclarationId.OrDefault() is { } id)
+                    Record(id, PublishedCallableShape.Method(method), method.VersionOverload.OrDefault());
+                else if (method.FakeOverride.OrDefault())
+                    inherited.Add(RuntimeMethodDefinitions.IdentityOf(method), PublishedCallableShape.Method(method));
+            }
+            if (owner.Mods.OrDefault()?.Inner.OrDefault() == true)
+                foreach (var constructor in owner.Ctors.OrEmpty())
+                    if (constructor.DeclarationId.OrDefault() is { } id)
+                        Record(id, PublishedCallableShape.Constructor(constructor), constructor.VersionOverload.OrDefault());
+        }
+        foreach (var (wrapper, original) in versions)
+        {
+            if (versions.ContainsKey(original))
+                throw new InvalidOperationException("A versioned callable selects another version wrapper as its original");
+            declarations[wrapper] = declarations[wrapper] with { VersionTarget = declarations[original] };
+        }
+    }
+
+    internal PublishedCallableShape Method(BirFunctionDeclaration method)
+    {
+        if (FindMethod(method) is { } captured) return captured;
+        if (method.VersionOverload.HasValue || method.FakeOverride.OrDefault()
+            || method.DeclarationSourceName.HasValue && !method.Generated.OrDefault())
+            throw new InvalidOperationException($"Callable '{method.Name.OrDefault()}' has no captured source shape");
+        // A lowering-born member has no Kotlin overload. Name its own role,
+        // not one obtained by finding a similar authored declaration.
+        return PublishedCallableShape.GeneratedMethod(method);
+    }
+
+    internal PublishedCallableShape FindMethod(BirFunctionDeclaration method)
+    {
+        if (method.DeclarationId.OrDefault() is { } id && declarations.TryGetValue(id, out var authored)) return authored;
+        return method.LocalMethodDefinition is { } identity ? inherited.GetValueOrDefault(identity) : null;
+    }
+
+    internal PublishedCallableShape Constructor(BirConstructor constructor, string owner)
+    {
+        var id = constructor.DeclarationId.OrDefault()
+            ?? throw new InvalidOperationException($"Inner constructor '{owner}' has no declaration identity");
+        return declarations.TryGetValue(id, out var shape) ? shape
+            : throw new InvalidOperationException($"Inner constructor '{owner}' has no captured source shape");
     }
 }

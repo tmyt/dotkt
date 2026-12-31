@@ -29,13 +29,16 @@ static partial class FBoundStarProjectionErasure
         {
             var originals = definition.Methods.Value.Where(method => !method.Static.OrDefault()
                 && !NullableRepresentationViews.IsPrivateBodyEntry(method)).ToArray();
-            var collisions = originals
-                .GroupBy(SourceMethodKey).Where(group => group.Count() > 1).SelectMany(group => group).ToHashSet();
+            bool NeedsOwnSlot(BirFunctionDeclaration method) => ContainsOwnerTvInSourceSignature(method)
+                || method.Vis.OrDefault() is not (null or "public") || method.ExplicitClrName.HasValue
+                || method.FakeOverride.OrDefault() || context.Overloads.FindMethod(method)?.NeedsOwnSlot == true;
+            var dedicated = originals.Where(NeedsOwnSlot).ToHashSet<BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
+            var collisions = originals.Where(method => !dedicated.Contains(method))
+                .GroupBy(SourceMethodKey).Where(group => group.Count() > 1).SelectMany(group => group)
+                .ToHashSet<BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
             foreach (var method in originals)
             {
-                var requiresBridge = ContainsOwnerTvInSourceSignature(method)
-                    || method.Vis.OrDefault() is not (null or "public") || method.ExplicitClrName.HasValue
-                    || collisions.Contains(method);
+                var requiresBridge = dedicated.Contains(method) || collisions.Contains(method);
                 var bridgeName = requiresBridge ? StarMethodNameSource(owner.Name, method, context) : null;
                 var slot = InterfaceSlotSource(method, bridgeName,
                     owner.Name, context);
@@ -178,13 +181,9 @@ static partial class FBoundStarProjectionErasure
     static string StarMethodNameSource(string owner, BirFunctionDeclaration method, CarrierRealizationContext context,
         bool inherited = false)
     {
-        // A compiler-synthesized declaration has its own role and no source overload.
-        // Neither its position nor the number of other synthesized rows is linkage.
-        var shape = method.DeclarationId.OrDefault() is string id && context.Overloads.TryGetValue(id, out var source)
-            ? source
-            : PublishedCallableShape.GeneratedMethod(method);
+        var shape = context.Overloads.Method(method);
         var prefix = inherited ? "$star$base$" : "$star$";
-        return prefix + method.Name.Value + "$" + shape.Suffix(inherited ? "base" : "slot", owner);
+        return prefix + shape.LinkageStem + "$" + shape.Suffix(inherited ? "base" : "slot", owner);
     }
 
     static IEnumerable<(string Name, BirFunctionDeclaration Method)> InheritedConcreteBaseMethodsSource(Owner owner,

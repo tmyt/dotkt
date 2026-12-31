@@ -7,11 +7,13 @@ static partial class FBoundStarProjectionErasure
 {
     static CarrierRealizationContext SourceSynthesisTestContext(BirFileDeclaration root, ReferenceMetadataIndex references)
     {
+        var overloads = new PublishedCallableShapes();
+        overloads.Capture(new[] { root });
         var values = GenericRepresentationPolicy.CreateSource(new[] { root }, new Dictionary<string, string>(), references);
         var bindings = PrepareCurrentDeclarations(new[] { root }, values, out var preparation);
         var proofs = PrepareNativeProofs(bindings, references, values);
         var surface = PrepareCarrierSurface(preparation, proofs, references, values);
-        return new(surface, CarrierProjectionContext.ForSource(surface.Demand, references), references);
+        return new(surface, CarrierProjectionContext.ForSource(surface.Demand, references), references) { Overloads = overloads };
     }
 
     internal static void ScopedSynthesisBoundsSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn classNamesake)
@@ -69,6 +71,21 @@ static partial class FBoundStarProjectionErasure
             Require(!SourceAncestors(demand.Owners["Child"], demand.Owners).Any()
                 && ProjectSourceOwnerArguments(demand.Owners["Child"], [text], "Parent", demand) == null,
                 "a foreign base supplied the declaration or arguments of a local namesake");
+
+            var inheritedFunction = new BirFunctionDeclaration { Name = "get_item", FakeOverride = true, Ret = variable };
+            var inheritedGetter = inheritedFunction with { Name = "item", PropertyName = "item", PropertyAccessor = "get" };
+            var inheritedViews = new PublishedCallableShapes();
+            inheritedViews.Capture([new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+                new BirInterfaceDefinition { Methods = new[] { inheritedFunction, inheritedGetter } },
+            } }]);
+            // Accessor allocation is allowed to choose the same physical spelling.
+            var allocated = inheritedGetter with { Name = inheritedFunction.Name };
+            var getterShape = inheritedViews.Method(allocated);
+            var functionShape = inheritedViews.Method(inheritedFunction);
+            Require(getterShape.LinkageStem == functionShape.LinkageStem
+                && getterShape.Suffix("slot", "Child") != functionShape.Suffix("slot", "Child"),
+                "inherited accessor and method with the same physical spelling lost their selected roles");
+
             var plain = new BirClassDefinition { Name = "Plain", Kind = "class", Methods = new[] {
                 new BirFunctionDeclaration { Name = "read", DeclarationId = "plain-read",
                     Ret = text, TypeParams = new[] { new BirTypeParameter { Name = "R" } },
@@ -88,12 +105,14 @@ static partial class FBoundStarProjectionErasure
                 "inherited synthesis selected a foreign base's nongeneric local namesake");
             Require(FindInheritedSourceBaseMember(localCarrier, 1, 1, "plain-read", plainDemand, plainContext.Declarations) == null,
                 "an eligible source declaration is not evidence that a carrier slot was emitted");
+            // A physical rename after capture must not affect published linkage.
+            plain.Methods.Value[0].Name = "allocated_read";
             SynthesizeSource(localCarrier, plainContext);
             var published = FindInheritedSourceBaseMember(localCarrier, 1, 1, "plain-read", plainDemand, plainContext.Declarations);
             var inheritedDefinition = plainRoot.Types.Value.Single(type => type.Name.Value == localCarrier.ErasedName);
             var emitted = inheritedDefinition.Methods.Value.Single();
             // Independent v1 vector: base Plain.read<R>(!!0): kotlin.String.
-            Require(emitted.Name.Value == "$star$base$read$7919E2F7A04AAD6EF6F0DAF185240B37",
+            Require(emitted.Name.Value == "$star$base$read$78ADF84A97338621860FC3A9BBD468D9",
                 "published v1 inherited-slot discriminator changed");
             Require(published is { } selectedBase && ReferenceEquals(selectedBase.Slot.Source, plain.Methods.Value[0])
                 && ReferenceEquals(selectedBase.Slot.Emitted, emitted)

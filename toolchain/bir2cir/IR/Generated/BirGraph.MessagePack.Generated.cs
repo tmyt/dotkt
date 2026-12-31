@@ -11197,7 +11197,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<BirInheritedImplementation> field32 = default;
         OptionalField<TypeNode[]> field33 = default;
         OptionalField<bool> field34 = default;
-        OptionalField<bool> field35 = default;
+        OptionalField<string> field35 = default;
         OptionalField<bool> field36 = default;
         OptionalField<string> field37 = default;
         OptionalField<bool> field38 = default;
@@ -11413,7 +11413,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "versionOverload":
                     Seen(ref seen, (UInt128)1 << 35);
-                    field35 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    field35 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "collectionReceiverView":
                     Seen(ref seen, (UInt128)1 << 36);
@@ -12161,7 +12161,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.VersionOverload.IsNull) writer.WriteNil();
             else
             {
-                writer.Write(value.VersionOverload.Value);
+                IrMessagePack.WriteString(ref writer, value.VersionOverload.Value);
             }
         }
         if (value.CollectionReceiverView.IsPresent)
@@ -12856,7 +12856,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<BirAttribute[]> field11 = default;
         OptionalField<IBirStatement[]> field12 = default;
         OptionalField<bool> field13 = default;
-        OptionalField<bool> field14 = default;
+        OptionalField<string> field14 = default;
         OptionalField<IBirStatement[]> field15 = default;
         OptionalField<bool> field16 = default;
         OptionalField<string> field17 = default;
@@ -12927,7 +12927,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "versionOverload":
                     Seen(ref seen, 1UL << 14);
-                    field14 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    field14 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "preStmts":
                     Seen(ref seen, 1UL << 15);
@@ -13165,7 +13165,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.VersionOverload.IsNull) writer.WriteNil();
             else
             {
-                writer.Write(value.VersionOverload.Value);
+                IrMessagePack.WriteString(ref writer, value.VersionOverload.Value);
             }
         }
         if (value.PreStmts.IsPresent)

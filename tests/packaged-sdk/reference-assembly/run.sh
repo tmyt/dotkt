@@ -81,8 +81,19 @@ class Box<T : Bound>(val value: T) {
     companion { fun marker(): Int = 23 }
 }
 private fun <E> throughHelper(value: E): E = value
-class InvariantBox<T>(initial: T) {
+open class StarBase {
+    fun <R : Comparable<String>> label(value: R): String = "text"
+    fun <R : Comparable<Int>> label(value: R): String = "number"
+}
+class InvariantBox<T>(initial: T) : StarBase() {
     private fun unrelated(): Int = 17
+    fun scale(x: Int, @IntroducedAt("2") y: String = "S"): Int = x + y.length
+    fun scale(x: Int, @IntroducedAt("3") y: Int = 0): Int = x + y
+    inner class Entry {
+        val code: Int
+        constructor(value: Int) { code = value }
+        constructor(value: String) { code = value.length }
+    }
     @kotlin.clr.ClrName("ReadCurrent") fun current(): T = value
     fun echo(item: T, count: Int?): T = item
     fun <U> choose(first: T, other: U): T = first
@@ -282,6 +293,8 @@ private fun <E> checkErasedBox(values: Array<Any?>) {
     val star: InvariantBox<*> = box
     check(star === box && star.value === values && star.accesses == 1)
     check(star.current() === values && star.accesses == 2)
+    check(star.label("text") == "text" && star.label(42) == "number")
+    check(star.Entry(17).code == 17 && star.Entry("ab").code == 2)
     check(box.echo(values, null) === values && box.choose(values, 42) === values && box.second(values, 42) == 42)
 }
 
@@ -743,6 +756,12 @@ sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
 # A private insertion in the replacement must not renumber the published
 # star.current() call in the already compiled Kotlin consumer.
 sed -i '/^    private fun unrelated(): Int = 17$/d' "$lib/Api.kt"
+# The same old client also calls both overloads on the projected receiver.
+# Reverse the two inner constructor rows in the original relative to the replacement.
+sed -i '/^        constructor(value: Int) { code = value }$/{h;d;};
+        /^        constructor(value: String) { code = value.length }$/G' "$lib/Api.kt"
+# Reverse the selected base declarations as well as the nested factories.
+sed -i '/Comparable<String>> label/{h;d;}; /Comparable<Int>> label/G' "$lib/Api.kt"
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
