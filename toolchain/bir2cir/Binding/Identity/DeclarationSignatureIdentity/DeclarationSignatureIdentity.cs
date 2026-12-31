@@ -217,7 +217,10 @@ static partial class DeclarationSignatureIdentity
         if (!Markers.ContainsKey(name))
             Markers[name] = new BirClassDefinition {
                 Kind = "class", Name = name, Vis = "private", Generated = true,
-                Base = new TypeNode.Fqn("System.Object"), Mods = new BirModifiers { Sealed = true },
+                // A signature marker is never constructible. Without an explicit
+                // static shape Reflection.Emit synthesizes a non-stub .ctor in
+                // the reference image, outside the declared method inventory.
+                Base = new TypeNode.Fqn("System.Object"), Abstract = true, Final = true,
                 TypeParams = Enumerable.Range(0, arguments.Length).Select(index =>
                     new BirTypeParameter { Name = "T" + index, SpecialConstraints = new[] { "allowsRefStruct" } }).ToArray(),
                 Methods = Array.Empty<BirFunctionDeclaration>(), Fields = Array.Empty<BirFieldDeclaration>(),
@@ -308,7 +311,7 @@ static partial class DeclarationSignatureIdentity
             || !ReferenceEquals(source.Types.Value[0], type) || ReferenceEquals(method.Params.Value, capturedMethod.Params.Value)
             || !((BirOpaqueBytes)slot.Attrs.Value[0].Args.Value[0]).Bytes.Value.SequenceEqual(bytes)
             || captured.Types.Value.Skip(3).OfType<BirClassDefinition>().Any(marker =>
-                marker.Vis.Value != "private" || !marker.Generated.Value || !marker.Mods.Value.Sealed.Value
+                marker.Vis.Value != "private" || !marker.Generated.Value || !marker.Abstract.OrDefault() || !marker.Final.OrDefault()
                 || marker.TypeParams.Value.Any(variable => !variable.SpecialConstraints.Value.SequenceEqual(new[] { "allowsRefStruct" }))))
             throw new InvalidOperationException("Typed signature capture lost a lambda/constructor edge, source ownership or frozen metadata");
         if (!ownedType.InheritedClassMethods.Value[0].SignatureOverrideDeclarations.Value.SequenceEqual(new[] { "first", "second" })

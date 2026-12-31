@@ -22,8 +22,8 @@ internal abstract class NodeSource { public abstract Node Current { get; } }
 internal interface IBound { }
 internal delegate int Callback(int value);
 internal enum Mode { Default = -1 }
-// Match both the ordinary and nullable-representation slots of Authored's emitted TypeDef.
-internal class Authored<T, TNullable>(T value)
+// Match the ordinary arity of Authored's emitted TypeDef while keeping the namesake internal.
+internal class Authored<T>(T value)
 {
     public T get_value() => value;
     public T read() => value;

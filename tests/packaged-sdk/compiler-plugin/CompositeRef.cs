@@ -13,7 +13,7 @@ public static class CompositeRef
         typeof(Tag).Assembly.GetType("pluginprobe.api.InternalCodes", throwOnError: true).IsNotPublic &&
         typeof(Tag).GetNestedType("NestedCodes", System.Reflection.BindingFlags.NonPublic).IsNestedAssembly;
 
-    public static bool Replace(ref CompositeBox<string, string> first, ref CompositeBox<string, string> second)
+    public static bool Replace(ref CompositeBox<string> first, ref CompositeBox<string> second)
     {
         first = new("updated");
         return ReferenceEquals(first, second);

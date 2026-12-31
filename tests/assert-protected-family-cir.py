@@ -26,6 +26,7 @@ path = Path(directory) / (filename + ".cir.json")
 require(path.is_file(), f"Missing actual emitted CIR: {path}")
 document = json.loads(path.read_text())
 types = {node["name"]: node for node in document.get("types", [])}
+imported_family_base = "roundtrip.protectedfamily.FamilyBase`1"
 
 if mode == "fields":
     declaration = types["ProtectedFieldSlotSubclass"]
@@ -71,7 +72,7 @@ elif mode == "storage":
     address = slot(native, "Value", "field", True, native_base)
     fixed = slot(native, "Frozen", "field", False, native_base)
     counter = slot(native, "Counter", "field", True, native_base)
-    raw = slot(kotlin, "raw", "field", True, "roundtrip.protectedfamily.FamilyBase`2")
+    raw = slot(kotlin, "raw", "field", True, imported_family_base)
     constrained_address = slot(constrained, "Value", "field", True, native_base)
     require(not any(param.get("constraints") for param in decls[constrained_address][0].get("typeParams", [])),
             "Storage address contract copied unrelated owner constraints")
@@ -111,7 +112,7 @@ else:
     derived = {"basic": "FamilyOuter.Derived", "producer": "roundtrip.protectedfamily.FamilyDerived",
                "consumer": "roundtriptests.protectedfamily.ImportedFamily"}[mode]
     base = "FamilyOuter.Base" if mode == "basic" else "roundtrip.protectedfamily.FamilyBase"
-    selected_base = base + "`2" if mode == "consumer" else base
+    selected_base = imported_family_base if mode == "consumer" else base
     require(derived in types, f"Missing actual derived declaration: {derived}")
     own_methods = types[derived].get("methods", [])
     if mode == "consumer":

@@ -159,14 +159,14 @@ public class MarkedStreamReceiver
 
 public interface NativeBoxReceiver
 {
-    object Accept(Box<string, string> value);
+    object Accept(Box<string> value);
 }
 
 public sealed class NativeBoxContainer<T>(T value) { public T Value { get; } = value; }
-public class NativeBoxArrayLease(Box<string, string>[] values)
+public class NativeBoxArrayLease(Box<string>[] values)
 {
     public object ArrayIdentity => values;
-    public Box<string, string> First { get => values[0]; set => values[0] = value; }
+    public Box<string> First { get => values[0]; set => values[0] = value; }
 }
 public class NativeVectorBase(Derived<string>[] values) { public int Count => values.Length; }
 public class NativeCallbackBase(WideObjectCallback callback)
@@ -267,17 +267,17 @@ public class NativeArrayCallbackBase(DotKt.Runtime.CompilerServices.KFunc<int, i
 {
     public object Read() => callback(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17);
 }
-public delegate NativeBoxContainer<Box<string, string>> NativeBoxContainerFactory();
-public interface NativeBoxCreator { Box<string, string> Create(); }
-public interface NativeBoxArraySource { Box<string, string>[] Read(); }
-public delegate Box<string, string>[] NativeRowFactory();
+public delegate NativeBoxContainer<Box<string>> NativeBoxContainerFactory();
+public interface NativeBoxCreator { Box<string> Create(); }
+public interface NativeBoxArraySource { Box<string>[] Read(); }
+public delegate Box<string>[] NativeRowFactory();
 public interface NativeValueSource<T> { T Read(); }
-public struct NativeRowComparer(int score) : System.IComparable<Box<string, string>[]>
+public struct NativeRowComparer(int score) : System.IComparable<Box<string>[]>
 {
-    public int CompareTo(Box<string, string>[] values) => values[0] is null ? 0 : score;
+    public int CompareTo(Box<string>[] values) => values[0] is null ? 0 : score;
 }
-public delegate Box<string, string> NativeBoxFactory();
-public delegate object NativeBoxConsumer(Box<string, string> value);
+public delegate Box<string> NativeBoxFactory();
+public delegate object NativeBoxConsumer(Box<string> value);
 
 public static class NativeBoxApi
 {
@@ -325,55 +325,55 @@ public static class NativeBoxApi
         where A : System.IO.MemoryStream, IProjectedMark where B : A => typeof(Z).Name;
     public static string RightWitness<P,T>(P item) where P : System.IO.MemoryStream, ILeftMark where T : IRightMark => typeof(T).Name;
     public static void ReplaceLocation<P,T>(P item, ref T target, T next) where P : System.IO.MemoryStream, IProjectedMark => target = next;
-    static Box<string, string> live = new("initial");
+    static Box<string> live = new("initial");
     public static void ResetLive() => live = new("initial");
-    public static ref Box<string, string> Live() => ref live;
-    public static Box<string, string> LiveValue() => live;
-    public static void SetLive(Box<string, string> value) => live = value;
+    public static ref Box<string> Live() => ref live;
+    public static Box<string> LiveValue() => live;
+    public static void SetLive(Box<string> value) => live = value;
 
-    public static Box<string, string> Echo(Box<string, string> value) => value;
-    public static Box<string, string>[] EchoBoxes(Box<string, string>[] values) => values;
-    public static NativeBoxArrayLease RetainBoxes(Box<string, string>[] values) => new(values);
+    public static Box<string> Echo(Box<string> value) => value;
+    public static Box<string>[] EchoBoxes(Box<string>[] values) => values;
+    public static NativeBoxArrayLease RetainBoxes(Box<string>[] values) => new(values);
     public static System.Func<object> RetainBagReader(object bag)
     {
         var retained = (System.Collections.IList)bag;
         return () => ((System.Array)retained[0]).GetValue(0);
     }
-    public static bool FirstMissing(ref Box<string, string>[] values) => values[0] is null;
-    public static void ResetBoxes(out Box<string, string>[] values) => values = [new("reset")];
-    public static int CountBoth(Box<string, string>[] first, Box<string, string>[] second) => first.Length + second.Length;
-    public static bool ContainsSlot(ref Box<string, string> slot, Box<string, string>[] values) =>
+    public static bool FirstMissing(ref Box<string>[] values) => values[0] is null;
+    public static void ResetBoxes(out Box<string>[] values) => values = [new("reset")];
+    public static int CountBoth(Box<string>[] first, Box<string>[] second) => first.Length + second.Length;
+    public static bool ContainsSlot(ref Box<string> slot, Box<string>[] values) =>
         System.Array.IndexOf(values, slot) >= 0;
-    public static Box<string, string>[] ArrayField;
-    public static ref Box<string, string>[] ArrayLocation() => ref ArrayField;
-    public static Box<string, string>[] ArrayProperty { get; set; }
+    public static Box<string>[] ArrayField;
+    public static ref Box<string>[] ArrayLocation() => ref ArrayField;
+    public static Box<string>[] ArrayProperty { get; set; }
     public static object ReadFirst(NativeBoxArraySource source) => source.Read()[0];
     public static object ReadFactoryRow(NativeRowFactory source) => source()[0];
-    public static object ReadFirstRow(Box<string, string>[][] matrix) => matrix[0][0];
+    public static object ReadFirstRow(Box<string>[][] matrix) => matrix[0][0];
     public static object ReadArrayRows(System.Array[] rows) => rows[0].GetValue(0);
     public static object ReadGenericSource(NativeValueSource<System.Array> source) => source.Read().GetValue(0);
-    public static bool IsNativeBoxMatrix(object value) => value is Box<string, string>[][];
-    public static NativeBoxContainer<Box<string, string>> EchoContainer(NativeBoxContainer<Box<string, string>> value) => value;
-    public static NativeBoxContainer<Box<string, string>> InvokeContainer(NativeBoxContainerFactory factory) => factory();
-    public static Box<string, string> InvokeCreator(NativeBoxCreator factory) => factory.Create();
-    public static Box<string, string> InvokeFactory(NativeBoxFactory factory) => factory();
-    public static object InvokeConsumer(NativeBoxConsumer consumer, Box<string, string> value) => consumer(value);
-    public static StoredVariant<int, int> CreateVariant() => new(42);
-    public static int ReadVariant(StoredVariant<int, int> value) => (int)value.value;
-    public static object Dispatch(NativeBoxReceiver receiver, Box<string, string> value) => receiver.Accept(value);
+    public static bool IsNativeBoxMatrix(object value) => value is Box<string>[][];
+    public static NativeBoxContainer<Box<string>> EchoContainer(NativeBoxContainer<Box<string>> value) => value;
+    public static NativeBoxContainer<Box<string>> InvokeContainer(NativeBoxContainerFactory factory) => factory();
+    public static Box<string> InvokeCreator(NativeBoxCreator factory) => factory.Create();
+    public static Box<string> InvokeFactory(NativeBoxFactory factory) => factory();
+    public static object InvokeConsumer(NativeBoxConsumer consumer, Box<string> value) => consumer(value);
+    public static StoredVariant<int> CreateVariant() => new(42);
+    public static int ReadVariant(StoredVariant<int> value) => (int)value.value;
+    public static object Dispatch(NativeBoxReceiver receiver, Box<string> value) => receiver.Accept(value);
 
-    public static bool ReplaceCaptured<T>(CaptureBox<T> witness, ref Box<string, string> slot, Box<string, string>[] other)
+    public static bool ReplaceCaptured<T>(CaptureBox<T> witness, ref Box<string> slot, Box<string>[] other)
         where T : System.IDisposable, allows ref struct
     {
-        slot = new Box<string, string>("changed");
+        slot = new Box<string>("changed");
         return typeof(T) == typeof(System.IO.MemoryStream);
     }
 
-    public static bool ReplaceAliased(ref Box<string, string> first, ref Box<string, string> second)
+    public static bool ReplaceAliased(ref Box<string> first, ref Box<string> second)
     {
-        first = new Box<string, string>("first");
+        first = new Box<string>("first");
         bool observedFirstWrite = object.ReferenceEquals(first, second);
-        second = new Box<string, string>("second");
+        second = new Box<string>("second");
         return observedFirstWrite && object.ReferenceEquals(first, second);
     }
 }

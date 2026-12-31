@@ -124,6 +124,7 @@ static partial class ErasedElementValues
         var ownerVariable = new TypeNode.Tv("type", 0);
         var field = new BirFieldDeclaration { Name = "field", Type = ObjectType, KotlinType = ownerVariable };
         var fieldRead = new BirFieldGet { Name = "field", OwnerType = new TypeNode.Fqn("Storage"), Recv = new BirThis(), Sty = ownerVariable };
+        LocalFieldDefinitions.Select(fieldRead, field);
         var constructor = new BirConstructor { Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] {
             new BirVariable { Name = "value", Type = ownerVariable, Init = fieldRead },
         } };

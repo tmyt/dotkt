@@ -84,6 +84,11 @@ static partial class NullableTvErasureCallRealign
         Require(Coerce(text, erased) == null && Coerce(integer, integer) == null
             && Coerce(erased, new TypeNode.ByRef(integer)) == null,
             "reference widening, matching slots or managed-reference storage was converted");
+        var marker = new TypeNode.Fqn("Test.SignatureMarker");
+        Require(Coerce(erased, new TypeNode.Mod(true, marker, erased)) == null
+            && Coerce(new TypeNode.Mod(false, marker, erased), new TypeNode.Mod(true, marker, integer))
+                is BirCast { Type.Value: var unmodified } && unmodified == integer,
+            "a signature modifier changed the stack conversion or escaped into a cast");
         var alreadyCast = new BirCast { Type = integer, E = value };
         Require(Coerce(erased, integer, alreadyCast) == null,
             "an already-targeted object narrowing was wrapped twice");

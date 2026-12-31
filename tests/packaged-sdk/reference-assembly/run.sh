@@ -54,7 +54,68 @@ class Box<T : Bound>(val value: T) {
     companion object Named { fun named(): Int = 19 }
     companion { fun marker(): Int = 23 }
 }
+private fun <E> throughHelper(value: E): E = value
+class InvariantBox<T>(initial: T) {
+    var accesses = 0
+        private set
+    var value: T = initial
+        get() { accesses++; return throughHelper<T>(field) }
+        set(next) { accesses++; field = next }
+}
+// These overloads have distinct Kotlin identities but the same projected CLR parameter types.
+class Colliding<T> {
+    val code: Int
+    constructor(value: T, items: List<Int?>) { code = 1 }
+    constructor(value: T, items: List<Long?>) { code = 2 }
+}
+fun makeBox(value: String): InvariantBox<String> = InvariantBox(value)
+fun passBox(box: InvariantBox<String>): InvariantBox<String> = box
+fun swapBoxValue(box: InvariantBox<Int>, value: Int): Int {
+    val old = box.value
+    box.value = value
+    return old
+}
 interface AbstractApi { fun action(): Int }
+interface Echo { fun <T> echo(value: T): T }
+interface ParallelEcho { fun <T> echo(value: T): T }
+interface JoinedEcho : Echo, ParallelEcho
+fun invokeJoined(receiver: JoinedEcho, value: String): String = receiver.echo(value)
+
+interface DefaultEcho : Echo {
+    override fun <T> echo(value: T): T = value
+}
+class DefaultChild : DefaultEcho
+interface AnotherEcho { @kotlin.clr.ClrName("echo") fun <T> second(value: T): T }
+class Distinct : Echo, AnotherEcho {
+    override fun <T> echo(value: T): T = value
+    override fun <T> second(value: T): T = error("second")
+}
+abstract class AbstractEcho : Echo {
+    abstract override fun <T> echo(value: T): T
+}
+open class OpenEcho : AbstractEcho() {
+    var baseCalls = 0
+        private set
+
+    override fun <T> echo(value: T): T {
+        baseCalls++
+        return value
+    }
+}
+fun invokeInterface(receiver: Echo, value: String): String = receiver.echo(value)
+fun invokeAbstract(receiver: AbstractEcho, value: String): String = receiver.echo(value)
+fun invokeOpen(receiver: OpenEcho, value: String): String = receiver.echo(value)
+
+@Suppress("UNCHECKED_CAST")
+private fun <T> erasedArrayEcho(receiver: Echo, values: Any): Any? =
+    receiver.echo(values as T)
+
+fun preservesErasedArray(receiver: Echo): Boolean {
+    val values = arrayOf<Any?>("retained")
+    // Instantiate T itself as String[]. An open Array<E> uses System.Array.
+    return erasedArrayEcho<Array<String>>(receiver, values) === values
+}
+
 interface Source<out T> {
     fun collect(comparer: System.Collections.Generic.IComparer<T>? = null): Boolean = comparer == null
 }
@@ -89,15 +150,20 @@ class ` Host` {
 EOF
 for consumer in kotlin csharp; do
     case "$consumer" in
-        kotlin) sdk="DotKt.Sdk/$version"; ext=ktproj ;;
-        csharp) sdk=Microsoft.NET.Sdk; ext=csproj ;;
+        kotlin) sdk="DotKt.Sdk/$version"; project=KotlinConsumer.ktproj; kotlin_ref= ;;
+        csharp) sdk=Microsoft.NET.Sdk; project=Consumer.csproj
+                kotlin_ref='<ProjectReference Include="../kotlin/KotlinConsumer.ktproj" />' ;;
     esac
-    cat > "$ws/$consumer/Consumer.$ext" <<EOF
+    cat > "$ws/$consumer/$project" <<EOF
 <Project Sdk="$sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType>
+    <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../Kotlin library/Producer.ktproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Kotlin library/Producer.ktproj" />
+    $kotlin_ref
+  </ItemGroup>
 </Project>
 EOF
 done
@@ -117,6 +183,9 @@ cat > "$ws/kotlin/Program.kt" <<'EOF'
 import refprobe.Bound
 import refprobe.Box
 import refprobe.Cell
+import refprobe.Echo
+import refprobe.InvariantBox
+import refprobe.OpenEcho
 import refprobe.Tagged
 import refprobe.replaceCell
 import refprobe.supplied
@@ -142,11 +211,43 @@ private class FixedFactory : refprobe.Factory<Joint> {
     override fun <A : Joint> make(): Any = "fixed"
 }
 
+open class KotlinEcho : OpenEcho() {
+    var overrideCalls = 0
+        private set
+
+    override fun <T> echo(value: T): T {
+        overrideCalls++
+        return super.echo(value)
+    }
+}
+
+private class InheritedEcho : KotlinEcho()
+
+class KotlinDirectEcho<X> : Echo {
+    var calls = 0
+        private set
+
+    override fun <T> echo(value: T): T {
+        calls++
+        return value
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+private fun <E> checkErasedBox(values: Array<Any?>) {
+    // E=String does not turn the original Object[] into a String[].
+    val box = InvariantBox(values as Array<E>)
+    val star: InvariantBox<*> = box
+    check(star === box && star.value === values && star.accesses == 1)
+}
+
 fun main() {
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
     check(refprobe.previous(42) == 42)
+    check(refprobe.Colliding("a", listOf<Int?>(null)).code == 1)
+    check(refprobe.Colliding("a", listOf<Long?>(null)).code == 2)
     check((object : refprobe.Source<String> {}).collect())
     check((object : refprobe.Sink<String> {}).put(System.Collections.Generic.List<String>()))
     check(Box.Named.named() + Box.marker() == 42)
@@ -162,6 +263,10 @@ fun main() {
     fun next(): Cell<Int> { calls++; return Cell(17) }
     val written = replaceCell(replacement = next(), cell = kotlin.clr.byref(slot))
     check(calls == 1 && slot === written && slot.n == 17)
+    checkErasedBox<String>(arrayOf<Any?>("retained"))
+    val inherited = InheritedEcho()
+    // Kotlin dispatch, including super, must not cast the original Object[] to String[].
+    check(refprobe.preservesErasedArray(inherited) && inherited.overrideCalls == 1 && inherited.baseCalls == 1)
     println("witness:" + via {})
 }
 EOF
@@ -203,9 +308,29 @@ if (DefaultsKt.previous(42) != 42 || ApiKt.withDefault(42) != 42 ||
     ApiKt.echo(42) != 42 || ApiKt.echo<int?>(null) != null || ApiKt.echo<int?>(42) != 42 ||
     !ReferenceEquals(ApiKt.echo(value), value) || value.second("first", 42) != 42)
     throw new Exception("The CLR generic entry did not preserve its source argument.");
-if (!ReferenceEquals(new Box<Bound, Bound>(value).echo(value), value))
+if (!ReferenceEquals(new Box<Bound>(value).echo(value), value))
     throw new Exception("The implementation assembly did not execute.");
 
+var constructed = new InvariantBox<string>("constructed");
+if (typeof(InvariantBox<string>).GetMethod("set_value", new[] { typeof(object) }) is not null)
+    throw new Exception("An erased Kotlin setter must not bypass the typed property.");
+string text = constructed.value;
+InvariantBox<string> made = ApiKt.makeBox("made");
+if (text != "constructed" || made.value != "made" || made.GetType() != typeof(InvariantBox<string>) ||
+    !ReferenceEquals(ApiKt.passBox(made), made) || !ReferenceEquals(ApiKt.passBox(constructed), constructed))
+    throw new Exception("CLR construction and Kotlin factories must share the same nominal owner and identity.");
+var boxed = new object();
+if (!ReferenceEquals(new InvariantBox<object>(boxed).value, boxed))
+    throw new Exception("Closing the ordinary constructor over object changed the stored reference.");
+var mutable = new InvariantBox<int>(0);
+mutable.value = 42;
+if (mutable.accesses != 1 || ApiKt.swapBoxValue(mutable, 7) != 42 || mutable.accesses != 3)
+    throw new Exception("CLR and Kotlin writes and reads must reach the same accessors once.");
+int current = mutable.value;
+if (current != 7 || mutable.accesses != 4)
+    throw new Exception("The typed CLR getter must observe the Kotlin write through the same body.");
+
+CheckVirtualEcho();
 if (args.Length == 0) return; // Same client, replacement implementation only.
 using var stream = File.OpenRead(args[0]);
 using var pe = new PEReader(stream);
@@ -219,15 +344,14 @@ if (assembly.Version != new Version(2, 3, 4, 5) ||
         md.GetString(md.GetTypeReference((TypeReferenceHandle)type).Name) == "ReferenceAssemblyAttribute"))
     throw new Exception("Incorrect reference assembly identity or marker.");
 
-var box = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "Box`2");
+var box = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "Box`1");
 var bound = md.TypeDefinitions.Single(h => md.GetString(md.GetTypeDefinition(h).Name) == "Bound"
     && md.GetString(md.GetTypeDefinition(h).Namespace) == "refprobe");
 var parameters = box.GetGenericParameters().Select(md.GetGenericParameter).OrderBy(p => p.Index).ToArray();
-if (parameters.Length != 2 ||
+if (parameters.Length != 1 ||
     !parameters[0].GetConstraints().Select(h => md.GetGenericParameterConstraint(h).Type)
-        .SequenceEqual(new EntityHandle[] { bound }) ||
-    parameters[1].GetConstraints().Count != 0)
-    throw new Exception("Expected the authored Bound constraint only on the ordinary type parameter.");
+        .SequenceEqual(new EntityHandle[] { bound }))
+    throw new Exception("Expected one ordinary type parameter with the authored Bound constraint.");
 foreach (var handle in md.MethodDefinitions)
 {
     var method = md.GetMethodDefinition(handle);
@@ -237,7 +361,7 @@ foreach (var handle in md.MethodDefinitions)
     if (rva != 0 && !pe.GetMethodBody(rva).GetILBytes().SequenceEqual(new byte[] { 0x14, 0x7a }))
         throw new Exception($"Non-stub reference body: {md.GetString(method.Name)}.");
     if ((owner == "AbstractApi" && name == "action" && rva != 0) ||
-        (owner == "Box`2" && name == "echo" && rva == 0))
+        (owner == "Box`1" && name == "echo" && rva == 0))
         throw new Exception($"Wrong reference body presence for {name}.");
 }
 
@@ -251,6 +375,8 @@ CheckImageKind(pe, args[0], executable: false);
 CheckImageKind(implementationPe, args[1], executable: false);
 CheckImageKind(executablePe, args[2], executable: true);
 CheckImageKind(executableReferencePe, args[3], executable: false);
+CheckBoxConstructors(md, args[0]);
+CheckBoxConstructors(implementationPe.GetMetadataReader(), args[1]);
 if (SourceMetadata(pe) != SourceMetadata(implementationPe))
     throw new Exception("Kotlin source metadata changed across reference stripping.");
 var refPlacement = Placement(md);
@@ -259,6 +385,103 @@ if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribut
     !implPlacement.Any(row => row.Attribute == "KotlinDotKtAbiAttribute") ||
     !refPlacement.SequenceEqual(implPlacement))
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
+
+static void CheckVirtualEcho()
+{
+    var value = new string('x', 2);
+    var direct = new ClrEcho();
+    if (!ReferenceEquals(((Echo)direct).echo(value), value) ||
+        !ReferenceEquals(ApiKt.invokeInterface(direct, value), value) || direct.Calls != 2)
+        throw new Exception("Kotlin and CLR interface calls must reach the C# implementation once.");
+
+    var joined = new ClrJoined();
+    if (!ReferenceEquals(ApiKt.invokeJoined(joined, value), value) ||
+        !ReferenceEquals(((ParallelEcho)joined).echo(value), value) ||
+        !ReferenceEquals(ApiKt.invokeInterface(joined, value), value) || joined.Calls != 3)
+        throw new Exception("The merged obligation must require just one ordinary C# implementation.");
+
+    var child = new DefaultChild();
+    if (!ReferenceEquals(((Echo)child).echo(value), value) ||
+        !ReferenceEquals(ApiKt.invokeInterface(child, value), value))
+        throw new Exception("The inherited default implementation must fill both interface slots.");
+
+    var reimplemented = new ClrReimplementation();
+    if (!ReferenceEquals(ApiKt.invokeInterface(reimplemented, value), value) ||
+        !ReferenceEquals(ApiKt.invokeOpen(reimplemented, value), value) ||
+        reimplemented.Calls != 1 || reimplemented.baseCalls != 1)
+        throw new Exception("Reimplementing an interface must not replace the class slot.");
+
+    var abstractEcho = new ClrAbstractEcho();
+    if (!ReferenceEquals(((AbstractEcho)abstractEcho).echo(value), value) ||
+        !ReferenceEquals(ApiKt.invokeAbstract(abstractEcho, value), value) ||
+        !ReferenceEquals(ApiKt.invokeInterface(abstractEcho, value), value) || abstractEcho.Calls != 3)
+        throw new Exception("The C# abstract-slot override must also implement the interface slot.");
+
+    var open = new ClrOpenEcho();
+    if (!ReferenceEquals(((OpenEcho)open).echo(value), value) ||
+        !ReferenceEquals(ApiKt.invokeOpen(open, value), value) ||
+        !ReferenceEquals(ApiKt.invokeInterface(open, value), value) || open.Calls != 3 || open.baseCalls != 3)
+        throw new Exception("Kotlin and CLR calls must each reach the C# override and its base once.");
+    try {
+        ApiKt.preservesErasedArray(open);
+        throw new Exception("A real CLR override must enforce its closed String[] parameter type.");
+    } catch (InvalidCastException) { }
+    if (open.Calls != 3 || open.baseCalls != 3)
+        throw new Exception("The invalid CLR argument must be rejected before entering the override.");
+
+    var kotlin = new KotlinEcho();
+    if (!ReferenceEquals(kotlin.echo(value), value) ||
+        !ReferenceEquals(((Echo)kotlin).echo(value), value) ||
+        !ReferenceEquals(ApiKt.invokeOpen(kotlin, value), value) || kotlin.overrideCalls != 3 || kotlin.baseCalls != 3)
+        throw new Exception("The Kotlin override across DLLs and its super body must each run once per call.");
+
+    var distinct = new Distinct();
+    if (!ReferenceEquals(((Echo)distinct).echo(value), value)) throw new Exception("Wrong echo slot");
+    try {
+        ((AnotherEcho)distinct).echo(value);
+        throw new Exception("Two distinct interface slots shared one implementation.");
+    } catch (InvalidOperationException ex) when (ex.Message == "second") { }
+
+    var kotlinDirect = new KotlinDirectEcho<string>();
+    if (!ReferenceEquals(kotlinDirect.echo(value), value) ||
+        !ReferenceEquals(((Echo)kotlinDirect).echo(value), value) ||
+        !ReferenceEquals(ApiKt.invokeInterface(kotlinDirect, value), value) || kotlinDirect.calls != 3)
+        throw new Exception("The Kotlin interface implementation across DLLs must be callable by both languages.");
+}
+
+static void CheckBoxConstructors(MetadataReader reader, string path)
+{
+    var box = reader.TypeDefinitions.Select(reader.GetTypeDefinition).Single(t =>
+        reader.StringComparer.Equals(t.Namespace, "refprobe") && reader.StringComparer.Equals(t.Name, "InvariantBox`1"));
+    bool typed = false, erased = false;
+    foreach (var ctor in box.GetMethods().Select(reader.GetMethodDefinition))
+    {
+        if (!reader.StringComparer.Equals(ctor.Name, ".ctor")) continue;
+        var signature = reader.GetBlobReader(ctor.Signature);
+        if (signature.ReadSignatureHeader().IsGeneric || signature.ReadCompressedInteger() != 1 ||
+            signature.ReadSignatureTypeCode() != SignatureTypeCode.Void) continue;
+        var type = signature.ReadSignatureTypeCode();
+        bool requiredModifier = false;
+        while (type is SignatureTypeCode.RequiredModifier or SignatureTypeCode.OptionalModifier)
+        {
+            requiredModifier |= type == SignatureTypeCode.RequiredModifier;
+            _ = signature.ReadTypeHandle();
+            type = signature.ReadSignatureTypeCode();
+        }
+
+        bool isPublic = (ctor.Attributes & System.Reflection.MethodAttributes.MemberAccessMask) ==
+            System.Reflection.MethodAttributes.Public;
+        typed |= isPublic && !requiredModifier && type == SignatureTypeCode.GenericTypeParameter &&
+            signature.ReadCompressedInteger() == 0;
+        if (type != SignatureTypeCode.Object) continue;
+        // An ordinary object parameter would let C# construct InvariantBox<string> from any object.
+        if (isPublic && !requiredModifier)
+            throw new Exception($"Erased InvariantBox<T> constructor is visible to C# in {path}.");
+        erased |= requiredModifier;
+    }
+    if (!typed || !erased)
+        throw new Exception($"Expected the typed and modreq-protected InvariantBox<T> constructors in {path}.");
+}
 
 static void CheckImageKind(PEReader image, string path, bool executable)
 {
@@ -307,6 +530,31 @@ static (string Type, string Attribute, string Blob)[] Placement(MetadataReader r
         .ThenBy(row => row.Attribute, StringComparer.Ordinal)
         .ToArray();
 }
+
+sealed class ClrEcho : Echo {
+    public int Calls { get; private set; }
+    public T echo<T>(T value) { Calls++; return value; }
+}
+
+sealed class ClrJoined : JoinedEcho {
+    public int Calls { get; private set; }
+    public T echo<T>(T value) { Calls++; return value; }
+}
+
+sealed class ClrReimplementation : OpenEcho, Echo {
+    public int Calls { get; private set; }
+    T Echo.echo<T>(T value) { Calls++; return value; }
+}
+
+sealed class ClrAbstractEcho : AbstractEcho {
+    public int Calls { get; private set; }
+    public override T echo<T>(T value) { Calls++; return value; }
+}
+
+sealed class ClrOpenEcho : OpenEcho {
+    public int Calls { get; private set; }
+    public override T echo<T>(T value) { Calls++; return base.echo<T>(value); }
+}
 EOF
 build() {
     local stage="$1" project="$2"; shift 2
@@ -342,6 +590,9 @@ EOF
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
+# Compile clients against a direct getter. Changing only the replacement's
+# getter to call an erased helper must not change the public owner frame.
+sed -i 's/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 
@@ -353,7 +604,7 @@ fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = a, e: Int = c
     check(c == 327 && d == 3 && e == 328)
 }
 EOF
-build kotlin "$ws/kotlin/Consumer.ktproj" -p:ProduceReferenceAssembly=true \
+build kotlin "$ws/kotlin/KotlinConsumer.ktproj" \
     -p:CscToolExe=dotkt-csc-must-not-run -p:UseSharedCompilation=false \
     "-p:CustomAfterMicrosoftCommonTargets=$ws/kotlin/RecordCompileReferences.targets" -p:RecordInvocation=compiler
 cmp "$ref" "$refint"
@@ -366,20 +617,22 @@ grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/backend-compile-refs.txt"
 consumer_obj="$ws/kotlin/obj/Debug/net10.0"
 klib="$consumer_obj/klib/Producer.klib"
 before_projection="$(sha256sum "$klib")"
-dotnet msbuild "$ws/kotlin/Consumer.ktproj" -t:RecordFrontendReferences -p:RecordInvocation=editor \
+dotnet msbuild "$ws/kotlin/KotlinConsumer.ktproj" -t:RecordFrontendReferences -p:RecordInvocation=editor \
     -p:DesignTimeBuild=true -p:BuildProjectReferences=false \
     "-p:CustomAfterMicrosoftCommonTargets=$ws/kotlin/RecordCompileReferences.targets" >"$ws/editor-classpath.log" 2>&1
 cmp "$consumer_obj/frontend-references-compiler.txt" "$consumer_obj/frontend-references-editor.txt"
 grep -Fxq "$klib|$ref" "$consumer_obj/frontend-references-editor.txt"
 [[ "$(sha256sum "$klib")" == "$before_projection" ]]
-exe="$ws/kotlin/bin/Debug/net10.0/Consumer.dll"
-exe_ref="$consumer_obj/ref/Consumer.dll"
+exe="$ws/kotlin/bin/Debug/net10.0/KotlinConsumer.dll"
+exe_ref="$consumer_obj/ref/KotlinConsumer.dll"
 dotnet "$exe" | tee "$ws/kotlin-original.log"
 grep -Fxq 'witness:unused' "$ws/kotlin-original.log"
 
-# The compiler command must reference the ref image, while both consumers copy the implementation.
-build csharp "$ws/csharp/Consumer.csproj" -p:UseSharedCompilation=false
+# Compile against both reference images, without rebuilding the already validated Kotlin projects.
+build csharp "$ws/csharp/Consumer.csproj" -p:UseSharedCompilation=false -p:BuildProjectReferences=false
 grep -F '/reference:' "$ws/csharp.log" | grep -F "$ref" >/dev/null
+grep -F '/reference:' "$ws/csharp.log" | grep -F "$exe_ref" >/dev/null
+cmp "$exe" "$ws/csharp/bin/Debug/net10.0/KotlinConsumer.dll"
 dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_ref"
 for consumer in kotlin csharp; do cmp "$impl" "$ws/$consumer/bin/Debug/net10.0/Producer.dll"; done
 
