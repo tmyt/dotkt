@@ -158,6 +158,8 @@ static partial class FBoundStarProjectionErasure
                 Ctors = Array.Empty<BirConstructor>(), Properties = Array.Empty<BirPropertyDeclaration>(),
                 Methods = privateMethods.ToArray(),
             };
+            if (definition.DefinitionKey.HasValue)
+                RoundtripMetadata.RecordTypeDefinition(access, owner.Name, "stdlib-existential-private-access");
             if (scope != null) access.NestedIn = scope;
             context.AttachType(root, access);
             definition.Interfaces = definition.Interfaces.OrEmpty().Append(privateOwner).ToArray();
