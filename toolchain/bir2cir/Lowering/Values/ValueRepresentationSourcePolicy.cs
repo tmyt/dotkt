@@ -75,9 +75,12 @@ sealed class ValueRepresentationSourcePolicy
     string Alias(TypeNode.Fqn owner) => owner.KotlinAssembly == null && Aliases.TryGetValue(owner.Name, out var local)
         ? local : references?.DeclaredClrAlias(owner)?.Name;
 
+    internal bool ErasesRuntimeBound(TypeNode bound) =>
+        bound is TypeNode.Fqn type && Representation(type) != null;
+
     internal BirFileDeclaration EraseBounds(BirFileDeclaration root) => referenceBuild || !HasBindings ? root
         : (BirFileDeclaration)SourceConstraintErasure.Apply(root, constraints => {
-            var retained = constraints.Where(bound => bound is not TypeNode.Fqn type || Representation(type) == null).ToArray();
+            var retained = constraints.Where(bound => !ErasesRuntimeBound(bound)).ToArray();
             return (retained, retained.Length != constraints.Length || constraints.Any(type => !type.Equals(AliasFace(type))));
         }, includeEmptyBounds: true);
 

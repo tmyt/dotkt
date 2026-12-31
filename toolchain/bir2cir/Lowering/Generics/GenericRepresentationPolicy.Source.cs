@@ -9,9 +9,10 @@ sealed partial class GenericRepresentationPolicy
     Dictionary<FieldDefinitionIdentity, BirGraphValue> _pendingNativeStorage;
 
     internal static GenericRepresentationPolicy CreateSource(IReadOnlyList<BirFileDeclaration> roots,
-        IReadOnlyDictionary<string, string> aliases, ReferenceMetadataIndex references)
+        IReadOnlyDictionary<string, string> aliases, ReferenceMetadataIndex references,
+        Func<TypeNode, bool> erasesRuntimeBound = null)
     {
-        var policy = new GenericRepresentationPolicy(aliases, references, sourceOwned: true);
+        var policy = new GenericRepresentationPolicy(aliases, references, sourceOwned: true, erasesRuntimeBound);
         policy._sourceHierarchy = SupertypeGraph.CollectSource(roots);
         foreach (var root in roots)
         {
