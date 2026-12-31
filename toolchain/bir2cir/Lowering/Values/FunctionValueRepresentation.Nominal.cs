@@ -27,6 +27,7 @@ static partial class FunctionValueRepresentation
             if (node == null || node is IBirExecutablePayload or BirAttribute) return;
             result = node switch {
                 BirFunctionDeclaration method => method.Ret.OrDefault(), BirClosureDefinition closure => closure.Ret.OrDefault(),
+                BirNewSuspendLambda lambda => lambda.SuspendRet.OrDefault(),
                 BirConstructor => null, _ => result,
             };
             var next = SourceGraphRewrite.VisitChildren(node, locals, (slot, scope) => {
@@ -70,6 +71,7 @@ static partial class FunctionValueRepresentation
                 case BirDelegateInvoke call when call.FuncType.OrDefault() is TypeNode.Fn fn && fn.Clr == null:
                     Vector(call.Args.OrDefault(), fn.DelegateParams);
                     call.Recv = Input(call.Recv, fn); break;
+                case BirSamConversion sam: sam.E = Input(sam.E, sam.FuncType.OrDefault()); break;
                 case BirNew allocation:
                     Vector(allocation.Args.OrDefault(), allocation.ArgTypes.OrDefault(), allocation.Type.OrDefault()); break;
                 case BirVariable variable: variable.Init = Input(variable.Init, variable.Type.OrDefault()); break;
@@ -81,6 +83,10 @@ static partial class FunctionValueRepresentation
                 case BirStaticFieldSet write: write.Value = Input(write.Value, write.MemberType.OrDefault()); break;
                 case BirNewArray array: Vector(array.Elems.OrDefault(),
                     array.Elems.OrEmpty().Select(_ => array.Elem.OrDefault()).ToArray()); break;
+                case BirSpreadConcat spread:
+                    foreach (var part in spread.Parts.OrEmpty())
+                        if (!part.Spread.OrDefault()) part.E = Input(part.E, spread.Elem.OrDefault());
+                    break;
                 case BirArraySet write: write.Value = Input(write.Value, write.Elem.OrDefault()); break;
                 case BirReturn exit: exit.Value = Input(exit.Value, result); break;
                 case BirReturnExpression exit: exit.Value = Input(exit.Value, result); break;
@@ -109,7 +115,8 @@ static partial class FunctionValueRepresentation
             Op = "===", Lhs = OptionalField<IBirExpression>.Of(value), Rhs = Null(),
         };
         BirUnaryOperation IsPresent(IBirExpression value) => new() { Op = "!", E = IsNull(value) };
-        BirCallStatic View(IBirExpression value) => WideFunctionViewCall(value, function.DelegateParams.Length, references);
+        BirCallStatic View(IBirExpression value) => WideFunctionViewCall(value, function.DelegateParams.Length,
+            references, function.Reflective == true);
         if (node is BirInstanceOrNull) return View(operand);
         var matchesNull = target is TypeNode.Nullable || node is BirIsInstance test && test.NullMatches.OrDefault();
         if (operation.IsTest && !matchesNull) return IsPresent(View(operand));
@@ -136,26 +143,33 @@ static partial class FunctionValueRepresentation
             WideFunctionValueArity = function.DelegateParams.Length };
     }
 
-    static BirCallStatic WideFunctionViewCall(IBirExpression operand, int arity, ReferenceMetadataIndex references) =>
-        WideFunctionViewCall(operand, KotlinTypeWitness.ConstantValue(arity), references) with { WideFunctionValueArity = arity };
+    static BirCallStatic WideFunctionViewCall(IBirExpression operand, int arity, ReferenceMetadataIndex references,
+        bool reflective = false) =>
+        WideFunctionViewCall(operand, KotlinTypeWitness.ConstantValue(arity), references,
+            new BirConstant { Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(reflective) })
+            with { WideFunctionValueArity = arity };
 
-    internal static BirCallStatic WideFunctionViewCall(IBirExpression operand, IBirExpression arity, ReferenceMetadataIndex references)
+    internal static BirCallStatic WideFunctionViewCall(IBirExpression operand, IBirExpression arity,
+        ReferenceMetadataIndex references, IBirExpression reflective)
     {
         var carrier = references.CompilerRuntimePhysicalDeclaration(BirTypeLowering.WideFunction);
         var number = new TypeNode.Fqn("System.Int32");
         return LocalRuntimeStaticCalls.KotlinCall(FunctionRuntime, "kotlinWideFunctionView",
-            new TypeNode.Fn(false, carrier, [new TypeNode.Fqn("kotlin.Any"), Int]), carrier, [Object, number],
-            new BirCast { Type = Object, E = OptionalField<IBirExpression>.Of(operand) }, arity);
+            new TypeNode.Fn(false, carrier, [new TypeNode.Fqn("kotlin.Any"), Int, new TypeNode.Fqn("kotlin.Boolean")]),
+            carrier, [Object, number, new TypeNode.Fqn("System.Boolean")],
+            new BirCast { Type = Object, E = OptionalField<IBirExpression>.Of(operand) }, arity, reflective);
     }
 
     internal static BirCallStatic PhysicalWideFunctionView(IBirExpression operand, int arity, ReferenceMetadataIndex references)
     {
         var carrier = references.CompilerRuntimePhysicalDeclaration(BirTypeLowering.WideFunction);
         var number = new TypeNode.Fqn("System.Int32");
-        return LocalRuntimeStaticCalls.Call(FunctionRuntime, "kotlinWideFunctionView", carrier, [Object, number],
+        var flag = new TypeNode.Fqn("System.Boolean");
+        return LocalRuntimeStaticCalls.Call(FunctionRuntime, "kotlinWideFunctionView", carrier, [Object, number, flag],
             !references.OwnsStdlibRuntimeDeclaration(FunctionRuntime),
             new BirCast { Type = Object, E = OptionalField<IBirExpression>.Of(operand) },
-            new BirConstant { Type = number, Value = new BirLiteral.IntegerLiteral(arity) }) with { WideFunctionValueArity = arity };
+            new BirConstant { Type = number, Value = new BirLiteral.IntegerLiteral(arity) },
+            new BirConstant { Type = flag, Value = new BirLiteral.BooleanLiteral(false) }) with { WideFunctionValueArity = arity };
     }
 
     // This destination deliberately stores a selected function view in an

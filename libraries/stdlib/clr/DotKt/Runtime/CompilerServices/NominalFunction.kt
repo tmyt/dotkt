@@ -244,8 +244,11 @@ private fun selectedFunctionView(value: Any?, arity: Int): Any? {
 }
 
 @PublishedApi
-internal fun kotlinWideFunctionView(value: Any?, arity: Int): IFunctionN? =
-    if (arity >= FIRST_WIDE_ARITY) selectedFunctionView(value, arity) as? IFunctionN else null
+internal fun kotlinWideFunctionView(value: Any?, arity: Int, reflective: Boolean): IFunctionN? {
+    if (arity < FIRST_WIDE_ARITY) return null
+    if (reflective && kotlinFunctionObject(value) !is kotlin.reflect.KFunction<*>) return null
+    return selectedFunctionView(value, arity) as? IFunctionN
+}
 
 // The public CLR carrier is shared; the Kotlin classifier is one logical
 // class per source arity. Use the existing custom KClass slots rather than
@@ -257,7 +260,7 @@ private class WideFunctionClass(private val arity: Int) : kotlin.reflect.KClass<
     override val members: Collection<kotlin.reflect.KCallable<*>>
         get() = throw UnsupportedOperationException("CLR reflective member enumeration is not implemented")
 
-    override fun isInstance(value: Any?): Boolean = kotlinWideFunctionView(value, arity) != null
+    override fun isInstance(value: Any?): Boolean = kotlinWideFunctionView(value, arity, false) != null
     override fun equals(other: Any?): Boolean = other is WideFunctionClass && arity == other.arity
     override fun hashCode(): Int = arity
     override fun toString(): String = "class $qualifiedName"

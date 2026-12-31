@@ -744,7 +744,8 @@ static partial class TypedPhysicalValueCoercion
         foreach (var part in spread.Parts.OrEmpty())
             statements.Add(new BirExpressionStatement { Expr = ArrayRuntimeCall("appendProjectedSpread", Void,
                 [Object, Object, flag], Local(), CoerceExpression(part.E.Value, Object, scope, index,
-                    nativeExport: part.Spread.OrDefault()),
+                    nativeExport: part.Spread.OrDefault(),
+                    preserveFunctionCarrier: Graph(part.E.Value).WideFunctionValueArity.HasValue),
                 new BirConstant { Type = flag, Value = new BirLiteral.BooleanLiteral(part.Spread.OrDefault()) }) });
         var length = ArrayRuntimeCall("projectedSpreadSize", NativeIndex, [Object], Local());
         IBirExpression allocation = witness != null ? AllocateWithWitness(witness, vector, length, index)
@@ -861,11 +862,17 @@ static partial class TypedPhysicalValueCoercion
                     : TypedGenericArrayStorageLowering.Read(vector, position, element, index.References, node.ArrayReadWitness);
                 switch (node)
                 {
-                    case BirArrayGet read: return Graph(ReadAt(array, read.Index.Value));
+                    case BirArrayGet read:
+                        var loaded = Graph(ReadAt(array, read.Index.Value));
+                        loaded.WideFunctionValueArity = read.WideFunctionValueArity;
+                        return loaded;
                     case BirArraySet write: return plain
                         ? TypedGenericArrayStorageLowering.PlainClassAccess(array, write.Index.Value, write.Value.Value,
                             element, index.References)
-                        : TypedGenericArrayStorageLowering.Store(write, CoerceExpression(write.Value.Value, Object, scope, index), index.References);
+                        // The runtime selects the physical component. Give it the
+                        // selected view so a shared FunctionN slot retains its arity.
+                        : TypedGenericArrayStorageLowering.Store(write, CoerceExpression(write.Value.Value, Object, scope, index,
+                            preserveFunctionCarrier: Graph(write.Value.Value).WideFunctionValueArity.HasValue), index.References);
                     case BirForArray loop: return TypedGenericArrayStorageLowering.Loop(loop, array, index.References, ReadAt);
                 }
             }

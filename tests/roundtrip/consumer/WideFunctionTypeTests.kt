@@ -101,6 +101,13 @@ private class MixedArities : FirstArity(), Wide40, (Int) -> Int {
 
 private inline fun <reified T> acceptsArity(value: Any) = value is T
 private fun <T> passArity(value: T) = value
+private fun lastWide(vararg values: Wide23) = applyVector(values.last())
+
+private typealias Reference23 = kotlin.reflect.KFunction23<
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int,
+>
 
 class WideFunctionTypeTests {
     @Suppress("UNCHECKED_CAST")
@@ -113,6 +120,7 @@ class WideFunctionTypeTests {
         val selected: (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) -> Int =
             { p1, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, p23 -> p1 - p23 }
         assertEquals(-22, applyVector(selected))
+        check(acceptsArity<Reference23>(ref) && !acceptsArity<Reference23>(selected))
         fun <T> get(value: T?): T? = vectorResult(value)(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
         assertEquals(7, get(7))
         check(get<Int>(null) == null)
@@ -124,6 +132,17 @@ class WideFunctionTypeTests {
         assertEquals(24, applyVector(first))
         assertEquals(41, applyVector(second))
         assertEquals(5, narrow(4))
+
+        val vector = arrayOf<Wide23>(ref)
+        vector[0] = source
+        check(vector[0] as Any === source)
+        assertEquals(123, lastWide(*vector, ref))
+        val use: (Wide23) -> Int = { applyVector(it) }
+        assertEquals(24, use(source))
+        val accept23: (Wide23) -> Wide23 = ::passArity
+        val accept40: (Wide40) -> Wide40 = ::passArity
+        assertEquals(-22, applyVector(accept23(selected)))
+        assertEquals(41, applyVector(accept40(vectorClosure(0))))
 
         // The list's erased slot still needs the selected 40-argument view.
         val stored = listOf<Wide40>(source).single()

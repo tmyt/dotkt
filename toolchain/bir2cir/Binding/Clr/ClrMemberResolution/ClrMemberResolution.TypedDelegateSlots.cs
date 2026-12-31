@@ -39,6 +39,24 @@ static partial class ClrMemberResolution
         if (value is BirSamConversion conversion)
         {
             if (conversion.Type.OrDefault() is not TypeNode.Fqn slot) return conversion;
+            if (conversion.KotlinSourceView && conversion.FuncType.OrDefault() is TypeNode.Fqn stored
+                && refs.CompilerRuntimePhysicalDeclaration(BirTypeLowering.WideFunction) is { } carrier
+                && refs.SameNominalTypeDefinition(stored, carrier))
+            {
+                // The conversion already selects this CLR TypeDef. Read its
+                // exact rows once and close the signature from that Invoke link.
+                var invoke = PhysicalDelegateMember(bindingLocalTypes, refs, slot, constructor: false);
+                var constructor = PhysicalDelegateMember(bindingLocalTypes, refs, slot, constructor: true);
+                var ownerArguments = ((TypeNode.Fqn)invoke.DeclaringType.Value).Args ?? [];
+                TypeNode Close(TypeNode type) => CloseDelegateArgumentSlot(type, ownerArguments, []);
+                var shape = new TypeNode.Fn(false, Close(invoke.ReturnType.Value), invoke.ParameterTypes.Value.Select(Close).ToArray());
+                var runtime = refs.CompilerRuntimeInstanceSlot(BirTypeLowering.WideFunction, "Invoke", 1).Reference
+                    ?? throw new InvalidOperationException("Wide SAM conversion requires the linked Kotlin vector Invoke slot");
+                var vectorInvoke = BirMemberReference.FromPhysical(ClrMemberReferences.MethodOnPhysicalOwner(
+                    refs, bindingLocalTypes, runtime, runtime.DeclaringType, []));
+                return (BirGraphValue)adapters.AdaptWideFunctionView(document, conversion.E.Value, carrier,
+                    slot, constructor, shape, vectorInvoke, nativeExport: !metadataBuild);
+            }
             if (conversion.FuncType.OrDefault() is not TypeNode.Fn function
                 || PhysicalFunctionShape(refs, slot, includeNominal: true) is not TypeNode.Fn signature)
                 throw new InvalidOperationException("CLR delegate SAM conversion has no physical Invoke signature");

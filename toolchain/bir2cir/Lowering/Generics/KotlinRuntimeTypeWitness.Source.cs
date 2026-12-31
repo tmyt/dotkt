@@ -118,7 +118,8 @@ static partial class KotlinRuntimeTypeWitness
     {
         var carrier = refs.CompilerRuntimePhysicalDeclaration(BirTypeLowering.WideFunction);
         var view = FunctionValueRepresentation.WideFunctionViewCall(CopyExpression(operand),
-            KotlinTypeWitness.WideFunctionArity(CopyExpression(flags)), refs);
+            KotlinTypeWitness.WideFunctionArity(CopyExpression(flags)), refs,
+            KotlinTypeWitness.RequiresCallableReference(CopyExpression(flags)));
         var originalNull = KotlinTypeWitness.BinaryValue("===", operand, NullValue());
         var allowsNull = KotlinTypeWitness.AllowsNullValue(flags);
         if (operation.IsTest)

@@ -2559,8 +2559,8 @@ nominal Function implementations (including suspend function objects) and the ex
 delegate carriers above. An arbitrary CLR delegate with a different family or signature is not
 thereby a Kotlin Function. Widening to this root preserves the callable's identity.
 
-`System.Func`/`Action` stop at 16 value parameters, so 17..22 is the band that needs a DotKt type — and 22 is where
-it stops, because each arity is one more pre-baked type in the stdlib (see the refusal below). Those six pairs are
+`System.Func`/`Action` stop at 16 value parameters. For 17..22 the stdlib supplies a fixed family
+of typed delegates. Those six pairs are
 emitted **unconditionally into both stdlib twins** (`DotKt.Private.Stdlib.dll` and `DotKt.Stdlib.dll`, with
 identical signatures) whether or not the stdlib sources use them — the definition exists because the ABI says so.
 Every other assembly REFERENCES them and defines nothing, which is what makes a wide function type legal in a
@@ -2584,8 +2584,10 @@ ordinary build has.
 argument array and boxes value types. All arguments and results must be representable as
 `object`: for instance a `Span<Int>` parameter cannot cross this boundary. Kotlin callers
 still use positional arguments and see the original signature after importing a DLL.
-The runtime checks the selected arity before the target body runs. This convention does
-not place an arity limit on ordinary method declarations.
+The runtime checks the selected arity before the target body runs. An array's component
+type identifies the shared carrier, not the arity of each value. A runtime array type check
+therefore cannot distinguish two such arities. This convention does not place an arity
+limit on ordinary method declarations.
 
 **Suspend function types do not use this delegate family.** They use object state-machine
 carriers, so the delegate arity limit does not apply. For example, the
@@ -3410,7 +3412,7 @@ The following limits apply:
 - Kotlin `Map` and `MutableMap` value slots surface to C# as `object`, preserving Kotlin covariance and unchecked casts; exact native dictionary declarations remain reified. Authored maps preserve their views; BCL-backed read-only views retain the selected dictionary. §5c.
 - A function type of 17..22 parameters is not `System.Func`/`Action` (they stop at 16) but the stdlib's canonical
   `KFunc`/`KAction` — one definition for the whole platform. An extension receiver counts toward the arity, and
-  23 and above has no CLR delegate at all and is refused — the frontend accepts it, the representation cannot.
+  ordinary function values of arity 23 and above use a shared vector entry with boxable slots.
   A `suspend` function type is not a delegate, so no arity limit applies to it. §8e-bis.
 - A `value class` is a real (reference) class on the CLR — never erased, never a struct. §5f.
 - A value a call supplies that the emitted CLR shape has no slot for is still evaluated (a static-field read runs a type initializer; a field read can throw) — only a literal/local/`this`-class load is dropped. §7a.

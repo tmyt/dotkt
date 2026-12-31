@@ -4,8 +4,8 @@ using DotKt.Cir;
 
 // Facts erased by CLR type projection, transported in the declaration-owned generic frame.
 // Bit zero is nullability. The existing positive codes describe collection classifiers.
-// The disjoint sign-tagged range carries an ordinary wide function's selected arity in
-// bits 1..30. A shared CLR TypeDef does not identify that Kotlin classifier.
+// In the disjoint sign-tagged range, bit one distinguishes KFunctionN
+// from FunctionN and bits 2..30 carry the arity. Both erase to IFunctionN.
 static class KotlinTypeWitness
 {
     const int WideFunctionTag = int.MinValue;
@@ -43,7 +43,8 @@ static class KotlinTypeWitness
     };
 
     internal static int WideFunctionFlags(TypeNode.Fn function, TypeNode source) =>
-        WideFunctionTag | (function.DelegateParams.Length << 1) | (Flags(source) & 1);
+        WideFunctionTag | (function.DelegateParams.Length << 2)
+            | (function.Reflective == true ? 2 : 0) | (Flags(source) & 1);
 
     internal static BirConstant ConstantValue(int flags) => new() {
         Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(flags),
@@ -60,5 +61,8 @@ static class KotlinTypeWitness
         BinaryValue("!=", BinaryValue("&", flags, ConstantValue(WideFunctionTag)), ConstantValue(0));
 
     internal static IBirExpression WideFunctionArity(IBirExpression flags) =>
-        BinaryValue(">>", BinaryValue("&", flags, ConstantValue(int.MaxValue)), ConstantValue(1));
+        BinaryValue(">>", BinaryValue("&", flags, ConstantValue(int.MaxValue)), ConstantValue(2));
+
+    internal static IBirExpression RequiresCallableReference(IBirExpression flags) =>
+        BinaryValue("!=", BinaryValue("&", flags, ConstantValue(2)), ConstantValue(0));
 }
