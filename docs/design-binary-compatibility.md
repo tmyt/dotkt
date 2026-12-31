@@ -2,15 +2,17 @@
 
 [Design tracker and substitution examples: #3088](https://github.com/tmyt/dotkt/issues/3088)
 
-**Proposed release contract. Not a claim about 0.9.x or an implementation report.**
-The first baseline is the **stable** 0.10.0 distribution. The last coordinated
-rebuild is the transition to it. An SDK upgrade after that must not, by itself,
-force a rebuild of the user's dependency graph.
+**Proposed release contract. The first baseline is 0.10.0 stable.** Nothing
+produced before it, including 0.9.x and 0.10.0 previews, has any binary
+compatibility guarantee. Rebuild the whole graph at that transition. Do not
+retain a signature, reader, runtime protocol, fallback or diagnostic to
+accommodate those artifacts, even where they happen to work today.
 
-**Decision: retain the pipeline, do not freeze the 0.9.45 wire image.** A
-working 0.9.44 → 0.9.45 upgrade is useful evidence for that particular graph.
-It does not test replacing one dependency, or changing a private implementation
-without recompiling a caller. Four boundaries must change before the promise:
+After that transition an SDK upgrade alone must not require a rebuild of
+the user's dependency graph. In this document "old" means a supported
+stable output starting with 0.10.0. Before the first release it means
+the unchanged consumer in a controlled substitution experiment, **not**
+an earlier SDK's output. Four boundaries must change before the promise:
 
 1. An image-local identity lasts until that image is replaced. Publish an
    exact relocatable reference across that boundary, not a foreign row ID.
@@ -45,7 +47,7 @@ new runtime. A future SDK release number, including 1.0, does not reset the
 baseline. A new profile adds a reader, not an excuse to remove an old one.
 A genuinely incompatible product line would need an explicit new identity,
 migration and release decision. No automatic escape on minor/major bumps.
-Previews exercise the last stable baseline; preview outputs are not baselines.
+Once a stable baseline exists, previews exercise it but never become baselines.
 
 The contract covers supported managed binaries and their use as inputs to a
 fresh supported publish (including trimming/AOT where supported). It is not an
@@ -263,8 +265,8 @@ fixed by making the final emitter search harder.
 1. Keep the existing trusted origin check separate from version selection.
    The value `DotKt.Compiler=metadata-v1` is also consumed by
    [runtime reflection](../libraries/stdlib/clr/DotKt/Runtime/CompilerServices/EnumRuntime.kt);
-   preserve recognition for inputs and runtime participants that rely on
-   it; the current string is not by itself a V1 requirement. Add a single assembly-level
+   update the writer and runtime reader together for V1. The current string
+   has no compatibility status. Add a single assembly-level
    ABI descriptor (use standard AssemblyMetadata, not a per-symbol carrier).
    Proposed `DotKt.Abi=1` selects a complete, specified profile. V1 fixes the
    common runtime protocol, metadata envelope and row/operand schemas, Kotlin
@@ -1028,7 +1030,8 @@ through the last stable release. Retain clients for new protocol roles as
 they appear. Before 0.10.0, test the candidate writer against itself with
 independent builds and controlled substitutions. A preview is a rehearsal,
 not the authoritative V1 producer. Capture the actual stable writer's fixtures
-once; never build the "old" side with the SDK under test.
+once. From the next release onward, never rebuild the baseline side with
+the SDK under test.
 
 The release process publishes a small versioned compatibility artifact with
 the release: original Kotlin and CLR clients (including a derived class),
@@ -1037,8 +1040,9 @@ containing exported code, expected outputs, tool/target/options manifest,
 producer source revision and content hashes. Use released package inputs;
 retain copies by immutable digest and cache downloads outside source trees.
 The SDK does not consume this artifact. CI must work without yesterday's JVM,
-compiler installation or overwritten developer cache. A missing baseline
-fails the release check, not the library import path.
+compiler installation or overwritten developer cache. For the first release,
+verify that its own baseline is complete and usable. Thereafter a missing
+required stable baseline fails the release check, not the library import path.
 
 **Static check.** Use [.NET package validation](https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/package-validation/overview)
 for the managed API baseline and compatible assets of the shipped runtime and
@@ -1090,9 +1094,11 @@ Extend [packaged stdlib-family](../tests/packaged-sdk/stdlib-families/run.sh)
 and [reference assembly](../tests/packaged-sdk/reference-assembly/run.sh)
 coverage, sharing inputs with roundtrip and interop. Run the compact
 comparison and frozen graph in normal CI using the existing pack. On release
-candidates and frontend/target-family changes, additionally consume previous
-real DotKtX packages (one graph covering Coroutines, Compose and Serialization).
-Run against candidate assets before publishing replacements. No repeated
+candidates and frontend/target-family changes, additionally consume a real
+DotKtX graph covering Coroutines, Compose and Serialization. For the first
+baseline build that graph with the candidate. Only substitute previously
+shipped packages built against a supported stable ABI. Run against candidate
+assets before publishing replacements. No repeated
 full downstream rebuilds, feed polling or permanent tests per bug report.
 
 **Go/no-go.** The first stable release needs a reconciled inventory with no
