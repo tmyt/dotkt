@@ -1204,7 +1204,7 @@ sealed class Pipeline
         generatedTypeNames.ReserveTypeNames(inventory.EmittedTypeFqns);
         generatedTypeNames.ReserveTypeNames(SuspendColdLowering.SuspendModuleContext.CurrentTypeNames(captured));
         if (appBuild && !referenceBuild)
-            clrScalarFacades.PrepareTaskCallbacks(captured, signatures,
+            clrScalarFacades.PrepareTaskCallbacks(captured,
                 new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValueFqn, localTypes: inventory.EmittedTypeFqns),
                 generatedTypeNames.AllocateTypeName,
                 (file, adapter) => {
@@ -1491,7 +1491,7 @@ sealed class Pipeline
             interfaceMarkers: valueRepresentations.InterfaceMarkers);
         declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
-                scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, signatures, surfaceTypes,
+                scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,
             appBuild ? (source, physical) => ClrGenericScalarFacades.Nominal(source, physical, surfaceCarriers,
                 finalCarrierTypes, surfaceTypes) : null);
         DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,

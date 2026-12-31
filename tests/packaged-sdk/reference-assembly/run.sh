@@ -40,8 +40,8 @@ fun passSuspend(block: suspend () -> Int): suspend () -> Int = block
 fun passOptionalUnit(block: (suspend (Int) -> Unit)?): (suspend (Int) -> Unit)? = block
 suspend fun useSuspend(block: suspend () -> Int): Int = block()
 fun optionalResult(block: suspend (CharSequence) -> Unit?): suspend (CharSequence) -> Unit? = block
-enum class Phase { READY }
 class CallbackOwner {
+    enum class Phase { READY }
     fun roundtrip(block: (Phase?) -> Unit): (Phase?) -> Unit = block
 }
 
@@ -306,6 +306,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Threading.Tasks;
 using refprobe;
+using Phase = refprobe.CallbackOwner.Phase;
 
 // CLR type arguments are the only evidence a C# caller supplies.
 var description = DefaultsKt.describe<string, int?>();

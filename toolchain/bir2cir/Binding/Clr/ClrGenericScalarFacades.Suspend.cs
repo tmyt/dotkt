@@ -26,7 +26,7 @@ sealed partial class ClrGenericScalarFacades
 
     readonly Dictionary<(string Id, int Position), TaskCallback> taskCallbacks = new();
 
-    internal void PrepareTaskCallbacks(BirFileDeclaration[] roots, SourceDeclarationSignatures signatures,
+    internal void PrepareTaskCallbacks(BirFileDeclaration[] roots,
         BirTypeLowering.PhysicalTypeContext context, Func<string, string> allocateTypeName,
         Action<BirFileDeclaration, BirClassDefinition> admit)
     {
@@ -35,8 +35,8 @@ sealed partial class ClrGenericScalarFacades
         foreach (var method in owner.Methods)
         {
             if (owner.Type != null && TypeParameterFrame.Count(owner.Type) != 0
-                || method.DeclarationId.OrDefault() is not { } id || !concrete.Contains(id)
-                || !signatures.TryGetValue(id, out var signature)) continue;
+                || method.DeclarationId.OrDefault() is not { } id
+                || !concrete.TryGetValue(id, out var signature)) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
             var functions = slots.Select(ClrMemberResolution.FunctionTypeOf).ToArray();
             if (!functions.Any(fn => fn?.Suspend == true)) continue;

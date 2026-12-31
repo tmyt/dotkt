@@ -32,7 +32,10 @@ sealed partial class ClrGenericScalarFacades
     }
 
     readonly Dictionary<string, SourceSlots> sources = new(StringComparer.Ordinal);
-    readonly HashSet<string> concrete = new(StringComparer.Ordinal);
+    // Executable slots use the selected source types. The metadata writer
+    // subsequently places nested classifiers under their ECMA owners; those
+    // names are not references into the current lowering graph.
+    readonly Dictionary<string, SourceDeclarationSignature> concrete = new(StringComparer.Ordinal);
     readonly List<Publication> publications = new();
     sealed record PropertyPlan(Owner Owner, TypeNode.Tv Value, BirFunctionDeclaration Get, BirFunctionDeclaration Set);
     readonly Dictionary<BirPropertyDeclaration, PropertyPlan> properties = new(ReferenceEqualityComparer.Instance);
@@ -175,10 +178,10 @@ sealed partial class ClrGenericScalarFacades
                 if (suspendInput)
                 {
                     if (Scalar(signature.Return) && signature.Parameters.Any(p => ClrMemberResolution.FunctionTypeOf(p) != null))
-                        concrete.Add(id);
+                        concrete.Add(id, signature);
                 }
                 else if (slots.Any(slot => slot is TypeNode.Fqn { Args.Length: > 0 }
-                    || ClrMemberResolution.FunctionTypeOf(slot) != null)) concrete.Add(id);
+                    || ClrMemberResolution.FunctionTypeOf(slot) != null)) concrete.Add(id, signature);
                 continue;
             }
             // Scalar projection can change the visible slots. Reified methods
@@ -225,7 +228,7 @@ sealed partial class ClrGenericScalarFacades
         IReadOnlyDictionary<string, string> allocatedNames, IDictionary<string, string> overrideDisplacements,
         ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
         IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions,
-        SourceDeclarationSignatures signatures, BirTypeLowering.PhysicalTypeContext surfaceTypes,
+        BirTypeLowering.PhysicalTypeContext surfaceTypes,
         Func<TypeNode, TypeNode, TypeNode> projectNominal)
     {
         if (sources.Count == 0 && concrete.Count == 0 && staticExtensions.Count == 0) return allocatedNames;
@@ -250,7 +253,7 @@ sealed partial class ClrGenericScalarFacades
             if (selected.Method.DeclarationId.OrDefault() is not { } id
                 || (selected.Owner.Type is { } type && TypeParameterFrame.Count(type) != 0
                     && !VirtualSlot(selected.Method))) continue;
-            if (concrete.Contains(id) && projectNominal != null && signatures.TryGetValue(id, out var signature)
+            if (projectNominal != null && concrete.TryGetValue(id, out var signature)
                 && !companionSignatures.ContainsKey(id)
                 && ForConcrete(selected, signature, surfaceTypes, projectNominal) is { } entry)
             {
