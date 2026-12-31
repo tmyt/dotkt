@@ -232,6 +232,7 @@ sealed partial class ClrGenericScalarFacades
                 && selected.Method.DeclarationId.OrDefault() is { } id
                 && companionSignatures.TryGetValue(id, out var marker))
                 ApplyCompanionSignature(marker.Method, selected.Method);
+        var usesMaterialSlot = MaterialSlots(methods, refs);
         var candidates = new List<Candidate>();
         foreach (var selected in methods)
         {
@@ -247,6 +248,7 @@ sealed partial class ClrGenericScalarFacades
                 continue;
             }
             if (!sources.TryGetValue(id, out var source)) continue;
+            if (VirtualSlot(selected.Method) && usesMaterialSlot(id)) continue;
             var marker = companionSignatures.GetValueOrDefault(id);
             if (source.CompanionExtension && marker == null) continue;
             var surfaceName = marker?.Name ?? selected.Name;
