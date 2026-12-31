@@ -6,7 +6,7 @@ namespace DotKt.Build;
 // corresponding coordinate, even if a different node now occupies that slot.
 internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
 {
-    internal enum Evidence { BlockMember, FormalArgument, WrittenOperand, ContentHeader, ReplacedBlock }
+    internal enum Evidence { BlockMember, FormalArgument, WrittenOperand, ContentHeader, ReplacedBlock, ReturnEnvelope }
     internal sealed record Link(string? Before, string? After, string Owner, Evidence Reason, bool Terminal = true);
     internal readonly List<Link> Links = [];
     internal EditDocument Before => previous;
@@ -57,7 +57,7 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
     }
 
     sealed record Region(string Path, int Begin, int End, EditBlock? Block = null,
-        EditStatement? Member = null, EditValueOperand? Argument = null)
+        EditStatement? Member = null, EditValueOperand? Argument = null, EditBodySyntax? Body = null)
     {
         public List<Region> Children { get; } = [];
     }
@@ -67,7 +67,9 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
         var root = new Region("0", 0, doc.Chunks.Length);
         var levels = new Stack<Region>();
         levels.Push(root);
-        var regions = doc.Blocks.Select(b => new Region(b.Path, b.Begin, b.End, Block: b))
+        var regions = doc.Bodies.Where(b => b.Syntax != null)
+            .Select(b => new Region(b.OwnerPath, b.Syntax!.Begin, b.Syntax.End, Body: b.Syntax))
+            .Concat(doc.Blocks.Select(b => new Region(b.Path, b.Begin, b.End, Block: b)))
             .Concat(doc.Statements.Select(s => new Region(s.Path, s.Begin, s.End, Member: s)))
             .Concat(doc.Operands.Select(o => new Region(o.Path, o.Begin, o.End, Argument: o)));
         foreach (var child in regions.OrderBy(r => r.Begin).ThenByDescending(r => r.End).ThenBy(r => r.Path.Length))
@@ -130,6 +132,17 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 return true;
             }
             if (b.Block != null) return false;
+            if (a.Body?.Value is { } from && b.Body?.Value is { } to && from.Explicit != to.Explicit)
+            {
+                // The enclosing declaration and its header have already been paired.
+                // Rebase the returned expression, not any syntax of the wrapper.
+                if (Previous(b.Path) != a.Path) return false;
+                int checkpoint = Links.Count;
+                prior.Add(to.Path, from.Path);
+                if (!PairContents(Returned(a, from), Returned(b, to)) || Links.Count != checkpoint) return false;
+                Links.Add(new(from.Path, to.Path, b.Path, Evidence.ReturnEnvelope));
+                return true;
+            }
             if (a.Argument is { } x && b.Argument is { } y)
             {
                 if (x.Contract != y.Contract) return false;
@@ -143,6 +156,27 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 }
             }
             else if (a.Argument != b.Argument) return false;
+            return PairContents(a, b);
+        }
+
+        static Region Returned(Region body, EditReturnedValue value)
+        {
+            var result = new Region(value.Path, value.Begin, value.End);
+            Add(body.Children);
+            return result;
+
+            void Add(List<Region> children)
+            {
+                foreach (var child in children)
+                    if (child.Path.StartsWith(value.Path + "/", StringComparison.Ordinal))
+                        result.Children.Add(child);
+                    else if (value.Path.StartsWith(child.Path + "/", StringComparison.Ordinal))
+                        Add(child.Children);
+            }
+        }
+
+        bool PairContents(Region a, Region b)
+        {
             if (a.Children.Count != b.Children.Count) return false;
             int left = a.Begin, right = b.Begin;
             foreach (var (first, second) in a.Children.Zip(b.Children))

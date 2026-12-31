@@ -13,7 +13,7 @@ static class LiveEdits
             $$"""
 
             fun marker() = "{{label}}"
-            fun caption(i: Int) = "count=" + i
+            fun caption(i: Int): () -> String = { "count=" + i }
             fun addOne(i: Int) = i + 1
             fun addTwo(i: Int) = i + 2
             fun choose(): (Int) -> Int = ::addOne
@@ -126,11 +126,12 @@ static class LiveEdits
         }
         object? Call(string name, int value) => live.ManifestModule.ResolveMethod(metadata.Tokens[name])!.Invoke(null, [value]);
         var click = (Delegate)Call("counter", 41)!;
+        var caption = (Delegate)Call("caption", 42)!;
         var originalCode = Code("first", 1);
         var changedCode = originalCode.Replace("a[0]++", "val step = if (a[0] >= 42) System.Math.Max(2, 1) else 1; a[0] += step")
             .Replace("\"count=\" + i", "\"total=\" + i").Replace("::addOne", "::addTwo")
             .Replace("applyValue { i }", "applyValue { try { throw System.FormatException() } catch (_: System.FormatException) { i + 5 } }");
-        if (!Equals(click.DynamicInvoke(), 42) || !Equals(Call("caption", 42), "count=42"))
+        if (!Equals(click.DynamicInvoke(), 42) || !Equals(caption.DynamicInvoke(), "count=42"))
             throw new Exception("Unexpected callback baseline.");
         using (var swapped = await Build(changedCode.Replace("a[0]", "b[0]")))
             if (edits.Prepare(swapped.AssemblyPath, swapped.Image with { DefinitionUses = [] }) is not RestartRequired ||
@@ -155,8 +156,30 @@ static class LiveEdits
             if (edits.Generation != ++expected || !Equals(click.DynamicInvoke(), value) ||
                 !Equals(Call("selected", 1), source == originalCode ? 2 : 3) ||
                 !Equals(Call("guarded", 1), source == originalCode ? 1 : 6) ||
-                !Equals(Call("caption", value), prefix + value))
+                !Equals(caption.DynamicInvoke(), prefix + 42) ||
+                !Equals(((Delegate)Call("caption", value)!).DynamicInvoke(), prefix + value))
                 throw new Exception("Wrong target, callback state or helper after a body edit.");
+        }
+
+        // Wrap the same returned expression, then edit its value through the
+        // retained closure before unwrapping it in the same live module.
+        const string returned = "{ \"total=\" + i }";
+        var wrapped = changedCode.Replace("= " + returned, "{ return " + returned + " }");
+        foreach (var (source, prefix) in new[] { (wrapped, "total="),
+            (wrapped.Replace("total=", "updated="), "updated="), (changedCode.Replace("total=", "updated="), "updated=") })
+        {
+            using var output = await Build(source);
+            var preparation = edits.Prepare(output.AssemblyPath, output.Image);
+            if (preparation is PendingUpdate delta)
+            {
+                MetadataUpdater.ApplyUpdate(live, delta.Metadata.AsSpan(), delta.IL.AsSpan(), []);
+                edits.Complete(delta, applied: true);
+                expected++;
+            }
+            else if (preparation is not NoChange) throw new Exception($"Expected a return body edit: {preparation}");
+            if (edits.Generation != expected || !Equals(caption.DynamicInvoke(), prefix + 42) ||
+                !Equals(((Delegate)Call("caption", 43)!).DynamicInvoke(), prefix + 43))
+                throw new Exception("Wrong caption target after rewriting its return body.");
         }
         File.WriteAllText(path, original);
         Console.WriteLine("Consecutive CoreCLR edits, refusal, discard and recovery: PASS");

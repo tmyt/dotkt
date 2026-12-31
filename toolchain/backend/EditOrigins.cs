@@ -26,9 +26,12 @@ public sealed record EditStatement(string Path, string OwnerPath, int Begin, int
     string? Call, string? Initializer, EditSourceSpan? Span = null);
 public sealed record EditBody(string OwnerPath, string Sha256, int[]? GeneratedIntArguments = null, bool Independent = false)
 {
+    public EditBodySyntax? Syntax { get; init; }
     public bool ManagedState { get; init; }
     public int? BoundaryLine { get; init; }
 }
+public sealed record EditBodySyntax(int Begin, int End, EditReturnedValue? Value = null);
+public sealed record EditReturnedValue(string Path, int Begin, int End, bool Explicit);
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);
 
 /// <summary>The source occurrence and generated role; does not include a compiler-local id or PE row.</summary>
