@@ -5,7 +5,7 @@ carriers; native CLR delegates are projected as nominal SAM types.
 
 ## Ordinary Kotlin function values
 
-A non-suspend function value uses one delegate carrier per arity. Boxable parameter and result slots
+Non-suspend functions use a delegate through arity 22 and a shared interface above it. Boxable parameter and result slots
 use `object`, including a Unit result, whose value is the Kotlin Unit singleton. Conversion happens
 at invocation and typed consumption. Assignments, parameter/result variance, nullable storage,
 generic containers, and `Any` views retain the same function object.
@@ -19,14 +19,21 @@ fun <T, R> widen(f: (T) -> R): (T) -> Any? = f
 
 The common carrier avoids relying on CLR delegate variance between value-type instantiations.
 Kotlin function identity, equality, and hash behavior remain consistent across ordinary value flow
-and DLL boundaries. Nullable functions preserve null. Byref-like callback slots that cannot be boxed
-retain their exact physical types.
+and DLL boundaries. Nullable functions preserve null. A delegate can retain exact byref-like
+slots; a boxed vector cannot.
 
 Arities 0–16 use BCL `Func` carriers. Arities 17–22 use the stdlib's canonical `KFunc` family;
 its accompanying `KAction` definitions remain part of the compiler-owned wide-delegate surface.
-An extension or context receiver counts toward the arity. Non-suspend arities above 22 are currently
-refused by `bir2cir`; suspend function values use object state-machine carriers and have no delegate
-arity limit. See [dotkt-semantics.md §8e-bis](dotkt-semantics.md#8e-bis-ordinary-kotlin-function-values-use-identity-preserving-delegate-carriers).
+An extension or context receiver counts toward the arity. At arity 23 and above, ordinary functions
+share the stdlib's `IFunctionN` TypeDef. Its `Arity` and `Invoke(object[])` form the invocation
+protocol, not the Kotlin signature. That signature comes from the linked FIR declaration. Use the
+selected slot to create the view; neither the CLR interface nor a method name identifies the slot.
+
+An invocation evaluates the receiver and arguments once in order and allocates a fresh vector.
+Value arguments and results cross the boundary boxed. The generated entry validates the vector
+length before invoking the selected typed target. An unboxable parameter or return is not
+representable in this protocol. The compiler does not reinterpret an explicitly selected CLR
+delegate as a vector function. See [dotkt-semantics.md §8e-bis](dotkt-semantics.md#8e-bis-ordinary-kotlin-function-values-use-identity-preserving-carriers).
 
 ## Native CLR delegate boundary
 

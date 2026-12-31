@@ -1,7 +1,14 @@
 import NUnit.Framework.TestAttribute
+import kotlin.reflect.KClass
+import kotlin.reflect.typeOf
 import GenericValueInterop.VisitExtension
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import roundtrip.wide.acceptWidened
+import roundtrip.wide.applyVector
+import roundtrip.wide.vectorAsAny
+import roundtrip.wide.vectorClosure
+import roundtrip.wide.vectorEndpoints
+import roundtrip.wide.vectorResult
 import roundtrip.wide.narrowSource
 import roundtrip.wide.param17
 import roundtrip.wide.ret17
@@ -61,7 +68,81 @@ private fun stagedCallback(source: GenericValueInterop.NativeIntCallbackBase, ta
     source.ReadCallback(tag) as? WideIntCallback
 private fun invokeWithRange(f: WideIntCallback) = f(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
 
+private typealias Wide23 = (
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int,
+) -> Int
+
+private typealias Wide40 = (
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+) -> Int
+
+private open class FirstArity : Wide23 {
+    override fun invoke(
+        p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int, p8: Int, p9: Int, p10: Int,
+        p11: Int, p12: Int, p13: Int, p14: Int, p15: Int, p16: Int, p17: Int, p18: Int, p19: Int, p20: Int,
+        p21: Int, p22: Int, p23: Int,
+    ): Int = p1 + p23
+}
+
+private class MixedArities : FirstArity(), Wide40, (Int) -> Int {
+    override fun invoke(p1: Int): Int = p1 + 1
+    override fun invoke(
+        p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int, p8: Int, p9: Int, p10: Int,
+        p11: Int, p12: Int, p13: Int, p14: Int, p15: Int, p16: Int, p17: Int, p18: Int, p19: Int, p20: Int,
+        p21: Int, p22: Int, p23: Int, p24: Int, p25: Int, p26: Int, p27: Int, p28: Int, p29: Int, p30: Int,
+        p31: Int, p32: Int, p33: Int, p34: Int, p35: Int, p36: Int, p37: Int, p38: Int, p39: Int, p40: Int,
+    ): Int = p1 + p40
+}
+
+private inline fun <reified T> acceptsArity(value: Any) = value is T
+private fun <T> passArity(value: T) = value
+
 class WideFunctionTypeTests {
+    @Suppress("UNCHECKED_CAST")
+    @TestAttribute
+    fun variadicReferencesClosuresAndErasedOverloadsKeepTheirKotlinSlots() {
+        val ref = ::vectorEndpoints
+        assertEquals("vectorEndpoints", ref.name)
+        assertEquals(123, applyVector(ref))
+        assertEquals(42, applyVector(vectorClosure(1)))
+        val selected: (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) -> Int =
+            { p1, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, p23 -> p1 - p23 }
+        assertEquals(-22, applyVector(selected))
+        fun <T> get(value: T?): T? = vectorResult(value)(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+        assertEquals(7, get(7))
+        check(get<Int>(null) == null)
+
+        val source = MixedArities()
+        val first = passArity<Wide23>(source)
+        val second: Wide40 = source
+        val narrow: (Int) -> Int = source
+        assertEquals(24, applyVector(first))
+        assertEquals(41, applyVector(second))
+        assertEquals(5, narrow(4))
+
+        // The list's erased slot still needs the selected 40-argument view.
+        val stored = listOf<Wide40>(source).single()
+        assertEquals(41, applyVector(stored))
+        val erased: Any = first
+        check(erased === source && vectorAsAny(stored) === source && narrow as Any === source)
+        assertEquals(24, applyVector((erased as? Wide23)!!))
+        assertEquals(41, applyVector((erased as? Wide40)!!))
+
+        val onlyFirst: Any = FirstArity()
+        val onlySecond: Any = vectorClosure(0)
+        check((onlyFirst as? Wide40) == null && (onlySecond as? Wide23) == null)
+        check(acceptsArity<Wide23>(onlyFirst) && !acceptsArity<Wide40>(onlyFirst))
+        check(acceptsArity<Wide40>(onlySecond) && !acceptsArity<Wide23>(onlySecond))
+        val short = typeOf<Wide23>().classifier as KClass<*>
+        val long = typeOf<Wide40>().classifier as KClass<*>
+        check(short != long && short.isInstance(ref) && !long.isInstance(ref))
+    }
+
     @TestAttribute
     fun sameFunctionRemovesOneRegistrationAcrossSeparateClrConversions() {
         var calls = 0

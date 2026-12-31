@@ -924,6 +924,7 @@ sealed class Pipeline
         // consumers' original module clock before any file creates an adapter.
         // Function-typed field stores may target a sibling file's declaration.
         var propertyFunctionFields = PropertyReferenceFunctionLowering.CollectFieldSlots(captured);
+        if (appBuild) FunctionValueRepresentation.MaterializeWideFunctions(captured, refs);
         var localPropertyInvokeSlots = PropertyReferenceFunctionLowering.CollectLocalInvokeSlots(captured, refs);
         var localStatics = LocalStaticOwnerBinding.Collect(captured);
         var localReferenceTypes = AnySlotRebind.CollectLocalTypes(captured);

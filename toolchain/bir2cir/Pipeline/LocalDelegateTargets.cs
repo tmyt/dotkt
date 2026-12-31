@@ -27,6 +27,8 @@ sealed class LocalDelegateTargets<T> where T : class
     {
         var owner = target switch {
             BirNewDelegate value when !value.MemberRef.HasValue => value.CalleeOwner.OrDefault(),
+            BirNewBoundDelegate value when !value.MemberRef.HasValue =>
+                value.CalleeOwner.OrDefault() ?? value.OwnerType.OrDefault(),
             BirNewClosure value => value.ClosureType.OrDefault(),
             _ => null,
         };

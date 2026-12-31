@@ -2495,16 +2495,16 @@ the adapter boxes the input before invoking the original delegate. The same rule
 callbacks received as arguments or returned from another callback. A null delegate remains null;
 an already CLR-compatible delegate needs no adapter.
 
-## 8e-bis. Ordinary Kotlin function values use identity-preserving delegate carriers
+## 8e-bis. Ordinary Kotlin function values use identity-preserving carriers
 
-Every non-suspend Kotlin function type is one CLR delegate type, chosen by ARITY. An extension or context receiver
-occupies a delegate slot, so it counts toward that arity; a `suspend` function type is not a delegate at all (§4).
+Kotlin chooses the carrier by arity. Extension and context receivers count as arguments;
+a bound dispatch receiver does not. Suspend functions have a separate calling convention (§4).
 
-| Kotlin arity | CLR delegate | Defined by |
+| Kotlin arity | CLR carrier | Defined by |
 |---|---|---|
 | 0..16 | `System.Func\`N+1` | the BCL |
 | 17..22 | `DotKt.Runtime.CompilerServices.KFunc\`18` … `KFunc\`23` (the return type is the last type argument) | **the DotKt stdlib** |
-| 23 and above | — | **unsupported — refused by bir2cir** (see below) |
+| 23 and above | `DotKt.Runtime.CompilerServices.IFunctionN` | the DotKt stdlib |
 | any arity, `suspend` | not a delegate — an object carrier (§4) | **no arity limit applies** |
 
 For ordinary Kotlin functions, boxable parameter and result slots use `object`, including `Unit` results. Typed
@@ -2580,10 +2580,12 @@ under §8e instead.
 An assembly that names a 17..22 function type therefore needs the stdlib in its compile reference set, which every
 ordinary build has.
 
-**Ordinary function types support arities 0..22.** The frontend can resolve larger arities,
-but each arity needs a canonical delegate definition. `bir2cir` rejects larger ordinary function
-types at the representation boundary. Receivers count toward the arity. To stay within the limit,
-group parameters into a class or pass a collection.
+**Ordinary function types above arity 22** share a variadic carrier. Calling one creates an
+argument array and boxes value types. All arguments and results must be representable as
+`object`: for instance a `Span<Int>` parameter cannot cross this boundary. Kotlin callers
+still use positional arguments and see the original signature after importing a DLL.
+The runtime checks the selected arity before the target body runs. This convention does
+not place an arity limit on ordinary method declarations.
 
 **Suspend function types do not use this delegate family.** They use object state-machine
 carriers, so the delegate arity limit does not apply. For example, the
@@ -3346,7 +3348,7 @@ The following limits apply:
 - native callable signatures retain the nominal CLR `Nullable<T>` constructor
   separately from NRT annotations on generic variables. A nullable Kotlin type
   variable alone is not an exact native signature description;
-- ordinary Kotlin function types support arities 0..22. Suspend function types do not use the delegate family (§8e-bis);
+- ordinary Kotlin function types above arity 22 require boxable slots; suspend function types use a separate protocol (§8e-bis);
 - arbitrary CLR custom-attribute applications are not reproduced as Kotlin annotation applications;
 - SOURCE-retained annotations and compile-time-only facts such as contracts are not present in CLR metadata; and
 - Ordinary `internal` declarations use CLR assembly visibility. `@PublishedApi internal` declarations may be

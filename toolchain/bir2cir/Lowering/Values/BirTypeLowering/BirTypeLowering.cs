@@ -670,11 +670,13 @@ static partial class BirTypeLowering
     // is a property of the REPRESENTATION: a delegate must be a real type in a real assembly, and an unbounded family
     // cannot be pre-baked into the stdlib. Extending it means a variadic representation, not one more row.
     //
-    // It bounds DELEGATES, so it bounds non-suspend function types only. A `suspend` function type is erased to an
-    // object carrier before it could arrive here (LowerType's Fn case) and has NO arity limit: 23 suspend parameters
-    // compile, emit and run exactly as 2 do, same-module and across a module boundary.
+    // Beyond that boundary ordinary functions share IFunctionN. Suspend values
+    // instead use the coroutine protocol, and explicit CLR delegates stay nominal.
     internal const int CanonicalDelegateMinArity = 17;
     internal const int CanonicalDelegateMaxArity = 22;
+    internal const string WideFunction = "DotKt.Runtime.CompilerServices.IFunctionN";
+    internal static bool IsWideFunction(TypeNode type) =>
+        type is TypeNode.Fn { Suspend: false, Clr: null } fn && fn.DelegateParams.Length > CanonicalDelegateMaxArity;
     const int MaxBclDelegateArity = CanonicalDelegateMinArity - 1;
 
     // A function type kept as a DELEGATE (a `funcType` slot, or a plain fn in a type slot): lower ret (a Unit
@@ -684,6 +686,8 @@ static partial class BirTypeLowering
     // declaration is selected here in bir2cir and is nominal at the CIR boundary.
     internal static TypeNode LowerFnDelegate(TypeNode.Fn fn, PhysicalTypeContext context, bool force)
     {
+        if (IsWideFunction(fn))
+            return context.References.CompilerRuntimePhysicalDeclaration(WideFunction);
         // A function with an explicit CLR family already carries a physical return contract. In particular,
         // Func<..., Unit> must not become Action when a later member-binding step visits it again.
         var ret = LowerType(DelegateReturnSlot(fn), context, force, typeArg: false);
@@ -697,13 +701,9 @@ static partial class BirTypeLowering
         TypeNode recv = null, string family = null, string file = null)
     {
         int arity = ps.Length + (recv == null ? 0 : 1);
-        if (arity > CanonicalDelegateMaxArity)
+        if (family == null && arity > CanonicalDelegateMaxArity)
             throw new InvalidOperationException(
-                $"bir2cir: {file ?? "<unknown>"}: a function type of {arity} parameters has no CLR delegate. System.Func/Action "
-                + $"carry arities 0..{MaxBclDelegateArity} and the DotKt stdlib defines KFunc/KAction for "
-                + $"{CanonicalDelegateMinArity}..{CanonicalDelegateMaxArity}; the family cannot go further because each arity "
-                + "is a distinct pre-baked type in the stdlib and Kotlin's function types are unbounded. A receiver "
-                + "counts toward the arity. Group the parameters into a class, or pass them as a collection.");
+                $"bir2cir: {file ?? "<unknown>"}: arity {arity} requires a variadic function or a selected CLR delegate.");
         bool returnsVoid = SignatureValueTypes.IsVoid(ret);
         string clr = family ?? (returnsVoid
             ? arity <= MaxBclDelegateArity ? "System.Action" : "DotKt.Runtime.CompilerServices.KAction"
