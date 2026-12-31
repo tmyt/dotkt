@@ -27,7 +27,10 @@ package refprobe
 // A Kotlin main in a library is an ordinary method, not a PE startup method.
 fun main() = Unit
 
-open class Bound(val number: Int)
+fun <T> echo(value: T): T = value
+open class Bound(val number: Int) {
+    fun <A, B> second(first: A, second: B): B = second
+}
 class Box<T : Bound>(val value: T) {
     fun echo(other: T = value): T = other
     companion object Named { fun named(): Int = 19 }
@@ -97,7 +100,9 @@ import refprobe.replaceCell
 import refprobe.supplied
 
 fun result(): Int {
-    val box = Box(Bound(41))
+    val value = Bound(41)
+    check(refprobe.echo(value) === value && refprobe.echo<Int?>(null) == null)
+    val box = Box(value)
     // Without the inline carrier on the reference image, this return is illegal.
     supplied { return box.echo().number + 1 }
     return 0
@@ -148,6 +153,9 @@ if (!typeof(Source<object>).IsAssignableFrom(typeof(Source<string>)) ||
     !typeof(Sink<string>).IsAssignableFrom(typeof(Sink<object>)))
     throw new Exception("A default evaluator invalidated interface variance.");
 var value = new Bound(42);
+if (ApiKt.echo(42) != 42 || ApiKt.echo<int?>(null) != null || ApiKt.echo<int?>(42) != 42 ||
+    !ReferenceEquals(ApiKt.echo(value), value) || value.second("first", 42) != 42)
+    throw new Exception("The CLR generic entry did not preserve its source argument.");
 if (!ReferenceEquals(new Box<Bound, Bound>(value).echo(value), value))
     throw new Exception("The implementation assembly did not execute.");
 

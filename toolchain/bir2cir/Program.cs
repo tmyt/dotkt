@@ -668,6 +668,7 @@ sealed class Pipeline
         var valuePolicy = new ValueRepresentationSourcePolicy(captured, refs, referenceBuild);
         for (var index = 0; index < captured.Length; index++) captured[index] = valuePolicy.EraseBounds(captured[index]);
         captured = CallableVisibilityLowering.ApplyAll(captured, refs);
+        var clrScalarFacades = new ClrGenericScalarFacades(captured, signatures);
         FunctionValueRepresentation.MaterializeNominalFunctions(captured, refs);
         captured = FunctionValueRepresentation.PreserveSourceFacts(captured,
             refs.CompilerRuntimeDeclaration(FunctionValueRepresentation.RootMarker));
@@ -1465,6 +1466,8 @@ sealed class Pipeline
             suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
             descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), collisionDisplacements, declarationPhysicalNames);
         nativeProofs.ApplyRefLikeOverrideRows();
+        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, refs, referenceBuild,
+            type => BirTypeLowering.LowerPhysicalType(type, scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods);
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, (file, owner, method, id) => {
                 suspendTransitions.ReportPhysicalIdentityConsumption(file, owner, method, id);
@@ -1531,6 +1534,7 @@ sealed class Pipeline
                 physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);
             }
         }
+        clrScalarFacades.Publish(suspendTransitions.PublishMethods);
         refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns.Concat(physicalPreparation.EmittedLocalTypes)
             .Except(physicalPreparation.ExternalCanonicalTypes, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal));
         // Newly authored bridge bodies need the same inherited/static selection
