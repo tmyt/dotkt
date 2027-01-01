@@ -387,6 +387,7 @@ fun privateUnsignedVector(): Any {
 }
 inline fun <reified T> typed(noinline callback: ((Int) -> String)?): ((Int) -> String)? = callback
 inline fun supplied(get: () -> Int): Int = get() + 1
+inline fun forward(get: () -> Int): Int = supplied(get)
 inline fun via(block: () -> Unit): String {
     block()
     return describe<List<String?>?, Int?>()
@@ -534,8 +535,13 @@ private fun leaveInline(): Int {
     error("non-local return lost")
 }
 
+private fun leaveForwarded(): Int {
+    return refprobe.forward { return 42 }
+}
+
 fun main() {
     check(leaveInline() == 42)
+    check(leaveForwarded() == 42 && refprobe.forward { 41 } == 42)
     val callback: () -> Unit = {}
     val live = refprobe.collectMaybe(42, callback)
     println("live:" + if (live is Array<*>) live[0] else live)
