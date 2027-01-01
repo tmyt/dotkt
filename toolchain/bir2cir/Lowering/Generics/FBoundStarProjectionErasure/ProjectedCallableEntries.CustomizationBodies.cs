@@ -19,7 +19,8 @@ sealed partial class ProjectedCallableEntries
 
     void WriteCustomizationBodies(IBirTypeDeclaration owner, BirFunctionDeclaration projected,
         BirFunctionDeclaration core, BirFunctionDeclaration typed,
-        BirFunctionDeclaration body, TypeNode[] material, HashSet<string> localTypes, BirMethodImpl slot = null)
+        BirFunctionDeclaration body, TypeNode[] material, HashSet<string> localTypes, BirMethodImpl slot = null,
+        string taskSource = null)
     {
         if (referenceBuild)
         {
@@ -48,9 +49,12 @@ sealed partial class ProjectedCallableEntries
                 Signature(target), Close(target.Ret.Value, types)) with {
                     TypeArgs = types, CalleeRet = target.Ret, Virtual = dispatch, ClrOwnerResolved = true,
                 };
-        IBirExpression[] Arguments(BirParameter[] operands, BirParameter[] formals, TypeNode[] types) =>
-            operands.Select((operand, i) => Convert(Read(operand), ValueType(operand),
-                Close(ValueType(formals[i]), types))).ToArray();
+        IBirExpression[] Arguments(BirParameter[] operands, BirParameter[] formals, TypeNode[] types, bool import) =>
+            operands.Select((operand, i) => {
+                if (taskSource != null && taskInputs.TryTaskInput(taskSource, i, out _, out var toKotlin, out var toClr))
+                    return (import ? toKotlin : toClr)(Read(operand));
+                return Convert(Read(operand), ValueType(operand), Close(ValueType(formals[i]), types));
+            }).ToArray();
         BirMemberReference DelegateMember(TypeNode.Fqn type, bool constructor) =>
             ClrMemberResolution.PhysicalDelegateMember(localTypes, references, type, constructor);
 
@@ -74,12 +78,12 @@ sealed partial class ProjectedCallableEntries
             };
             // A direct core's callback always selects the nonvirtual body.
             // An interface callback instead enters the class dispatch family.
-            var invokeBody = Call(body, full, Arguments(typed.Params.Value, body.Params.Value, full),
+            var invokeBody = Call(body, full, Arguments(typed.Params.Value, body.Params.Value, full, true),
                 dispatch: slot != null && body.Virtual.OrDefault() && !body.ClrFinal.OrDefault());
             typed.Body = Finish(Convert(invokeBody, invokeBody.Ret.Value, typed.Ret.Value), typed.Ret.Value);
         }
 
-        var operands = Arguments(projected.Params.Value, coreParameters, material)
+        var operands = Arguments(projected.Params.Value, coreParameters, material, false)
             .Append(callback).ToArray();
         var invokeCore = slot == null ? Call(core, material, operands, dispatch: true)
             : new BirCallInstance {

@@ -102,9 +102,10 @@ recorded role of the selected declaration to distinguish the two kinds of
 override point. Independent scalar slots are implemented on the selected
 owner even when the owner itself is generic.
 
-This customization does not yet cover owner-dependent bounds such as
+This non-suspend customization does not cover owner-dependent bounds such as
 `A : K` or shapes that cannot express their operands, result, and
-constraints in the material reference-type frame.
+constraints in the material reference-type frame. Supported suspend
+families use the split described below.
 
 An owner-dependent call through a weaker interface can need a bound that
 only the concrete implementation promises. In particular, `B : V` can be a
@@ -114,6 +115,43 @@ The Kotlin entry therefore carries the selected upper bound separately
 for the nominal, material and storage arguments. Each such argument has
 a direct CLR constraint to its upper bound. A forwarding implementation
 uses the corresponding edge, not the upper bound of another representation.
+
+## Owner-dependent suspend families
+
+The [ordinary Task caller](coroutine-abi.md#owner-constrained-virtual-suspend-methods)
+and the material core are selected for the same Kotlin slot family. The
+caller supplies one CLR argument for each Kotlin method binder and proves
+the owner constraint in that frame. Direct suspend callback inputs become
+delegates returning Task. The caller closes the exact entry's proof frame
+from its statically supplied arguments, without deriving a type from a
+value at runtime.
+
+The material core instead uses the projected frame's material arguments
+and an optional implementation callback. A Kotlin nominal witness for
+`U : T` does not prove that the material `U` implements `T`, so that
+constraint does not appear on the core. The projected Task and continuation
+entries keep their independent nominal, material, and storage proofs. A
+Kotlin call to a Kotlin body retains those proofs and its original
+continuation. When dispatch reaches a CLR core, the continuation entry
+adapts the operands at that boundary and awaits the selected Task with the
+same completion. An exact Kotlin `super` call keeps its selected
+nonvirtual body and Kotlin proofs.
+
+Owner substitution does not select a different family. With a covariant
+Kotlin result, a class adapter retains the wider Task signature on the
+selected base edge, but seals the wider core because `Task<R>` and its
+implementation callback cannot be used as the narrower ones. Further CLR
+class overrides use the narrower core. Interface edges retain their own
+declaring signatures and may select explicit CLR reimplementations without
+changing dispatch through the class.
+
+The reference and implementation images retain the caller and core
+signatures and the selected links among the projected entries, core, and
+authored body. `bir2cir` follows those links across assemblies; `ilemit`
+does not infer one entry from the name or signature of another. The
+[scoped return carrier fixture](../tests/special/dll2klib-e2e/scoped-return-carrier/task-consumer/Program.cs)
+checks the typed caller and core separately from the projected proof
+protocol.
 
 ## Independent proofs versus one native argument
 

@@ -2,7 +2,7 @@
 
 [Design tracker and substitution examples: #3088](https://github.com/tmyt/dotkt/issues/3088)
 
-**Proposed release contract. The first baseline is 0.10.0 stable.** Nothing
+**Release criterion. The first baseline is 0.10.0 stable.** Nothing
 produced before it, including 0.9.x and 0.10.0 previews, has any binary
 compatibility guarantee. Rebuild the whole graph at that transition. Do not
 retain a signature, reader, runtime protocol, fallback or diagnostic to
@@ -170,9 +170,10 @@ A compiler service API, plugin API, IDE contract and MSBuild public properties
 need their own change policy. They do not become user DLL ABI by being packaged
 with the SDK. Conversely, a build-transitive plugin requirement can prevent
 restoring or compiling against an otherwise valid DLL and is a distribution
-concern. A freeze must narrow the current internal-ABI policy in AGENTS.md,
-README and the owning specs together. It does **not** authorize inference from
-0.9-era artifacts or defensive handling of fabricated compiler graphs.
+concern. The published contract applies to operations crossing an SDK or
+runtime upgrade, not every representation used to implement them. It does
+**not** authorize inference from 0.9-era artifacts or defensive handling of
+fabricated compiler graphs.
 
 ## Precedents and division of work
 
