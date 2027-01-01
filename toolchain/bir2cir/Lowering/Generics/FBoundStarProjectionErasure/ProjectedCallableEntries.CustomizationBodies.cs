@@ -4,6 +4,19 @@ using DotKt.Cir;
 
 sealed partial class ProjectedCallableEntries
 {
+    IBirStatement[] InvokeImplementation(BirFunctionDeclaration core, HashSet<string> localTypes)
+    {
+        var arguments = ForwardArguments(core);
+        var callback = (TypeNode.Fqn)SignatureValueTypes.Of(core.Params.Value[^1].Type.Value);
+        var invoke = new BirDelegateInvoke {
+            FuncType = callback, InvokeRef = ClrMemberResolution.PhysicalDelegateMember(localTypes, references, callback, constructor: false),
+            Recv = OptionalField<IBirExpression>.Of(arguments[^1]), Args = arguments[..^1],
+        };
+        return SignatureValueTypes.IsVoid(core.Ret.Value)
+            ? [new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(invoke) }, new BirReturn()]
+            : [new BirReturn { Value = OptionalField<IBirExpression>.Of(invoke) }];
+    }
+
     void WriteCustomizationBodies(IBirTypeDeclaration owner, BirFunctionDeclaration projected,
         BirFunctionDeclaration core, BirFunctionDeclaration typed,
         BirFunctionDeclaration body, TypeNode[] material, HashSet<string> localTypes, BirMethodImpl slot = null,
@@ -46,15 +59,7 @@ sealed partial class ProjectedCallableEntries
             ClrMemberResolution.PhysicalDelegateMember(localTypes, references, type, constructor);
 
         var coreParameters = core.Params.Value;
-        if (!core.Abstract.OrDefault())
-        {
-            var implementation = coreParameters[^1];
-            var delegateType = (TypeNode.Fqn)ValueType(implementation);
-            core.Body = Finish(new BirDelegateInvoke {
-                FuncType = delegateType, InvokeRef = DelegateMember(delegateType, constructor: false),
-                Recv = Read(implementation), Args = coreParameters[..^1].Select(parameter => (IBirExpression)Read(parameter)).ToArray(),
-            }, core.Ret.Value);
-        }
+        if (!core.Abstract.OrDefault()) core.Body = InvokeImplementation(core, localTypes);
 
         var callbackType = (TypeNode.Fqn)Close(ValueType(coreParameters[^1]), material);
         IBirExpression callback;

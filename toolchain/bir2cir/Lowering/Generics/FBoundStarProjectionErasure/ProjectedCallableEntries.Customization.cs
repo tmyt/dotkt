@@ -303,27 +303,18 @@ sealed partial class ProjectedCallableEntries
             var core = methods[RuntimeMethodDefinitions.IdentityOf(target)].Core;
             var bridge = NewSlotForwarder(owner, core, slot,
                 ReferenceMetadataIndex.CloneReferencedTypeParameters(core.TypeParams.Value), isInterface: false);
-            if (customizations[RuntimeMethodDefinitions.IdentityOf(target)].TaskSource != null
+            if (customizations[RuntimeMethodDefinitions.IdentityOf(target)].Ordinary == null
                 && ClrMemberResolution.MethodImplComparisonType(slot.Ret.Value, references) !=
                     ClrMemberResolution.MethodImplComparisonType(core.Ret.Value, references))
             {
-                // The completion bridge already dispatches through the narrower
-                // cold override. Task<R> is invariant: the wider callback cannot
-                // implement that override. Close the inherited hook explicitly.
+                // The projected override dispatches to the narrower hook. Its
+                // callback cannot accept the inherited hook's wider result.
+                // Seal that slot using its own continuation and result frame.
                 bridge.Name = slot.Member;
                 bridge.Vis = "protected";
                 bridge.Override = true;
-                if (referenceBuild) bridge.Body = RefBodySquash.LinkedThrowStubBody(references);
-                else
-                {
-                    var arguments = ForwardArguments(bridge);
-                    var callback = (TypeNode.Fqn)SignatureValueTypes.Of(bridge.Params.Value[^1].Type.Value);
-                    bridge.Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(
-                        new BirDelegateInvoke {
-                            FuncType = callback, InvokeRef = ClrMemberResolution.PhysicalDelegateMember(emittedTypes, references, callback, constructor: false),
-                            Recv = OptionalField<IBirExpression>.Of(arguments[^1]), Args = arguments[..^1],
-                        }) } };
-                }
+                bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references)
+                    : InvokeImplementation(bridge, emittedTypes);
                 continue;
             }
             bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references)
