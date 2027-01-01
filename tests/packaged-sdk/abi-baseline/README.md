@@ -25,6 +25,17 @@ FIR order nor PE row numbers are cross-version keys. The higher-family check
 uses package validation and executable substitution, not raw equality of
 framework assembly versions.
 
+For the **runtime stdlib**, this static comparison checks public physical
+signatures and type contracts. The runtime image is not a source of Kotlin
+method roles. For example, the portable constructor key in a frozen default
+is exercised by compiling against that library with the candidate SDK, not
+by comparing two runtime DLLs or archiving the old SDK's private metadata.
+
+Before the first pin, archive self-comparison exercises the capture path
+only. The reference-assembly case uses two independent builds to check
+that moving a MethodDef is harmless but changing an ordinary argument into
+a receiver, including on a callback, changes the imported contract.
+
 An unbound role is not proof of equivalence. For example, a forwarding entry
 can retain a CLR signature without being a new Kotlin overload. When a source
 binder map disappears, the static check stops for evidence of old operand

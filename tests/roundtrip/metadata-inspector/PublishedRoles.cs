@@ -29,8 +29,8 @@ internal static class PublishedRoles
 
     internal static void Compare(string baseline, string candidate, Mode mode)
     {
-        var expected = Read(baseline, mode);
-        var actual = Read(candidate, mode);
+        var expected = Read(baseline, mode, out var stdlib);
+        var actual = Read(candidate, mode, out _);
         if (mode == Mode.InvocationPlans && expected.Count == 0)
             throw new InvalidOperationException($"{baseline}: no published invocation plans to compare");
         var differences = new List<string>();
@@ -46,8 +46,13 @@ internal static class PublishedRoles
                 differences.Add($"{key}: {original} -> {replacement}");
         }
         if (differences.Count != 0)
-            throw new InvalidOperationException($"{baseline} -> {candidate}:\n" + string.Join("\n", differences));
-        var kind = mode == Mode.InvocationPlans ? "invocation" : "role";
+        {
+            Console.Error.WriteLine($"{baseline} -> {candidate}:\n" + string.Join("\n", differences));
+            Environment.ExitCode = 1;
+            return;
+        }
+        var kind = mode == Mode.InvocationPlans ? "invocation"
+            : stdlib ? "runtime signature and type" : "role";
         Console.WriteLine($"{Path.GetFileName(baseline)}: {expected.Count} published {kind} contracts matched");
     }
 
@@ -61,31 +66,22 @@ internal static class PublishedRoles
         FormattableString.Invariant($"{signature.GenericParameterCount}:{signature.Header.RawValue}:{signature.RequiredParameterCount}:{Encode(signature.ReturnType)}:")
         + string.Join(",", signature.ParameterTypes.Select(Encode));
 
-    static Dictionary<string, Contract> Read(string path, Mode mode)
+    static Dictionary<string, Contract> Read(string path, Mode mode, out bool stdlib)
     {
         using var image = new PEReader(File.OpenRead(path));
         var md = MetadataAttributes.ReadImage(image);
         var facts = new MetadataAttributes(md);
+        stdlib = facts.IsStandardLibrary;
         if (!facts.IsDotKtAssembly) throw new InvalidOperationException($"{path}: expected a DotKt assembly");
         var independent = mode == Mode.IndependentWriters;
-        var ownerAssembly = md.GetAssemblyDefinition().GetAssemblyName();
-        var scopeNames = new Lazy<Dictionary<string, string[]>>(() => md.AssemblyReferences
-            .Select(handle => md.GetAssemblyReference(handle).GetAssemblyName()).Append(ownerAssembly)
-            .GroupBy(assembly => assembly.Name!, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.Select(assembly => assembly.FullName).Distinct().ToArray(),
-                StringComparer.OrdinalIgnoreCase));
-
-        // A short spelling can be expanded only by a unique identity in this
-        // image. Preserve exact assembly references and unbound vocabulary;
-        // this comparator has no closure for comparing forwarder destinations.
-        string Scope(string scope) => scopeNames.Value.TryGetValue(scope, out var matches) && matches is [var selected]
-            ? selected : scope;
-
+        // Kotlin scope operands are not CLR TypeRefs. Bind a producer-relative
+        // operand as the importer does. Adding a private dependency must not
+        // change the published source scope.
         TypeNode? Bound(TypeNode? type) => type switch
         {
             TypeNode.Fqn f => f with {
-                Assembly = f.DeclarationAssembly is { } scope ? Scope(scope)
-                    : f.LocalDefinition == true || f.ProducerRelative == true ? ownerAssembly.FullName : null,
+                Assembly = f.DeclarationAssembly ??
+                    (f.LocalDefinition == true || f.ProducerRelative == true ? facts.ClassifierAssembly : null),
                 KotlinAssembly = null, LocalDefinition = null, ProducerRelative = null,
                 Args = f.Args?.Select(node => Bound(node)!).ToArray(),
             },
@@ -225,7 +221,10 @@ internal static class PublishedRoles
             if (!independent) return id == null ? "none" : definitions.TryGetValue(id, out var row) ? Method(row) : id;
             // The consumer borrows the selected declaration's nullable
             // frame, not the CLR name of the body furnishing that frame.
-            var target = id == null ? entry : Resolve(id);
+            var target = id != null ? Resolve(id)
+                : facts.Member(entry)?.Link is { Role: MethodRole.ConstraintEntry } source
+                    ? (MethodDefinitionHandle)MetadataTokens.EntityHandle(source.Row())
+                    : entry;
             if (!target.IsNil)
             {
                 var frame = facts.DeclarationIdentity(target)?.NullableFrame;
@@ -240,8 +239,32 @@ internal static class PublishedRoles
             var map = Indices(factory.TypeArguments);
             if (!independent) return map;
             var target = Resolve(factory.Declaration);
-            if (!target.IsNil) return $"{map}; constructor={PublishedDefinition(target)}";
+            if (!target.IsNil) return $"{map}; inner={Encode(factory.Inner)}; constructor={PublishedDefinition(target)}";
             return $"{map}; {Unresolved(entry, "inner factory target")}";
+        }
+
+        string ManagedReference(ManagedReferenceTypeMetadata? reference)
+        {
+            if (!independent || reference == null) return "";
+            var source = reference.Declaration is { } token
+                ? PublishedDefinition(MetadataTokens.EntityHandle(token)) : "synthetic";
+            return $"; reference owner={Encode(reference.Owner)}, slots=[{string.Join(",", reference.Slots)}], " +
+                $"source={source}, slot={PublishedDefinition(MetadataTokens.EntityHandle(reference.SlotMethod))}, " +
+                $"invoker={PublishedDefinition(MetadataTokens.EntityHandle(reference.InvokerMethod))}";
+        }
+
+        // A callback's receiver and context arguments may come from the
+        // selected FIR shape, from its slot delta, or both. Compare what the
+        // importer exposes, not the choice of encoding.
+        static string Callback(SlotMetadata? slot)
+        {
+            var type = slot?.Surface;
+            var fn = (type is TypeNode.Nullable n ? n.Of : type) as TypeNode.Fn;
+            var receiver = fn?.Recv != null || slot?.ReceiverFunction == true;
+            var contexts = fn?.Ctx?.Length is > 0 ? fn.Ctx.Length : slot?.ContextCount ?? 0;
+            var suspend = fn?.Suspend == true;
+            return receiver || contexts != 0 || suspend
+                ? $"receiver={receiver},contexts={contexts},suspend={suspend}" : "";
         }
 
         var result = new Dictionary<string, Contract>(StringComparer.Ordinal);
@@ -269,9 +292,13 @@ internal static class PublishedRoles
             {
                 var type = facts.TypeFacts(owner);
                 result.Add($"[{ownerKey}] {name}", new(
-                    $"type={type?.Role}, captured={type?.InnerCaptured}, binders={Frame(type?.Hierarchy?.NullableFrame, definition.GetGenericParameters().Count)}",
+                    $"type={type?.Role}, captured={type?.InnerCaptured}, binders={Frame(type?.Hierarchy?.NullableFrame, definition.GetGenericParameters().Count)}" +
+                    ManagedReference(type?.ManagedReference),
                     Application: independent ? Bound(type?.Representation) : null));
             }
+            if (independent)
+                foreach (var field in definition.GetFields().Where(PublishedField))
+                    result.Add(Definition(field), new(Callback(facts.Slot(field))));
             foreach (var handle in definition.GetMethods())
             {
                 var row = md.GetMethodDefinition(handle);
@@ -291,6 +318,15 @@ internal static class PublishedRoles
                     $"reified={Indices(identity?.Reified)}; witnesses={Indices(identity?.NullableWitness)}; " +
                     $"reflected={Indices(identity?.ReflectedWitness)}; link={Association(member?.Link, handle)}; " +
                     $"inner map={InnerFactory(member?.InnerFactory, handle)}";
+                if (independent)
+                {
+                    var callbacks = Enumerable.Range(0, method.OperandCount + 1)
+                        .Select(i => (i, role: Callback(facts.FixtureSlot(md, handle, i))))
+                        .Where(item => item.role.Length != 0).Select(item => $"{item.i}:{item.role}");
+                    roles += $"; callbacks={string.Join(";", callbacks)}";
+                }
+                if (independent && (row.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual)
+                    roles += $"; allocated={identity?.SignatureAllocated == true}";
                 var extension = independent ? member?.CompanionExtension : null;
                 if (extension != null) roles += $"; extension={extension.Kind}";
                 result.Add(Method(handle), Invocation(roles, handle, method.MethodArity, member?.InvocationPlan, Bound(extension?.Receiver))
