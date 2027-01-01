@@ -10,7 +10,7 @@ static partial class SuspendColdLowering
 
         BirFunctionDeclaration BuildBridge(BirFunctionDeclaration cold, TypeNode view = null, string viewId = null, string viewName = null)
         {
-            var isUnit = view == null && IsUnitTn(_resultType) && !_resultNullable && !_m.DotktValueReturn.OrDefault();
+            var isUnit = view == null && ReturnsNonGenericTask(_resultType, _resultNullable, _m.DotktValueReturn.OrDefault());
             var result = view ?? (IsUnitTn(_resultType) ? UnitTn : _taskResultType);
             var resultSlot = BirTypeLowering.AsReadonlyResultSlot(result, _refs);
             var taskType = CoreTaskType(_refs, resultSlot);

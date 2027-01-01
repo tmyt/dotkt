@@ -513,7 +513,11 @@ See [Kotlin metadata and the inline ABI](design-kotlin-metadata-attributes.md).
 
 Kotlin callers invoke the continuation entry directly, including across DLLs.
 A call can complete synchronously or suspend and resume through its continuation.
-It does not allocate an intermediate Task just to await it.
+A selected Kotlin implementation does not allocate an intermediate Task
+just to await it. When virtual dispatch selects a CLR implementation of a
+[suspend core](coroutine-abi.md#owner-constrained-virtual-suspend-methods),
+the continuation entry awaits that implementation's Task with the original
+Kotlin completion.
 
 The exported CLR method starts the same computation immediately and returns
 `Task` for a declared `Unit` return or `Task<T>` for other results. A generic

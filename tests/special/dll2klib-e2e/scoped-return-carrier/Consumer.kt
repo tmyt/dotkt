@@ -2,6 +2,8 @@ package scoped.returncarrier
 
 import producerText
 import System.Collections.Generic.List as NativeList
+import System.Func1
+import System.Threading.Tasks.Task
 
 interface Token<T : Element> {
     fun label(): String
@@ -40,7 +42,30 @@ private class OrdinaryImplementation : OrdinaryCompletion {
         NativeList<U>().apply { Add(value) }
 }
 
+private class KotlinSink(private val expected: CompletionLeaf) : CompletionSink<CompletionRoot> {
+    private var calls = 0
+
+    override suspend fun <U : CompletionRoot> accept(value: U, pause: suspend () -> Unit) {
+        check(value === expected && ++calls == 1)
+        pause()
+    }
+}
+
+fun completionSink(expected: CompletionLeaf): CompletionSink<CompletionRoot> = KotlinSink(expected)
+
+suspend fun acceptFromKotlin(receiver: CompletionSink<CompletionRoot>, value: CompletionLeaf) {
+    receiver.accept(value) { error("The native sink does not invoke the callback") }
+}
+
 fun completionPause(): Any = suspend { }
+
+suspend fun completeFromKotlin(
+    receiver: CompletionClass<CompletionRoot>, value: CompletionLeaf, pause: Func1<Task>,
+): Any = receiver.complete(value) { pause().await() }
+
+suspend fun completeFromKotlin(
+    receiver: CompletionInterface<CompletionRoot>, value: CompletionLeaf, pause: Func1<Task>,
+): Any = receiver.complete(value) { pause().await() }
 
 suspend fun main() {
     val local: Token<*> = Local
