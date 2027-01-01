@@ -1,7 +1,15 @@
 package abi.baseline
 
-inline fun transform(start: Int = encode(2), advance: (Int) -> Int): Int =
-    encode(advance(start), 3)
+inline fun transform(
+    start: Int = encode(2),
+    // Default payloads retain the Kotlin selection. In the executable body
+    // the same constructor would already be bound to the CLR List constructor.
+    inputs: ArrayList<Int> = ArrayList(),
+    advance: (Int) -> Int,
+): Int {
+    inputs.add(start)
+    return encode(advance(inputs[inputs.size - 1]), 3)
+}
 
 fun route(step: Step, combine: Combine, value: Int): Int =
     dispatch(step, combine, value)
