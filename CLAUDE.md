@@ -36,9 +36,10 @@ bounds is *me* deciding a principle doesn't apply this time.
   metadata all survive body-stripping. A ref dll missing one of those is broken, not merely reduced.
 - **The common layer of stdlib, coroutines and atomicfu tracks upstream.** Adapt the CLR platform actuals,
   not the shared sources — divergence there is debt that compounds at every upstream bump.
-- **Kotlin source compatibility is what we owe; internal compatibility is not.** As long as Kotlin source
-  keeps compiling and meaning the same thing, any internal shape — ABI, metadata, BIR/CIR vocabulary, pass
-  structure — is fair to break outright.
+- **Preserve Kotlin source semantics and the [published binary contract](docs/design-binary-compatibility.md).**
+  From 0.10.0 stable, existing managed callers and implementers must keep working, and a newer SDK
+  must import supported library DLLs. Kotlin-only entries and published metadata are part of this
+  promise. Transient BIR/CIR, generated KLIBs and compiler pass structure are not.
 - **Solve for arbitrary Kotlin source, not for the library in front of you.** A fix keyed to a particular
   library, type or function name is a symptom patch; the rule has to hold for source nobody has written yet.
 
@@ -91,10 +92,9 @@ bug; the only legitimate throw is an assert that cannot fire on valid IR.
   spec/KDoc contract; where Kotlin leaves something unspecified, take the CLR-native form; deviate from the
   contract only where interop consistency clearly outweighs it. Record deviations in
   `docs/dotkt-semantics.md`.
-- Break internal shapes freely, per the source-compatibility principle above: a redesign that costs more now
-  beats a shape you would regret, and nothing has shipped as 1.0.0 to hold you back. No compat shims and no
-  dual-track paths — when you replace something, delete what it replaced in the same change rather than
-  keeping it behind a flag. Dual-track is what blurred the layer boundaries before.
+- Replace private representations outright; delete the superseded path in the same change. Do not
+  add compatibility shims for pre-baseline artifacts. Preserve readers and semantics for every
+  supported publication profile instead of guessing missing facts from names or bodies.
 - Relocating or deleting logic takes its comments and doc lines with it. State what the code does now; don't
   annotate a stale claim as formerly-true.
 - This codebase is written almost entirely by agents working through grep and a read window, so a file that

@@ -69,11 +69,15 @@ sealed partial class ProjectedCallableEntries
         : references.TryDeclarationIdentity(id, out _, out _, out _, out _) &&
           references.ProjectedEntry(id) == null;
 
+    readonly ClrGenericScalarFacades.TaskInputs taskInputs;
+
     internal ProjectedCallableEntries(BirFileDeclaration[] files, ReferenceMetadataIndex references, bool referenceBuild,
         CapturedGenericInvocation.PreparedInvocation invocations,
         IReadOnlyDictionary<string, FBoundStarProjectionErasure.ProjectedStorageOwner> storageOwners,
-        GenericRepresentationPolicy values, PhysicalDelegateDeclarations delegates = null)
+        GenericRepresentationPolicy values, PhysicalDelegateDeclarations delegates = null,
+        ClrGenericScalarFacades.TaskInputs taskInputs = null)
     {
+        this.taskInputs = taskInputs;
         this.delegates = delegates;
         this.references = references;
         this.invocations = invocations;
@@ -410,6 +414,7 @@ sealed partial class ProjectedCallableEntries
         var actual = (projection == null ? null : contract.ForwardTo(projection.Plan.OnOwner(instance.Args ?? []), references.WitnessConstraintKey)) ??
             Enumerable.Range(0, cold.Arity).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
         var continuation = c.Args.Value[^1];
+        if (selected != null) importedCompletions[c] = selected;
         c.Recv = new BirThis(); c.Method = cold.Name; c.Virtual = true;
         c.TypeArgs = actual; c.Sig = cold.Parameters.Select(t => SupertypeGraph.SubstOwnerTvs(t, instance.Args ?? [])).ToArray();
         c.CalleeParams = cold.Parameters; c.CalleeRet = cold.Return;
@@ -643,7 +648,7 @@ sealed partial class ProjectedCallableEntries
     {
         var result = new List<BirFunctionDeclaration>(source);
         var names = source.Select(m => m.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
-        List<BirFunctionDeclaration> exactCalls = null;
+        List<(BirFunctionDeclaration Exact, BirFunctionDeclaration TaskCaller)> exactCalls = null;
         foreach (var m in source)
         {
             var identity = m.RoundtripDeclarationIdentity.OrDefault();
@@ -755,7 +760,7 @@ sealed partial class ProjectedCallableEntries
                     exactFacades.Add(id);
                     MakeExactFacade(owner, m, copy, entry.Plan);
                     PlanCustomization(owner, m, copy, entry, id);
-                    (exactCalls ??= []).Add(m);
+                    (exactCalls ??= []).Add((m, TaskCaller(owner, m, copy, id, entry)));
                     if (owner.Kind.OrDefault() == "interface" && m.TypeParams.Value.Any(p => p.Constraints.OrEmpty().Any(HasMethodVariable)))
                         result.Add(DeclareConstrainedSlot(owner, m, names, id));
                 }

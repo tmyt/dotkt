@@ -12,19 +12,25 @@ caller invokes it: it returns a value (including `Unit`) or throws
 synchronously, or returns the stdlib's `COROUTINE_SUSPENDED` sentinel and
 completes through the supplied continuation later.
 
-The CLR-facing method starts that same cold entry immediately with a root
-continuation backed by `TaskCompletionSource<T>`. A synchronous return
+For a Kotlin implementation, the CLR-facing method starts the selected
+cold body immediately with a root continuation backed by
+`TaskCompletionSource<T>`. A synchronous return
 completes the sink directly; after suspension the root continuation completes
 it. A synchronous exception also goes through the root's failure handling.
 The bridge resolves the Task family from the target core assembly, not by
 matching the names of types in unrelated assemblies.
 
 For virtual and abstract members, the Kotlin continuation and CLR Task views
-have corresponding dispatch slots. Across DLLs the published continuation
-link associates the selected Kotlin suspend method with its cold MethodDef.
-The consumer uses that exact metadata link; the generated name is not a
-lookup rule. For stdlib references, the paired image map identifies the
-corresponding runtime definition.
+have corresponding dispatch slots. A
+[split owner-dependent family](design-projected-generic-constraints.md#owner-dependent-suspend-families)
+can also expose a material CLR core. The continuation entry keeps a
+selected Kotlin body on the cold path; for a selected CLR implementation,
+it awaits the core's Task using the caller's original completion. Across
+DLLs the published continuation link associates the selected Kotlin
+suspend method with its cold MethodDef. The consumer uses that exact
+metadata link; the generated name is not a lookup rule. For stdlib
+references, the paired image map identifies the corresponding runtime
+definition.
 
 ## Cold-entry shapes and resumption (§11)
 

@@ -2,4 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Producer" HintPath="../original/obj/Release/net10.0/ref/Producer.dll" Private="false" />
+  </ItemGroup>
 </Project>

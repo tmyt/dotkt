@@ -75,10 +75,11 @@ static partial class FBoundStarProjectionErasure
 
     internal static void MaterializeProjectedStorage(BirFileDeclaration[] documents, CarrierRealizationContinuation carriers,
         HashSet<string> emittedTypes, ReferenceMetadataIndex references, bool referenceBuild,
-        CapturedGenericInvocation.PreparedInvocation invocations, PhysicalDelegateDeclarations delegates)
+        CapturedGenericInvocation.PreparedInvocation invocations, PhysicalDelegateDeclarations delegates,
+        ClrGenericScalarFacades.TaskInputs taskInputs = null)
     {
         var storageOwners = new Dictionary<string, ProjectedStorageOwner>(StringComparer.Ordinal);
-        var callables = new ProjectedCallableEntries(documents, references, referenceBuild, invocations, storageOwners, carriers.Values, delegates);
+        var callables = new ProjectedCallableEntries(documents, references, referenceBuild, invocations, storageOwners, carriers.Values, delegates, taskInputs);
         callables.RetireReplacedOverrides(documents, emittedTypes);
         if (carriers.ProjectedStorage.Count == 0) { callables.Finish(documents, emittedTypes); return; }
         var declarations = documents.SelectMany(file => file.Types.OrEmpty().Select(type => (file, type)))

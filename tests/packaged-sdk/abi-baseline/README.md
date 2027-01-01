@@ -3,8 +3,8 @@
 Run `bash tests/packaged-sdk/abi-baseline/run.sh FEED VERSION WORK [PREVIOUS_DIR ...]`
 with a local pack feed, the SDK package version, and a fresh work directory.
 The build requires the .NET 8 and .NET 10 target packs and runtimes and uses
-the same Kotlin and C# source for both targets. Each executable runs on its
-target runtime family, allowing patch updates but not cross-family roll-forward.
+the same Kotlin and C# source for both targets. Same-family checks allow patch
+updates but not automatic cross-family roll-forward.
 
 `WORK/current/{net8.0,net10.0}` contains the two libraries and their reference
 DLLs, both compiled clients, the selected runtime DLL and runtime configs, and
@@ -16,11 +16,46 @@ candidate against its own snapshot.
 Snapshots retain the Kotlin and C# client sources for future mixed restores,
 and the Kotlin dispatch driver source for future replays.
 
+Compare each new reference image with its implementation by following the
+same FIR operand positions to physical entries in each image. Across writers,
+compare only the old published operations with their replacements in the
+same target family. Resolve each side's links locally before comparing roles,
+generic argument and evidence order, and projected invocation plans. Neither
+FIR order nor PE row numbers are cross-version keys. The higher-family check
+uses package validation and executable substitution, not raw equality of
+framework assembly versions.
+
+For the **runtime stdlib**, this static comparison checks public physical
+signatures and type contracts. The runtime image is not a source of Kotlin
+method roles. For example, the portable constructor key in a frozen default
+is exercised by compiling against that library with the candidate SDK, not
+by comparing two runtime DLLs or archiving the old SDK's private metadata.
+
+Before the first pin, archive self-comparison exercises the capture path
+only. The reference-assembly case uses two independent builds to check
+that moving a MethodDef is harmless but changing an ordinary argument into
+a receiver, including on a callback, changes the imported contract.
+
+An unbound role is not proof of equivalence. For example, a forwarding entry
+can retain a CLR signature without being a new Kotlin overload. When a source
+binder map disappears, the static check stops for evidence of old operand
+replay. Verify both execution of the frozen caller and materialization of the
+frozen middle against the replacement; do not infer the old map from a name,
+a generated flag, or matching generic arity.
+
 Both candidate clients restore only `AbiMiddle` from `WORK/current/packages`.
 They must receive producer reference and runtime assets through that package
 dependency. The plain C# app also receives the stdlib transitively without
 receiving the SDK or Toolchain. Kotlin exercises the producer call hidden in
 the middle's imported inline body and default argument.
+
+Both clients pass a nullable string array and a callback across the middle
+and producer. They require the same array back, ordered calls, and visibility
+of the first write during the second callback. The Kotlin client also uses
+a type alias and selects the public overload despite a more specific
+`@PublishedApi internal` overload that the C# client calls directly.
+Both clients also suspend inside the producer, then resume across both
+library boundaries, using a Kotlin continuation or an incomplete CLR task.
 
 For each previous snapshot, fresh Kotlin and C# clients build from that
 snapshot's sources using its frozen `AbiMiddle` package. NuGet restores the
@@ -47,7 +82,13 @@ private compiler assembly or link map from the old SDK in the snapshot.
 
 The replay check keeps both client binaries frozen and replaces the stdlib,
 then the producer, then the middle. A self-check runs only the final
-combination because all three graphs are identical.
+same-family combination because all three graphs are identical. A separate
+replay runs the unchanged .NET 8 clients on .NET 10 using the candidate's
+existing .NET 10 runtime configs: first with the frozen .NET 8 libraries and
+the candidate .NET 10 stdlib, then replacing the producer and finally the middle.
+This runs for every .NET 8 cohort, including the candidate's own before V1.
+It checks runtime substitution on the higher family, not NuGet selection of
+.NET 10 assets for a .NET 8 target.
 
 For each snapshot, the frozen `Driver.kt` is compiled against the candidate
 libraries and the snapshot's original C# client assembly. It runs with that
@@ -55,3 +96,10 @@ same C# assembly and the candidate producer, middle, and stdlib. The frozen
 C# derived class and interface implementer exercise virtual, interface, and
 routed dispatch against the snapshot's expected output. The driver binary is
 not archived; neither check rebuilds the frozen libraries or clients.
+
+The packaged SDK compiler shard also runs strict ILVerify once on the two
+reference images, the two implementations and both clients in each family.
+For stable releases starting at 0.10.0, `abi-baseline.py --release` replays the required
+pins and compares the exact tagged pack before capturing its new archive.
+Preview tags check that all required pins are present but leave replay to
+Verify. They do not capture an archive.
