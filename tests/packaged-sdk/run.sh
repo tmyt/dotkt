@@ -17,6 +17,7 @@
 #              The in-repo integration gate owns the full stateful/transport matrices.
 #   application-manifest — Windows apphost native manifest parity with C#, build/publish and incremental inputs.
 #   embedded-resource — CLR manifest resource parity with C# before post-processing, incremental emission.
+#   abi-baseline — frozen Kotlin and CLR callers against candidate libraries and reader.
 #   reference-assembly — opt-in SDK reference image used by both Kotlin and C# ProjectReferences.
 #   portable-pdb — Kotlin source maps and matching PE/PDB identity through build, publish, and clean.
 #   linked-aot — retain stdlib reflection dependencies through ILLink and ILC in a C# host.
@@ -1691,6 +1692,8 @@ shard_sdk() {
 }
 
 shard_compiler() {
+	logged_case abi-baseline "published binary contract regression" 50 \
+		python3 -I "$ROOT/tests/packaged-sdk/abi-baseline.py" "$FEED" "$VER" "$WS/abi-baseline"
 	logged_case compiler-plugin "JVM plugin package, execution or invalidation failed" 30 \
 		bash "$ROOT/tests/packaged-sdk/compiler-plugin/run.sh" "$FEED" "$VER" "$WS/compiler-plugin"
 	logged_case compiler-session "SDK plan or compiler session regression" 50 \

@@ -1051,6 +1051,24 @@ compiler installation or overwritten developer cache. For the first release,
 verify that its own baseline is complete and usable. Thereafter a missing
 required stable baseline fails the release check, not the library import path.
 
+**Writer and pin lifecycle.** The packaged SDK compiler shard runs
+[the graph](../tests/packaged-sdk/abi-baseline/README.md) from the current
+pack, with [reviewed stable pins](../tests/packaged-sdk/abi-baselines.json).
+Release captures the actual tagged writer's output before publication. Only
+DotKt stable releases starting at 0.10.0 attach `DotKt-abi-<version>.zip`;
+the zip and the nupkgs are separate release assets. No NuGet indexing wait
+or previous toolchain is involved. The zip's `manifest.json` records
+the full writer version, source revision, .NET SDK, targets, configuration,
+package digests and graph file digests.
+
+After publication, record the version (without build metadata) and zip
+SHA-256 printed by the release job as a JSON key/value in a reviewed pin
+change. The initial map is empty until 0.10.0. Keep 0.10.0 permanently.
+Advance the cumulative pin only after verification, retaining the first
+writer of each new profile and any otherwise uncovered client obligations.
+Verify checks the downloaded archive against its pin before use. A major or
+minor number change does not authorize deleting previous obligations.
+
 **Static check.** Use [.NET package validation](https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/package-validation/overview)
 for the managed API baseline and compatible assets of the shipped runtime and
 representative packed libraries. Use directional comparison across versions;

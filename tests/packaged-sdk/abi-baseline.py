@@ -1,0 +1,121 @@
+"""Test the current writer against immutable stable outputs; never run an old compiler."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+FIRST = "0.10.0"
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def core(version):
+    return tuple(map(int, version.partition("-")[0].split(".")))
+
+
+def baselines(version, pins):
+    # The first stable writer is permanent. Keep later first writers of
+    # additional profiles and the latest cumulative surface alongside it.
+    if core(version) > core(FIRST) and FIRST not in pins:
+        raise SystemExit(f"Missing the first stable DotKt ABI baseline ({FIRST})")
+    for tag, sha in pins.items():
+        if "-" in tag or "+" in tag or core(tag) < core(FIRST):
+            raise SystemExit(f"Not a stable DotKt ABI baseline: {tag}")
+        yield tag, sha
+
+
+def asset(version):
+    return f"DotKt-abi-{version}.zip"
+
+
+def restore(version, expected, work):
+    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "dotkt/abi"
+    archive = cache / f"{expected}.zip"
+    if not archive.exists():
+        cache.mkdir(parents=True, exist_ok=True)
+        url = f"https://github.com/tmyt/dotkt/releases/download/v{version}/{asset(version)}"
+        with tempfile.TemporaryDirectory(dir=cache) as temp:
+            download = Path(temp) / asset(version)
+            urllib.request.urlretrieve(url, download)
+            if digest(download) != expected:
+                raise SystemExit(f"Unexpected ABI archive for {version}")
+            download.replace(archive)
+    elif digest(archive) != expected:
+        raise SystemExit(f"Corrupt ABI cache: {archive}")
+    output = work / version
+    with zipfile.ZipFile(archive) as package:
+        package.extractall(output)
+    return output
+
+
+def check_packages(version, graph, previous):
+    command = ["dotnet", "msbuild", HERE / "CheckAbiPackages.proj", "-nologo",
+               "-t:CheckPackages", f"-p:Candidate={graph.resolve()}", f"-p:Writer={version}"]
+    if not previous:
+        subprocess.run(command, check=True)
+    for snapshot in previous:
+        subprocess.run([*command, f"-p:Previous={snapshot.resolve()}",
+                        f"-p:BaselineVersion={snapshot.name}"], check=True)
+
+
+def capture(feed, full_version, work):
+    version = full_version.partition("+")[0]
+    graph = work / "current"
+    manifest = {
+        "writer": full_version,
+        "configuration": "Release",
+        "targets": sorted(d.name for d in graph.glob("net*") if d.is_dir()),
+        "revision": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "dotnet": subprocess.check_output(["dotnet", "--version"], text=True).strip(),
+        "packages": {p.name: digest(p) for p in sorted(feed.glob("DotKt.*.nupkg"))},
+        "files": {p.relative_to(graph).as_posix(): digest(p)
+                  for p in sorted(graph.rglob("*")) if p.is_file()},
+    }
+    (graph / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    archive = work / asset(version)
+    shutil.make_archive(str(archive.with_suffix("")), "zip", graph)
+    print(f"ABI baseline pin: {json.dumps({version: digest(archive)})}")
+    return archive
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("feed", type=Path)
+    parser.add_argument("version")
+    parser.add_argument("work", type=Path)
+    parser.add_argument("--release", action="store_true")
+    args = parser.parse_args()
+    version = args.version.partition("+")[0]
+    pins = json.loads((HERE / "abi-baselines.json").read_text())
+    required = list(baselines(version, pins))
+    if args.release and ("-" in version or core(version) < core(FIRST)):
+        # Previews exercise the same pins in Verify, never become baselines.
+        return
+    previous = [restore(tag, sha, args.work / "previous") for tag, sha in required if not args.release]
+    subprocess.run(["bash", HERE / "abi-baseline/run.sh", args.feed, version, args.work,
+                    *previous], check=True)
+    graph = args.work / "current"
+    shutil.copyfile(args.feed / f"DotKt.Stdlib.{version}.nupkg", graph / "DotKt.Stdlib.nupkg")
+    check_packages(version, graph, previous)
+    if args.release:
+        archive = capture(args.feed, args.version, args.work)
+        if "GITHUB_OUTPUT" in os.environ:
+            with open(os.environ["GITHUB_OUTPUT"], "a") as github:
+                print(f"archive={archive.name}", file=github)
+
+
+if __name__ == "__main__":
+    main()

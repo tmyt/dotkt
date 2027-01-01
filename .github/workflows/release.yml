@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
+      abi-archive: ${{ steps.baseline.outputs.archive }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,6 +83,22 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+      # Capture consumers with the exact packages being published. Verification
+      # on PRs exercises old pins; this step creates the immutable new side.
+      - name: Capture stable ABI fixtures
+        id: baseline
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 -I tests/packaged-sdk/abi-baseline.py build/nuget-feed "$VERSION" build/release-abi --release
+
+      - uses: actions/upload-artifact@v4
+        if: steps.baseline.outputs.archive != ''
+        with:
+          name: stable-abi
+          path: build/release-abi/${{ steps.baseline.outputs.archive }}
+          compression-level: 0
+          if-no-files-found: error
+
   publish:
     needs: pack
     if: startsWith(github.ref, 'refs/tags/v')
@@ -106,7 +123,9 @@ jobs:
           require-annotated-tag: 'true'
 
   release:
-    needs: publish
+    needs: [pack, publish]
     permissions:
       contents: write
     uses: ./.github/workflows/release-assets.yml
+    with:
+      abi-archive: ${{ needs.pack.outputs.abi-archive }}

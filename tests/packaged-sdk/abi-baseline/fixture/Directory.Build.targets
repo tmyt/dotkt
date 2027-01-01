@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackFixtureReference</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+  <Target Name="PackFixtureReference" Condition="'$(ProduceReferenceAssembly)' == 'true'">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(IntermediateOutputPath)ref/$(TargetFileName)"
+                              PackagePath="ref/$(TargetFramework)/$(TargetFileName)" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -1,0 +1,4 @@
+inline=543
+non-local=274
+dispatch=4495
+generic=23
