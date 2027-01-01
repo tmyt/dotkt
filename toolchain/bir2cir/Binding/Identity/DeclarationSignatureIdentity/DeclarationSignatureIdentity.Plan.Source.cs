@@ -121,7 +121,11 @@ static partial class DeclarationSignatureIdentity
                 var batch = tier.ToArray();
                 var ordinary = PhysicalParameters(batch[0].Parameters.Select(p => p.Type).ToArray());
                 if (batch.Length == 1 && occupied.Add(ordinary)) continue;
-                if (batch.All(m => m.Eligible && !result.ContainsKey(m.Identity)) && (Allocate(false) || Allocate(true))) continue;
+                // Only private declarations can change an already selected
+                // signature because a sibling was added. For a published slot a
+                // remaining conflict belongs to name allocation (including
+                // rejection of two identical, explicitly named signatures).
+                if (tier.Key && batch.All(m => m.Eligible && !result.ContainsKey(m.Identity)) && (Allocate(false) || Allocate(true))) continue;
                 // If the names will have to move instead, the unmodified
                 // signature is still occupied by this tier.
                 occupied.Add(ordinary);
@@ -179,6 +183,9 @@ static partial class DeclarationSignatureIdentity
         (TypeNode.Oblivious oblivious, _) => NeedsNominal(oblivious.Of, physical),
         (TypeNode.Array array, TypeNode.Array vector) => NeedsNominal(array.Elem, vector.Elem),
         (TypeNode.ByRef byRef, TypeNode.ByRef location) => NeedsNominal(byRef.Of, location.Of),
+        // An open storage variable no longer names the source classifier.
+        // Decide this before closing an interface slot over the implementing type.
+        (TypeNode.Fqn or TypeNode.Fn or TypeNode.Array, TypeNode.Tv) => true,
         // Object is also the erasure of other source classifiers. Give
         // its own declarations the same weight in CLR overload resolution.
         // Classify logical text at the common ABI boundary: it still has

@@ -178,6 +178,12 @@ def fixture_contracts(cir_path, assembly, *owners, inspector=None):
         "dotnet", inspector or os.environ["METADATA_INSPECTOR_DLL"], "--fixture-contracts", dll, *owners]))
 
 
+def fixture_member_ref(assembly, owner, method, inspector=None):
+    """Read the CLR declaration signature (including modifiers) from the actual provider."""
+    return json.loads(subprocess.check_output([
+        "dotnet", inspector or os.environ["METADATA_INSPECTOR_DLL"], "--fixture-member-ref", assembly, owner, method]))
+
+
 def fixture_method(cir_path, owner, method):
     dll = Path(cir_path).parent.parent / "RoundtripProducer.dll"
     arity = len(owner.get("typeParams", []))

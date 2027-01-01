@@ -4,6 +4,11 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
+from carrier_inspection import fixture_member_ref
+from cir_operands import signature_value_type
 
 
 def nodes(value):
@@ -43,14 +48,18 @@ for target in source_calls:
 calls = [node for node in nodes(lowered["body"])
          if node.get("k") == "callStatic" and node.get("method") == "viewContains"]
 assert len(calls) == 2
+dispatcher = "kotlin.collections.ClrCollectionDefaultsKt"
+declaration = fixture_member_ref(sys.argv[4], dispatcher, "viewContains")
+operands = [{"t": "fqn", "name": name}
+            for name in ("System.Object", "System.Object", "System.Int32", "System.Object", "System.Object")]
 for call in calls:
     selected = call["memberRef"]
+    assert selected == declaration
     assert selected["assembly"] == "DotKt.Stdlib"
-    assert selected["declaringType"] == {"t": "fqn", "name": "kotlin.collections.ClrCollectionDefaultsKt"}
+    assert selected["declaringType"] == {"t": "fqn", "name": dispatcher}
     assert selected["name"] == call["method"] and selected["genericArity"] == 1
     assert selected["callingConvention"] == "static"
-    assert selected["parameterTypes"] == [{"t": "fqn", "name": name}
-                                          for name in ("System.Object", "System.Object", "System.Int32", "System.Object", "System.Object")]
+    assert [signature_value_type(slot) for slot in selected["parameterTypes"]] == call["sig"] == operands
     assert selected["returnType"] == {"t": "fqn", "name": "System.Boolean"}
     assert call["owner"] == selected["declaringType"]
     assert call["typeArgs"] == [{"t": "tv", "scope": "method", "i": 0}]

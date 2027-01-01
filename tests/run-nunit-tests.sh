@@ -192,7 +192,7 @@ for proj in "${PROJECTS[@]}"; do
 		if python3 "$ROOT/tests/basic/assert-inherited-mutable-iterator-cir.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/InheritedMutableIteratorSlotTests.bir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/InheritedMutableIteratorSlotTests.cir.json" \
-			"$STDLIB_REF_DLL" \
+			"$STDLIB_REF_DLL" "$STDLIB_RT_DLL" \
 			>"$ROOT/build/nunit-$name.inherited-mutable-iterator-cir.log" 2>&1; then
 			echo "  inherited iterator operations bind exact local/reference carrier slots"
 		else
@@ -943,7 +943,7 @@ for proj in "${PROJECTS[@]}"; do
 	fi
 	if [[ "$proj" == "tests/coroutines" ]]; then
 		owner_suspend_cir="$dir/obj/$CONFIGURATION/net10.0/cir/OwnerConstrainedSuspendTests.cir.json"
-		if python3 "$ROOT/tests/coroutines/assert-owner-constrained-suspend-cir.py" "$owner_suspend_cir" "$METADATA_INSPECTOR_DLL" \
+		if python3 "$ROOT/tests/coroutines/assert-owner-constrained-suspend-cir.py" "$owner_suspend_cir" "$METADATA_INSPECTOR_DLL" "$STDLIB_RT_DLL" \
 			>"$ROOT/build/nunit-$name.owner-constrained-suspend-cir.log" 2>&1; then
 			echo "  owner-constrained suspend metadata and generic frames OK"
 		else

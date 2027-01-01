@@ -51,6 +51,22 @@ if (args is ["--fixture-method", var fixtureImage, var typeName, var methodName]
     return;
 }
 
+if (args is ["--fixture-member-ref", var memberImage, var memberOwner, var memberRefName])
+{
+    using var image = new PEReader(File.OpenRead(memberImage));
+    var md = MetadataAttributes.ReadImage(image);
+    var owner = md.TypeDefinitions.Single(handle => DefinitionName(md, handle) == memberOwner);
+    var method = md.GetTypeDefinition(owner).GetMethods()
+        .Single(handle => md.StringComparer.Equals(md.GetMethodDefinition(handle).Name, memberRefName));
+    var signature = NativeSignatureReader.Declaration(md, method, nominal: (scope, name) =>
+        new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name });
+    Require(signature.Header.CallingConvention == SignatureCallingConvention.Default, "expected a fixed-arity fixture method");
+    Console.WriteLine(new MemberRefNode(MemberRefNode.Kinds.Method, md.GetString(md.GetAssemblyDefinition().Name),
+        new TypeNode.Fqn(memberOwner), memberRefName, signature.GenericParameterCount, signature.ReturnType,
+        signature.Header.IsInstance ? MemberRefNode.Instance : MemberRefNode.Static, signature.ParameterTypes.ToArray()).ToJson());
+    return;
+}
+
 // Test fixtures use unique owner/method pairs. Read the joined contract, including
 // FIR-backed bounds and slots that cannot be decoded from a CIR attribute alone.
 if (args is ["--fixture-contracts", var contractsImage, .. var owners])

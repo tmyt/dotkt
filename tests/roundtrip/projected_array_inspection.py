@@ -1,10 +1,14 @@
+from cir_operands import signature_value_type
+
+
 def storage_accesses(method, objects):
     """Return logical loads/stores and the declared physical vector they operate on."""
     nodes = list(objects(method["body"]))
     def storage_key(read):
         return read["operand"]["kind"], read["operand"]["index"]
 
-    slots = {("argument", index): p["type"] for index, p in enumerate(method.get("params", []))}
+    slots = {("argument", index): signature_value_type(p["type"])
+             for index, p in enumerate(method.get("params", []))}
     variables = [n for n in nodes if n.get("k") == "var"]
     slots.update((("local", n["slot"]), n["type"]) for n in variables)
     # The for-loop holds its source vector in a System.Array temporary.
