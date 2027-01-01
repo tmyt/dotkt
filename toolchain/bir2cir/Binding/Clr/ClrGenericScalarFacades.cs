@@ -595,6 +595,13 @@ sealed partial class ClrGenericScalarFacades
         var parameters = originalParameters.Take(source.Parameters.Length).Select((p, i) =>
             SurfaceParameter(p, callbacks[i]?.Type ?? nominal[i] ?? (source.Parameters[i] is { } slot
                 ? SurfaceVariable(slot) : SignatureValueTypes.Of(targetSignature[i])))).ToArray();
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            if (source.Parameters[i] is not { DefinitelyNotNull: true }) continue;
+            // T & Any restricts this value, not the caller's choice of T.
+            DisallowNull(parameters[i], refs);
+            if (!referenceBuild) checks.Add(CheckNonNullArgument(parameters[i], refs));
+        }
         if (source.NominalInputs is { } logicalInputs)
             for (var i = 0; i < parameters.Length; i++)
                 if (nominal[i] != null)
@@ -715,6 +722,33 @@ sealed partial class ClrGenericScalarFacades
         Default = p.Default.HasValue
             ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)p.Default.Value).DeepClone()) : default,
     };
+
+    static void DisallowNull(BirParameter parameter, ReferenceMetadataIndex refs)
+    {
+        var attribute = ClrMemberResolution.CoreOwner(refs, "System.Diagnostics.CodeAnalysis.DisallowNullAttribute");
+        if (parameter.Attrs.OrEmpty().Any(a => a.Attr.OrDefault() is TypeNode.Fqn type
+            && refs.SameNominalTypeDefinition(type, attribute))) return;
+        parameter.Attrs = parameter.Attrs.OrEmpty().Append(new BirAttribute {
+            Attr = attribute, AttrAssembly = attribute.Assembly, AttrExternal = true,
+            ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirAttributeValue>(),
+        }).ToArray();
+    }
+
+    static BirExpressionStatement CheckNonNullArgument(BirParameter parameter, ReferenceMetadataIndex refs)
+    {
+        var owner = ClrMemberResolution.CoreOwner(refs, "System.ArgumentNullException");
+        var any = ClrMemberResolution.CoreOwner(refs, "System.Object");
+        var text = ClrMemberResolution.CoreOwner(refs, "System.String");
+        TypeNode[] signature = [any, text];
+        var guard = ClrMemberResolution.BindGeneratedStatic(refs, owner, "ThrowIfNull", 0, signature);
+        return new BirExpressionStatement { Expr = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(owner).Bound(guard), Method = guard.Name, Sig = signature, Ret = guard.ReturnType,
+            Args = new IBirExpression[] {
+                new BirCast { Type = any, E = new BirLocal { Binding = parameter.Binding }, BoxPhysical = true },
+                new BirConstant { Type = text, Value = new BirLiteral.TextLiteral(parameter.Name.Value) },
+            },
+        } };
+    }
 
     static FacadeDraft Forward(Owner owner, BirFunctionDeclaration target, ReferenceMetadataIndex refs,
         bool referenceBuild, BirTypeParameter[] rows, TypeNode[] arguments, TypeNode[] targetSignature,

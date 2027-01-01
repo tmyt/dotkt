@@ -467,6 +467,12 @@ if (!ApiKt.matches<int?>(null) || !ApiKt.matches<int?>((object)42) ||
     ApiKt.matches<int>(null) || ApiKt.matches<string>(null) ||
     !ApiKt.matches<List<int>>(ints) || ApiKt.matches<List<string>>(ints))
     throw new Exception("CLR reified runtime tests lost nullability or closed type identity.");
+if (ApiKt.qualified<int>(42) is not int[] { Length: 1 } qualified || qualified[0] != 42)
+    throw new Exception("A non-null value did not reach the Kotlin body.");
+try {
+    ApiKt.qualified<string>(null!);
+    throw new Exception("The CLR entry accepted null in a T & Any parameter.");
+} catch (ArgumentNullException e) when (e.ParamName == "value") { }
 if (ApiKt.parse<DayOfWeek>("Monday") != DayOfWeek.Monday || ApiKt.numeric(42) != 42)
     throw new Exception("A valid bounded argument did not reach the Kotlin body.");
 try {
