@@ -122,8 +122,12 @@ sealed partial class ReferenceMetadataIndex
 
     internal bool IsByRefLike(ReferenceTypeKey key) => Catalog(key).ByRefLikePhysicalOwners.Contains(key.MetadataName);
 
-    internal ReferenceTypeShape SemanticShapeOf(ReferenceTypeKey key) =>
-        Catalog(RequireAvailableType(key)).TypeShapes.GetValueOrDefault(key.MetadataName);
+    internal ReferenceTypeShape SemanticShapeOf(ReferenceTypeKey key)
+    {
+        var shape = Catalog(RequireAvailableType(key)).TypeShapes.GetValueOrDefault(key.MetadataName);
+        return shape is { NativeDeclaration: null }
+            ? _snapshot.ScopedKotlinTypeShapes[(key.Assembly, key.MetadataName)] : shape;
+    }
 
     internal ReferenceTypeShape PhysicalShapeOf(ReferenceTypeKey key) =>
         Catalog(RequireAvailableType(key)).PhysicalTypeShapes.GetValueOrDefault(key.MetadataName);

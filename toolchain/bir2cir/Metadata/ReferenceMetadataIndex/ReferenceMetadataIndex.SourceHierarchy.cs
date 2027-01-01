@@ -117,8 +117,9 @@ sealed partial class ReferenceMetadataIndex
         {
             // A function supertype is not a nominal CLR interface.
             if (source != null && source is not TypeNode.Fqn) continue;
-            yield return (source as TypeNode.Fqn, row.IsNil || (source != null && !linkPhysical) ? null : (TypeNode.Fqn)NativeSignatureReader.Type(reader,
-                reader.GetInterfaceImplementation(row).Interface, nominal: Nominal));
+            yield return (source as TypeNode.Fqn, row.IsNil || (source != null && !linkPhysical) ? null
+                : _snapshot.ReflectedHierarchyEdge((TypeNode.Fqn)NativeSignatureReader.Type(reader,
+                    reader.GetInterfaceImplementation(row).Interface, nominal: Nominal)));
         }
     }
 

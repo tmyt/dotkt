@@ -119,11 +119,9 @@ sealed partial class ReferenceMetadataIndex
         foreach (var keys in _snapshot.TypeKeysBySpelling.Values) keys.RemoveAll(key => key.Assembly == reference.Name);
         foreach (var members in new[] { _snapshot.MembersBySemanticType, _snapshot.MembersByTypeDef })
             foreach (var key in members.Keys.Where(key => key.Assembly == reference.Name).ToArray()) members.Remove(key);
-        _snapshot.IndexTypeCatalog(reference);
         foreach (var key in _snapshot.ScopedKotlinTypeShapes.Keys.Where(key => key.Assembly == reference.Name).ToArray())
             _snapshot.ScopedKotlinTypeShapes.Remove(key);
-        foreach (var (exact, shape) in reference.DotKt.PhysicalTypeShapes)
-            if (shape.NativeDeclaration == null) _snapshot.ScopedKotlinTypeShapes.Add((reference.Name, exact), shape);
+        _snapshot.IndexTypeCatalog(reference);
         _vocabulary = null;
         _physicalTypeNamesSnapshot = null;
         return this;
@@ -136,10 +134,6 @@ sealed partial class ReferenceMetadataIndex
         _snapshot.Assemblies.Add(reference);
         _snapshot.AssembliesByName.Add(name, reference);
         _snapshot.IndexTypeCatalog(reference);
-        foreach (var key in _snapshot.ScopedKotlinTypeShapes.Keys.Where(key => key.Assembly == reference.Name).ToArray())
-            _snapshot.ScopedKotlinTypeShapes.Remove(key);
-        foreach (var (exact, shape) in reference.DotKt.PhysicalTypeShapes)
-            if (shape.NativeDeclaration == null) _snapshot.ScopedKotlinTypeShapes.Add((reference.Name, exact), shape);
         _vocabulary = null;
         _physicalTypeNamesSnapshot = null;
         return this;
