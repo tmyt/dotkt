@@ -1,5 +1,6 @@
 using roundtrip.genericvalueinterop;
 using roundtrip.invariantstorage;
+using RoundtripDependentNative;
 using WideObjectCallback = DotKt.Runtime.CompilerServices.KFunc<object, object, object, object, object, object,
     object, object, object, object, object, object, object, object, object, object, object, object>;
 using WideIntCallback = DotKt.Runtime.CompilerServices.KFunc<int, int, int, int, int, int, int, int, int,
@@ -140,6 +141,15 @@ public sealed class ForeignFirstSelector : roundtrip.constrainedbound.MarkedSele
     public static object FromExact(roundtrip.constrainedbound.MarkedSelector selector,
         roundtrip.constrainedbound.ConcreteMarkedItem first, roundtrip.constrainedbound.ConcreteMarkedItem last) =>
         selector.selectMarked<roundtrip.constrainedbound.ConcreteMarkedItem>(first, last);
+}
+public sealed class ForeignRelationSelector : roundtrip.constrainedbound.LastNativeChoice
+{
+    public int Hits { get; private set; }
+    public override NullableListSink<B, A> SelectRelation<A, B>(NullableListSink<A, A> repeated, NullableListSink<B, A> related)
+    {
+        Hits++;
+        return related;
+    }
 }
 #nullable enable annotations
 public sealed class ForeignFirstChoice : roundtrip.constrainedbound.MarkedChoice

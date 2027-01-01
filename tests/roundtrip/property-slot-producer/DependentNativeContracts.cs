@@ -63,6 +63,8 @@ public class FixedSlotBase<A> where A : Base, Family.IMark<string>
 }
 public class Selector
 {
+    public virtual NullableListSink<B, A> SelectRelation<A, B>(NullableListSink<A, A> repeated, NullableListSink<B, A> related)
+        where A : Base, IMarker<string> where B : A => related;
     public int Visits { get; private set; }
     protected virtual T Visit<T>(T item, ref int count) where T : Base, IMarker<string>
     { count = ++Visits; return item; }
