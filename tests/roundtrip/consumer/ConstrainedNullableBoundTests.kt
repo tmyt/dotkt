@@ -184,6 +184,7 @@ class ConstrainedNullableBoundTests {
         fun fromBase(a: TaggedItem<*>, b: TaggedItem<*>) = super.select(a, b)
     }
     private class ClientItem<T>(val payload: T) : PendingItems.Item(), Mark
+    private class CommonProofItem<T> : Tagged<String>()
     private class Cell(@kotlin.clr.ClrField var item: ClientItem<*>)
     private fun <A> swapLocations(a: ClrRef<A>, b: ClrRef<A>) where A : PendingItems.Item, A : Mark =
         roundtrip.clrrefparameters.swapReferenced(a, b)
@@ -687,6 +688,11 @@ class ConstrainedNullableBoundTests {
         check(keepMarked<ClientItem<*>>(number, null) === number)
         check(keepMarked<ClientItem<*>>(text, nullableItems) === text)
         check(nullableItems[0] == null && nullableItems[1] === text && nullableItems[2] === text)
+        // Tagged<String> proves both bounds, but cannot replace the element of this list.
+        val common = CommonProofItem<Int>()
+        val commonItems = ClrList<CommonProofItem<*>?>()
+        check(keepMarked<CommonProofItem<*>>(common, commonItems) === common)
+        check(commonItems.Count == 3 && commonItems[0] == null && commonItems[1] === common && commonItems[2] === common)
         check(captureMarked<ClientItem<*>>(number, nullableItems)() === number && nullableItems[3] === number)
         check((emptyMarked<ClientItem<*>>(nullableItems) as ClrList<ClientItem<*>>).Count == 0)
         val concrete = object : AbstractMarkedSlot<ClientItem<String>>(text) {}
