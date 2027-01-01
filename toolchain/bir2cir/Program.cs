@@ -1502,7 +1502,7 @@ sealed class Pipeline
         var delegateDeclarations = new PhysicalDelegateDeclarations {
             Origins = origins, AllocateTypeName = generatedTypeNames.AllocateTypeName,
         };
-        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
+        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild, genericRepresentations,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
                 scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,
             appBuild ? (source, physical, input) => ClrGenericScalarFacades.Nominal(source, physical, input, surfaceCarriers,
@@ -1774,7 +1774,7 @@ sealed class Pipeline
         foreach (var root in physicalDocuments)
             externalGenericConstraintValidation.ApplyResolvedMembers(root);
         FBoundStarProjectionErasure.MaterializeProjectedStorage(physicalDocuments, module.Preparation.Carriers,
-            emittedLocalTypes, refs, _options.RefBuild, physicalCapturedInvocations);
+            emittedLocalTypes, refs, _options.RefBuild, physicalCapturedInvocations, delegateDeclarations);
         if (physicalCapturedInvocations.HasDeferredFixedCalls)
             foreach (var root in physicalDocuments)
                 physicalCapturedInvocations.Apply(root, refs, emittedLocalTypes, finishFixedCalls: true);

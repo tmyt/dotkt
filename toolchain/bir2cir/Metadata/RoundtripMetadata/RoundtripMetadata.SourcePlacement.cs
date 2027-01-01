@@ -39,7 +39,8 @@ static partial class RoundtripMetadata
     internal static void StampProjectedMethod(BirFunctionDeclaration method, ProjectedMethodPlan plan)
         => method.RoundtripInvocationPlan = new(new MemberInvocationPlan.Method(
             plan.Facets.Select(f => new MemberPlanFacet(f.OwnerIndex, f.Bound, f.NativeArgument)).ToArray(),
-            plan.AddressOperands, plan.NativeIndices, plan.ReferenceIndices, plan.RepresentationDeclaration));
+            plan.AddressOperands, plan.NativeIndices, plan.ReferenceIndices, plan.RepresentationDeclaration)
+            { RelatedArguments = plan.RelatedArguments });
 
     internal static void StampProjectedConstructor(BirFunctionDeclaration factory, ProjectedConstructorPlan plan)
         => factory.RoundtripInvocationPlan = new(ConstructorFrame(plan));

@@ -44,6 +44,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
                         call.MemberRef, call.LocalMethodDefinition, refs),
                     Method = call.Method, Recv = call.Recv, Args = call.Args, Sig = call.Sig,
                     ProjectedMethodWitnesses = call.ProjectedMethodWitnesses, SelectedGenericCallable = call.SelectedGenericCallable,
+                    ClosedNativeConstructionViews = call.ClosedNativeConstructionViews,
                     ProjectedAddressOperands = call.ProjectedAddressOperands,
                     TypeArgs = call.TypeArgs, ArgTypes = call.ArgTypes,
                     Ret = call.Ret.HasValue ? call.Ret : call.DynRet.HasValue ? call.DynRet : call.Ret,
@@ -136,6 +137,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         OptionalField<IBirExpression> receiver) => new() {
             LocalMethodDefinition = call.LocalMethodDefinition, Target = BirInstanceTarget.FromConstrained(BirGraphValue.CopyType(owner), call),
             SelectedGenericCallable = call.SelectedGenericCallable, ProjectedMethodWitnesses = call.ProjectedMethodWitnesses,
+            ClosedNativeConstructionViews = call.ClosedNativeConstructionViews,
             ReflectedArguments = call.ReflectedArguments, ProjectedAddressOperands = call.ProjectedAddressOperands,
             Virtual = true, Method = call.Method,
             Recv = receiver, Args = call.Args, Sig = call.Sig, TypeArgs = call.TypeArgs,

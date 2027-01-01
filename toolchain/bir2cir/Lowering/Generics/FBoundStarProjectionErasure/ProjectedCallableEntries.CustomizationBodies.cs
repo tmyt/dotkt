@@ -6,7 +6,7 @@ sealed partial class ProjectedCallableEntries
 {
     void WriteCustomizationBodies(IBirTypeDeclaration owner, BirFunctionDeclaration projected,
         BirFunctionDeclaration core, BirFunctionDeclaration typed,
-        BirFunctionDeclaration body, TypeNode[] material, HashSet<string> localTypes)
+        BirFunctionDeclaration body, TypeNode[] material, HashSet<string> localTypes, BirMethodImpl slot = null)
     {
         if (referenceBuild)
         {
@@ -64,15 +64,24 @@ sealed partial class ProjectedCallableEntries
                 InvokeRef = DelegateMember(callbackType, constructor: false),
                 SourceClrBoundary = true,
             };
-            // The selected projected slot supplies the implementation;
-            // invoking it must not re-enter either virtual entry.
-            var invokeBody = Call(body, full, Arguments(typed.Params.Value, body.Params.Value, full), dispatch: false);
+            // A direct core's callback always selects the nonvirtual body.
+            // An interface callback instead enters the class dispatch family.
+            var invokeBody = Call(body, full, Arguments(typed.Params.Value, body.Params.Value, full),
+                dispatch: slot != null && body.Virtual.OrDefault() && !body.ClrFinal.OrDefault());
             typed.Body = Return(Convert(invokeBody, invokeBody.Ret.Value, typed.Ret.Value));
         }
 
         var operands = Arguments(projected.Params.Value, coreParameters, material)
             .Append(callback).ToArray();
-        var invokeCore = Call(core, material, operands, dispatch: true);
+        var invokeCore = slot == null ? Call(core, material, operands, dispatch: true)
+            : new BirCallInstance {
+                Recv = new BirThis(), Virtual = true, ClrOwnerResolved = true,
+                Target = BirInstanceTarget.Lowered((TypeNode.Fqn)slot.Owner.Value),
+                LocalMethodDefinition = slot.LocalMethodDefinition,
+                MemberRef = RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(slot, localTypes, references),
+                Method = slot.Member, Sig = slot.Params, Args = operands, TypeArgs = material,
+                CalleeRet = slot.Ret, Ret = Close(slot.Ret.Value, material),
+            };
         projected.Body = Return(Convert(invokeCore, invokeCore.Ret.Value, projected.Ret.Value));
     }
 }

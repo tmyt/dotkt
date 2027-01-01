@@ -1015,7 +1015,7 @@ static class ReferenceMetadataReader
         });
         var generated = members.Where(p => p.Value.Link?.Role is MethodRole.Continuation or MethodRole.ConstraintEntry
                 or MethodRole.ConstraintDispatch or MethodRole.ConstructedDispatch or MethodRole.ProjectedBase
-                or MethodRole.ClrVirtual or MethodRole.KotlinBase)
+                or MethodRole.ClrVirtual or MethodRole.KotlinBase or MethodRole.ClrMaterialVirtual)
             .ToDictionary(p => (p.Value.Link.Row(), p.Value.Link.Role), p => p.Key);
         var kotlinTypes = definitions.Where(attributes.OwnsKotlinAbi).Select(h => MetadataTokens.GetToken(h)).ToHashSet();
         return new(slots, members, kotlinTypes, types,
@@ -1054,13 +1054,19 @@ static class ReferenceMetadataReader
         }).ToArray();
         var logical = physical.ToArray();
         var plan = new ProjectedMethodPlan(logical, facets, payload.Addresses) {
-            NativeIndices = payload.NativeArguments, ReferenceIndices = payload.ReferenceArguments,
+            NativeIndices = payload.NativeArguments, RelatedArguments = payload.RelatedArguments,
+            ReferenceIndices = payload.ReferenceArguments,
+            ReferenceStorage = new int[payload.ReferenceArguments.Length],
             RepresentationDeclaration = payload.RepresentationDeclaration };
         foreach (var i in payload.ReferenceArguments)
-            foreach (bool material in new[] { false, true })
+            foreach (var role in ProjectedMethodPlan.UpperRoles)
             {
-                int slot = material ? ((TypeNode.Tv)plan.NativeArgument(new TypeNode.Tv("method", i))).I : i;
-                var upper = new TypeNode.Tv("method", plan.UpperPosition(i, material));
+                var upper = new TypeNode.Tv("method", plan.UpperPosition(i, role));
+                // The constraint row is the explicit link to the physical input.
+                if (role == ProjectedMethodPlan.UpperRole.Storage)
+                    plan.ReferenceStorage[Array.IndexOf(payload.ReferenceArguments, i)] = Enumerable.Range(0, primary)
+                        .Single(row => physical[row].Constraints.OrEmpty().Contains(upper));
+                int slot = plan.UpperInput(i, role);
                 logical[slot] = logical[slot] with { Constraints = logical[slot].Constraints.OrEmpty().Where(c => c != upper).ToArray() };
             }
         return plan;
@@ -1423,6 +1429,10 @@ static class ReferenceMetadataReader
     internal static string ReadMethodDefinitionId(MethodBase declaration) =>
         DeclarationIdentityRecord(declaration)?.Id ?? (IsDotKtEmittedAssembly(declaration.Module.Assembly)
             ? $"{declaration.Module.ModuleVersionId:N}:{declaration.MetadataToken:X8}" : null);
+    internal static string ConstraintEntrySource(MethodBase entry) =>
+        MemberFacts(entry)?.Link is { Role: MethodRole.ConstraintEntry } link
+            ? $"{entry.Module.ModuleVersionId:N}:{link.Row():X8}" : null;
+
     internal static int GeneratedEntryToken(MethodBase source, MethodRole role) =>
         ModuleFacts.GetValue(source.Module, ReadModuleFacts).GeneratedEntries.GetValueOrDefault((source.MetadataToken, role));
 

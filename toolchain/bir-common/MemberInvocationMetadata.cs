@@ -20,9 +20,10 @@ internal abstract record MemberInvocationPlan(MemberPlanFacet[] Facets)
     internal sealed record Method(MemberPlanFacet[] Facets, int[] Addresses, int[] NativeArguments,
         int[] ReferenceArguments, string? RepresentationDeclaration) : MemberInvocationPlan(Facets)
     {
-        internal const int WeakWitnessWidth = 3;
+        internal const int WeakWitnessWidth = 4;
+        internal int[] RelatedArguments { get; init; } = [];
         internal int PrimaryArity(int physicalArity) => checked(physicalArity - Facets.Length - Addresses.Length
-            - NativeArguments.Length - WeakWitnessWidth * ReferenceArguments.Length);
+            - NativeArguments.Length - RelatedArguments.Length - WeakWitnessWidth * ReferenceArguments.Length);
         internal Method RewriteBoundTypes(Func<TypeNode, TypeNode> rewrite) => this with {
             Facets = Facets.Select(facet => facet with { Bound = rewrite(facet.Bound) }).ToArray(),
         };
@@ -52,6 +53,10 @@ internal static class MemberInvocationCodec
                     throw new FormatException("invalid projected method frame");
                 CheckIndices(method.Addresses, physical.OperandCount);
                 CheckIndices(method.NativeArguments, primary);
+                // Several dependent constructions can use independent physical
+                // arguments for the same source binder.
+                if (method.RelatedArguments.Any(i => (uint)i >= (uint)primary))
+                    throw new FormatException("invalid related invocation argument");
                 CheckIndices(method.ReferenceArguments, primary);
                 if (method.ReferenceArguments.Except(method.NativeArguments).Any())
                     throw new FormatException("projected reference witnesses require corresponding native arguments");
@@ -119,10 +124,10 @@ internal static class MemberInvocationCodec
     internal static MemberInvocationPlan ReadPlan(ref MessagePackReader reader, Guid module)
     {
         var count = reader.ReadMapHeader();
-        if (count is < 4 or > 6) throw new FormatException("invalid invocation plan field count");
+        if (count is < 4 or > 7) throw new FormatException("invalid invocation plan field count");
         string? kind = null, declaration = null;
         int? primary = null, captured = null;
-        int[]? addresses = null, native = null, reference = null;
+        int[]? addresses = null, native = null, reference = null, related = null;
         MemberPlanFacet[]? facets = null;
         for (var i = 0; i < count; i++)
         {
@@ -134,6 +139,7 @@ internal static class MemberInvocationCodec
                 case "captured" when captured is null: captured = reader.ReadInt32(); break;
                 case "addresses" when addresses is null: addresses = ReadVector(ref reader); break;
                 case "nativeArguments" when native is null: native = ReadVector(ref reader); break;
+                case "relatedArguments" when related is null: related = ReadVector(ref reader); break;
                 case "referenceArguments" when reference is null: reference = ReadVector(ref reader); break;
                 case "facets" when facets is null: facets = ReadFacets(ref reader); break;
                 default: throw new FormatException("unknown or duplicate invocation plan field");
@@ -142,10 +148,11 @@ internal static class MemberInvocationCodec
         if (facets is not null)
         {
             if (kind == "method" && addresses is not null && native is not null && reference is not { Length: 0 } &&
-                primary is null && captured is null)
-                return new MemberInvocationPlan.Method(facets, addresses, native, reference ?? [], declaration);
+                related is not { Length: 0 } && primary is null && captured is null)
+                return new MemberInvocationPlan.Method(facets, addresses, native, reference ?? [], declaration)
+                    { RelatedArguments = related ?? [] };
             if (kind == "factory" && primary is int width && captured is int prefix &&
-                addresses is null && native is null && reference is null && declaration is null)
+                addresses is null && native is null && reference is null && related is null && declaration is null)
                 return new MemberInvocationPlan.Factory(width, prefix, facets);
         }
         throw new FormatException("invalid invocation plan shape");
@@ -189,13 +196,14 @@ internal static class MemberInvocationCodec
         {
             case MemberInvocationPlan.Method method:
                 writer.WriteMapHeader(4 + (method.RepresentationDeclaration is null ? 0 : 1) +
-                    (method.ReferenceArguments.Length == 0 ? 0 : 1));
+                    (method.ReferenceArguments.Length == 0 ? 0 : 1) + (method.RelatedArguments.Length == 0 ? 0 : 1));
                 writer.Write("kind"); writer.Write("method");
                 if (method.RepresentationDeclaration is { } declaration)
                 { writer.Write("representationDeclaration"); DefinitionOperands.Write(ref writer, declaration, operands); }
                 WriteFacets(ref writer, method.Facets);
                 WriteVector(ref writer, "addresses", method.Addresses);
                 WriteVector(ref writer, "nativeArguments", method.NativeArguments);
+                if (method.RelatedArguments.Length != 0) WriteVector(ref writer, "relatedArguments", method.RelatedArguments);
                 if (method.ReferenceArguments.Length != 0) WriteVector(ref writer, "referenceArguments", method.ReferenceArguments);
                 break;
             case MemberInvocationPlan.Factory factory:

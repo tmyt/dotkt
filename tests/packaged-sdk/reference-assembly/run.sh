@@ -282,7 +282,10 @@ interface Sink<in T> {
 }
 interface Left
 interface Right
-open class Material
+interface MaterialMarker
+open class Material : MaterialMarker
+interface MaterialCounter { fun <T : Material> count(): Int }
+fun applyCounter(counter: MaterialCounter) = counter.count<Material>()
 fun <T : Material> nativeQueue(values: System.Collections.Generic.Queue<T>): System.Collections.Generic.Queue<T> = values
 inline fun <reified T : Material> reifiedNativeQueue(values: System.Collections.Generic.Queue<T>): System.Collections.Generic.Queue<T> {
     check(T::class == values.Peek()::class)
@@ -455,8 +458,10 @@ fun main() {
     check(factory.make<Joint>() == "fixed")
     // A relay with no value operand keeps its exact invariant material type
     // when the implementation changes from forwarding to construction.
-    val builder: refprobe.Builder<refprobe.Material> = refprobe.FixedBuilder()
+    val fixedBuilder = refprobe.FixedBuilder()
+    val builder: refprobe.Builder<refprobe.Material> = fixedBuilder
     val direct = builder.build<refprobe.Widget<*>>() as System.Object
+    check((fixedBuilder.build<refprobe.Widget<*>>() as System.Object).GetType() == direct.GetType())
     val through = refprobe.relay<refprobe.Widget<*>>(builder) as System.Object
     check(through.GetType() == direct.GetType())
     val interfaceBuilder: refprobe.InterfaceBuilder<refprobe.InterfaceMaterial> = refprobe.FixedInterfaceBuilder()
@@ -581,7 +586,7 @@ Func<InterfaceBuilder<InterfaceMaterial>, object> relayInterface = DefaultsKt.re
 Func<int> countMaterial = DefaultsKt.countMaterial<NativeMaterial>;
 if (relay(new FixedBuilder()).GetType() != typeof(Queue<NativeMaterial>) ||
     relayInterface(new FixedInterfaceBuilder()).GetType() != typeof(Queue<NativeMaterial>) ||
-    countMaterial() != 42)
+    countMaterial() != 42 || ApiKt.applyCounter(new ExternalCounter()) != 43)
     throw new Exception("An ordinary CLR generic call lost its type argument or exact nominal input.");
 CheckOrdinaryEntry(relay, typeof(Material), typeof(Builder<Material>));
 CheckOrdinaryEntry(relayInterface, typeof(InterfaceMaterial), typeof(InterfaceBuilder<InterfaceMaterial>));
@@ -975,6 +980,10 @@ static (string Type, string Attribute, string Blob)[] Placement(MetadataReader r
 }
 
 sealed class NativeMaterial : Material, InterfaceMaterial { }
+sealed class ExternalCounter : MaterialCounter
+{
+    public int count<T>() where T : Material => typeof(T) == typeof(Material) ? 43 : 0;
+}
 
 sealed class ClrEcho : Echo {
     public int Calls { get; private set; }
@@ -1039,6 +1048,9 @@ EOF
 # ordinary private members named Item and get_Item with an indexer's signature.
 sed -i '/^open class MemberIndex : MemberRead {$/a\    private val Item = 1\n    private fun get_Item(key: String): Int = key.length * Item\n    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70' "$lib/Api.kt"
 sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key: String): Int = get_Item(key)/' "$lib/Api.kt"
+# A private sibling with a different signature must not rename the projected
+# virtual entry selected by the old Kotlin client's FixedBuilder call.
+sed -i '/^class FixedBuilder : Builder<Material> {$/a\    private fun buildProjected(): Int = 73' "$lib/Api.kt"
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
@@ -1062,6 +1074,7 @@ sed -i '/Comparable<String>> label/{h;d;}; /Comparable<Int>> label/G' "$lib/Api.
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; /^    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"
+sed -i '/^    private fun buildProjected(): Int = 73$/d' "$lib/Api.kt"
 # Let the same C# client distinguish the two wide callback bodies after the swap.
 sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'

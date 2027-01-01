@@ -31,20 +31,15 @@ sealed partial class ReferenceMetadataIndex
     readonly Dictionary<(MethodInfo Declaration, bool NativeNames), ProjectedConstructorPlan> constructorPlans = new();
     readonly Dictionary<(System.Type Carrier, bool NativeNames), ProjectedConstructorPlan> ownerConstructorPlans = new();
     internal sealed record ProjectedConstructorFactory(MethodInfo Declaration, MethodInfo Physical);
-    // Constraint-call entries can participate in the normal declaration index
-    // even though their derived IDs are not source overloads. The selected
-    // interface still owns the lookup; a projected entry on another TypeDef
-    // cannot satisfy this slot.
-    internal bool HasProjectedMethodEntry(TypeNode.Fqn owner, string sourceId) =>
-        owner.DeclarationAssembly != null && sourceId != null
-        && TrySelectedMethodInDeclaringFrame(owner, ProjectedEntry(sourceId), out _);
-
     internal ProjectedMethodPlan ProjectedMethod(string id)
     {
         if (SelectedReferenceMethod(id) is not { } declaration) return null;
         var parameters = PhysicalMethodTypeParametersInPhysicalFrame(id)
             ?? throw new InvalidOperationException($"No shipped projected method '{id}'");
-        return ReadProjectedMethodPlan(declaration, parameters, WitnessConstraintKey);
+        var plan = ReadProjectedMethodPlan(declaration, parameters, WitnessConstraintKey);
+        if (plan.RelatedArguments.Length == 0) return plan;
+        var signature = LinkMethodSignature(declaration, required: true);
+        return plan.WithRelatedSignature(signature.Parameters, signature.Return);
     }
     internal TypeNode WitnessConstraintKey(TypeNode type) =>
         WitnessConstraintKey(type, new BirTypeLowering.PhysicalTypeContext(this));

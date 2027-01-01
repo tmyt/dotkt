@@ -99,6 +99,11 @@ static partial class BirTypeLowering
                     .Where(edge => edge.Owner != null).Distinct().ToArray();
             var unitValue = node is BirConstant constant && IsUnitHead(constant.Type.OrDefault())
                 || node is BirTry expression && IsUnitHead(expression.Type.OrDefault());
+            if (node.ClosedNativeConstructionViews is { } constructions)
+                node.ClosedNativeConstructionViews = constructions.Select(view => view with {
+                    Source = (TypeNode.Fqn)ProjectType(view.Source, BirPhysicalTypeRole.Value, here, context),
+                    Physical = (TypeNode.Fqn)ProjectType(view.Physical, BirPhysicalTypeRole.Value, here, context),
+                }).ToArray();
             node.RewritePhysicalFieldsInPlace(
                 (_, role, type) => ProjectType(type, role, here, context),
                 (_, role, types) => ProjectTypes(types, role, here, context, node),

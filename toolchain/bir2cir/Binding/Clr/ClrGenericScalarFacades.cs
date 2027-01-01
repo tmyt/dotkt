@@ -288,7 +288,7 @@ sealed partial class ClrGenericScalarFacades
 
     internal IReadOnlyDictionary<string, string> Plan(IEnumerable<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> allocatedNames, IDictionary<string, string> overrideDisplacements,
-        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
+        ReferenceMetadataIndex refs, bool referenceBuild, GenericRepresentationPolicy values, Func<TypeNode> runtimeKType,
         IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions,
         BirTypeLowering.PhysicalTypeContext surfaceTypes,
         Func<TypeNode, TypeNode, bool, TypeNode> projectNominal,
@@ -310,7 +310,9 @@ sealed partial class ClrGenericScalarFacades
                 && selected.Method.DeclarationId.OrDefault() is { } id
                 && companionSignatures.TryGetValue(id, out var marker))
                 ApplyCompanionSignature(marker.Method, selected.Method);
-        var usesMaterialSlot = MaterialSlots(methods, roots, refs);
+        var usesMaterialSlot = MaterialSlots(methods, roots, refs, values);
+        var hierarchy = new Lazy<IReadOnlyDictionary<string, SupertypeGraph.Def>>(() => SupertypeGraph.CollectSource(roots));
+        bool Proves(TypeNode source, TypeNode target) => ProjectedConstructorPlan.Proves(source, target, hierarchy.Value, refs);
         var candidates = new List<Candidate>();
         foreach (var selected in methods)
         {
@@ -333,7 +335,7 @@ sealed partial class ClrGenericScalarFacades
             if (source.CompanionExtension && marker == null) continue;
             var surfaceName = marker?.Name ?? selected.Name;
             var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild, runtimeKType,
-                surfaceTypes, projectNominal);
+                surfaceTypes, projectNominal, Proves);
             if (draft == null) continue;
             draft.Method.Name = surfaceName;
             candidates.Add(new(selected, draft, marker, ownerScalar));
@@ -446,13 +448,14 @@ sealed partial class ClrGenericScalarFacades
 
     internal static void AppendSplitExactCalls(BirFileDeclaration file, IBirTypeDeclaration declaration,
         List<BirFunctionDeclaration> methods, IReadOnlyList<BirFunctionDeclaration> exactEntries,
-        ReferenceMetadataIndex refs, bool referenceBuild)
+        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode, TypeNode, bool> proves,
+        Action<BirFunctionDeclaration, BirFunctionDeclaration> planOrdinaryOverride)
     {
         // This publication belongs to the exact owner, not a storage sibling
         // whose owner application would need a separate CLR proof.
         if (TypeParameterFrame.Count(declaration) != 0) return;
         var owner = new Owner(file, declaration);
-        var candidates = new List<BirFunctionDeclaration>();
+        var candidates = new List<(BirFunctionDeclaration Method, BirFunctionDeclaration Ordinary)>();
         foreach (var exact in exactEntries)
         {
             var visibility = exact.RoundtripCallableVisibility.OrDefault() ?? exact.Vis.OrDefault();
@@ -462,15 +465,15 @@ sealed partial class ClrGenericScalarFacades
                 || identity.DeclarationSemanticSignature.OrDefault() is not { } signature
                 || identity.SemanticReifiedIndices.OrEmpty().Length != 0) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
-            if (!slots.All(Scalar) || !slots.OfType<TypeNode.Tv>().Any()) continue;
+            if (!slots.All(Scalar)) continue;
             var source = new SourceSlots(frame.SourceArity, signature.Parameters.Select(VariableSlot).ToArray(),
                 VariableSlot(signature.Return), [], false);
-            if (Create(owner, exact, source, refs, referenceBuild, null, null, null, exactSplitCall: true) is { } draft)
+            if (Create(owner, exact, source, refs, referenceBuild, null, null, null, proves, exactSplitCall: true) is { } draft)
             {
                 draft.Method.Vis = "public";
                 draft.Method.Abstract = false;
                 draft.Method.Virtual = false;
-                candidates.Add(draft.Method);
+                candidates.Add((draft.Method, slots.OfType<TypeNode.Tv>().Any() ? null : exact));
             }
         }
 
@@ -478,14 +481,19 @@ sealed partial class ClrGenericScalarFacades
         // a unique, unoccupied C# signature can add a one-way overload.
         if (candidates.Count == 0) return;
         var occupied = methods.Select(method => Key(owner, method, method.Name.OrDefault(), refs)).ToHashSet();
-        foreach (var group in candidates.GroupBy(method => Key(owner, method, method.Name.Value, refs)))
-            if (!occupied.Contains(group.Key) && group.Count() == 1) methods.Add(group.Single());
+        foreach (var group in candidates.GroupBy(c => Key(owner, c.Method, c.Method.Name.Value, refs)))
+        {
+            if (occupied.Contains(group.Key) || group.Count() != 1) continue;
+            var (method, ordinary) = group.Single();
+            methods.Add(method);
+            if (ordinary != null) planOrdinaryOverride(ordinary, method);
+        }
     }
 
     static FacadeDraft Create(Owner owner, BirFunctionDeclaration target, SourceSlots source,
         ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
         BirTypeLowering.PhysicalTypeContext surfaceTypes, Func<TypeNode, TypeNode, bool, TypeNode> projectNominal,
-        bool exactSplitCall = false)
+        Func<TypeNode, TypeNode, bool> proves, bool exactSplitCall = false)
     {
         var ownerProof = source.OwnerProof;
         var identity = exactSplitCall ? target.RoundtripDeclarationIdentity.Value : null;
@@ -589,8 +597,8 @@ sealed partial class ClrGenericScalarFacades
         {
             var proved = rows[frame.PhysicalSlot(i).SourceIndex];
             if (targetRows[i].SpecialConstraints.OrEmpty().Except(proved.SpecialConstraints.OrEmpty()).Any()
-                || targetRows[i].Constraints.OrEmpty().Select(InFacade).Select(BoundKey)
-                    .Except(proved.Constraints.OrEmpty().Select(BoundKey)).Any()) return null;
+                || targetRows[i].Constraints.OrEmpty().Select(InFacade).Any(required =>
+                    !proved.Constraints.OrEmpty().Any(bound => BoundKey(bound) == BoundKey(required) || proves(bound, required)))) return null;
         }
 
         // Virtual dispatch also calls the CLR slot from the Kotlin entry.

@@ -50,7 +50,8 @@ two different closed leaf types. The material type of both operands may
 implement `Mark` without deriving from `Root`.
 
 When each material row is a reference type and its constraints can be
-expressed in that frame, expose a protected virtual core. Its type variables
+expressed in that frame, expose a protected class core or a public interface
+core. Its type variables
 describe the values actually passed to it, **not** the nominal Kotlin
 witness. A CLR subclass can, for example, reverse the operands:
 
@@ -64,18 +65,39 @@ virtual slot. It keeps its full proof frame and its selected class and
 interface edges. For a concrete implementation, the projected slot creates
 the callback itself. A typed adapter connects it to the selected nonvirtual
 Kotlin body. The default core invokes the callback; an exact Kotlin `super`
-call instead invokes the selected body directly. Inherited interface
-defaults forward the core along the same selected implementation edge
-without re-entering projected dispatch.
+call instead invokes the selected body directly. Each interface implementation
+binds the interface core separately. A CLR subclass may reimplement the
+interface without changing calls through the class. The default interface
+bridge supplies a callback to the selected class or inherited implementation,
+including any frame adjustment on that edge.
 
 For an abstract source declaration, the projected slot is still concrete:
-it passes a null callback to the abstract core. The protected core is the
-only abstract CLR requirement. A C# class can override it, or implement it
-explicitly for an interface, without supplying any proof arguments.
+it passes a null callback to the abstract core when no Kotlin implementation
+is present. The core is the only abstract CLR requirement. A C# class can
+override it, or implement it explicitly for an interface, without supplying
+any proof arguments.
+
+If no parameter or result depends on a method type variable and the nominal
+rows of the projected slot prove all CLR constraints, use the ordinary CLR
+entry itself as the override point. For example, the sole obligation for
+`fun <T : Material> count(): Int` is `int count<T>() where T : Material`.
+Dispatch to a Kotlin implementation retains its original witnesses; dispatch
+to a CLR implementation passes the nominal type argument. A compiler reading
+either image follows the recorded role for the selected projected declaration
+to distinguish an ordinary override from a material override.
 
 This customization does not yet cover owner-dependent bounds such as
 `A : K` or shapes that cannot express their operands, result, and
 constraints in the material reference-type frame.
+
+An owner-dependent call through a weaker interface can need a bound that
+only the concrete implementation promises. In particular, `B : V` can be a
+value type even when `V` is an interface. An operation on the interface
+cannot use CLR generic variance to supply an operation on the struct.
+The Kotlin entry therefore carries the selected upper bound separately
+for the nominal, material and storage arguments. Each such argument has
+a direct CLR constraint to its upper bound. A forwarding implementation
+uses the corresponding edge, not the upper bound of another representation.
 
 ## Independent proofs versus one native argument
 
@@ -105,6 +127,21 @@ on **one** CLR argument cannot use this split. A shared base
 supplies that base and the use permits it. An invariant native interface
 uses the same closed construction for reading and writing, and a managed
 address must refer to the original location with its exact pointee type.
+
+For a reference-only class bound and a storage-safe interface bound, a
+projected owner reserves one material argument that can also satisfy the
+method's reference and interface constraints. It carries the storage proofs
+already declared for that source parameter, including those supplied by a
+base class. A method forwarding the parameter uses the same rule; adding a
+call in the body must not change the owner's constraints. Interface bounds
+alone do not justify a reference-type constraint.
+
+The selected native construction determines which occurrences must use one
+argument. A repeated binder in a dependent constraint keeps its identity
+through that construction. An independent slot can require a different
+argument, even when the Kotlin source uses the same type parameter for both.
+Forwarding preserves each selected role; it does not choose a witness by
+looking at the runtime type of the operand.
 
 These obligations also matter when a Kotlin factory forwards the argument
 into a native construction: its caller must supply the joint witness even

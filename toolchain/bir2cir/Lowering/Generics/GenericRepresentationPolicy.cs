@@ -220,28 +220,30 @@ sealed partial class GenericRepresentationPolicy
     // argument when a dependent virtual slot is reached through that bound.
     internal bool NeedsOpenMethodStorage(IEnumerable<TypeNode.Fqn> constraints)
     {
-        bool InterfaceProof(TypeNode.Fqn bound)
-        {
-            if (!IsMethodProofBound(bound)) return false;
-            var facts = StorageOwner(bound);
-            var isInterface = bound.DeclarationAssembly != null || facts.Alias != null
-                ? _references?.PhysicalOwnerDefinition(bound)?.IsInterface == true
-                : _sourceHierarchy.TryGetValue(bound.Name, out var source) ? source.Kind == "interface"
-                    : _references?.IsInterfaceType(bound) == true;
-            return isInterface && !NeedsNativeWitness(bound) && CanReferenceStorageProof(bound);
-        }
         foreach (var constraint in constraints)
         {
             if (!IsMethodProofBound(constraint) || StorageConstraint(constraint) is not TypeNode.Fqn bound) continue;
             if (FBoundStarProjectionErasure.IsReferenceRoot(bound, _references) || AdmitsValueArgument(bound))
                 continue;
-            var nominal = IsNominalStorageBound(bound);
-            if (nominal || InterfaceProof(bound)) return true;
-            var root = new SupertypeGraph.Def { Base = bound };
-            foreach (var (parent, isInterface) in SupertypeGraph.Reachable(root, _sourceHierarchy, _references, sourceFrames: true))
-                if (isInterface && StorageConstraint(parent) is TypeNode.Fqn proof && InterfaceProof(proof)) return true;
+            if (IsNominalStorageBound(bound) || HasOpenStorageInterfaceProof(bound)) return true;
         }
         return false;
+    }
+
+    internal bool HasOpenStorageInterfaceProof(TypeNode.Fqn bound)
+    {
+        bool InterfaceProof(TypeNode.Fqn candidate)
+        {
+            if (!IsMethodProofBound(candidate)) return false;
+            var facts = StorageOwner(candidate);
+            var isInterface = candidate.DeclarationAssembly != null || facts.Alias != null
+                ? _references?.PhysicalOwnerDefinition(candidate)?.IsInterface == true
+                : _sourceHierarchy.TryGetValue(candidate.Name, out var source) ? source.Kind == "interface"
+                    : _references?.IsInterfaceType(candidate) == true;
+            return isInterface && !NeedsNativeWitness(candidate) && CanReferenceStorageProof(candidate);
+        }
+        return InterfaceProof(bound) || StorageAncestors(bound).Any(parent => parent.IsInterface
+            && StorageConstraint(parent.Type) is TypeNode.Fqn proof && InterfaceProof(proof));
     }
 
     // Closed native interfaces (and invariant native applications even when open)
@@ -270,6 +272,50 @@ sealed partial class GenericRepresentationPolicy
     internal IEnumerable<TypeNode> NativeProofsFromClass(TypeNode[] bounds) =>
         bounds.Where(IsNominalStorageBound).SelectMany(InheritedNativeWitnesses);
 
+    // A planned local carrier has no TypeDef yet. Follow only the same edges
+    // carrier realization retains, in the declaration's open frame. A closed
+    // interface remains itself; a scoped imported carrier supplies CLR facts.
+    IEnumerable<(TypeNode.Fqn Type, bool IsInterface)> StorageAncestors(TypeNode.Fqn bound)
+    {
+        if (bound.Assembly != null || !OwnsValueSlots(bound) || bound.Args is not { Length: > 0 }
+            || SelectCarrier(bound) is not { } carrier)
+            return SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = bound }, _sourceHierarchy,
+                _references, sourceFrames: true);
+        return WalkCarrier(carrier, new HashSet<string>(StringComparer.Ordinal));
+
+        TypeNode.Fqn SelectCarrier(TypeNode.Fqn type) =>
+            type.DeclarationAssembly == null && _localOwners.Contains(type.Name)
+                ? _existentialOwners.Contains(type.Name) ? type : null
+                : _references?.TryReferenceExistentialCarrier(type, out var physical) == true ? physical : null;
+
+        IEnumerable<(TypeNode.Fqn, bool)> WalkCarrier(TypeNode.Fqn type, HashSet<string> localVisited)
+        {
+            if (type.DeclarationAssembly != null || !_sourceHierarchy.TryGetValue(type.Name, out var local))
+            {
+                foreach (var edge in SupertypeGraph.Reachable(new SupertypeGraph.Def { Interfaces = [type] },
+                    _sourceHierarchy, _references))
+                    if (edge.spec != type) yield return edge;
+                yield break;
+            }
+            if (!localVisited.Add(type.Name)) yield break;
+            var baseContracts = SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = local.Base }, _sourceHierarchy, _references);
+            foreach (var (candidate, isInterface, copiedReferenceInterface) in
+                FBoundStarProjectionErasure.CarrierAncestorCandidates(local.Base, local.Interfaces, baseContracts))
+            {
+                if (FBoundStarProjectionErasure.SelectCarrierAncestor(candidate, isInterface, copiedReferenceInterface,
+                    this, SelectCarrier) is not { } selected) continue;
+                if (selected.Existential)
+                {
+                    yield return (selected.Type, true);
+                    foreach (var edge in WalkCarrier(selected.Type, localVisited)) yield return edge;
+                }
+                else
+                    foreach (var edge in SupertypeGraph.Reachable(new SupertypeGraph.Def { Interfaces = [selected.Type] },
+                        _sourceHierarchy, _references, sourceFrames: true)) yield return edge;
+            }
+        }
+    }
+
     internal IEnumerable<(TypeNode Bound, bool Erased)> StorageBoundRows(TypeNode bound)
     {
         // A CLR array witness and its Kotlin value need not have the same
@@ -285,8 +331,8 @@ sealed partial class GenericRepresentationPolicy
         bool StorageProof(TypeNode proof) => CanReferenceStorageProof(proof) && !NeedsNativeWitness(proof);
         if (!IsNominalStorageBound(bound) && StorageProof(bound)) { yield return (bound, false); yield break; }
         yield return (bound, true);
-        var start = new SupertypeGraph.Def { Base = (TypeNode.Fqn)bound };
-        foreach (var (parent, isInterface) in SupertypeGraph.Reachable(start, _sourceHierarchy, _references, sourceFrames: true))
+        if (bound is not TypeNode.Fqn named) yield break;
+        foreach (var (parent, isInterface) in StorageAncestors(named))
             if (isInterface && StorageConstraint(parent) is { } proof && StorageProof(proof)) yield return (proof, false);
     }
 

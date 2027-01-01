@@ -16,7 +16,7 @@ internal enum MethodRole
     Inherited = 13, Projection = 14, Continuation = 15, ConstructorFactory = 16,
     ConstraintEntry = 17, ConstraintDispatch = 18, ConstructedDispatch = 19,
     InheritedProjection = 21, ProjectedBase = 22,
-    ClrVirtual = 23, KotlinBase = 24,
+    ClrVirtual = 23, KotlinBase = 24, ClrMaterialVirtual = 25,
 }
 internal sealed record MethodLink(MethodRole Role, byte[] Rows, DefinitionOperand[]? Sources = null)
 {
@@ -117,7 +117,7 @@ internal static class MemberMetadataCodec
     internal const string AttributeName = CompilerCarrierCatalog.DotKtAbi;
     private const int Flags = 0, Visibility = 1, Origin = 2, Bounds = 3, SuspendResult = 4;
     private const int Accessor = 5, LateinitState = 7, CompanionExtension = 8;
-    private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = 20, Last = (int)MethodRole.KotlinBase;
+    private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = 20, Last = (int)MethodRole.ClrMaterialVirtual;
     private const MemberFlags SupportedFlags = MemberFlags.PhysicalParameterRoles | MemberFlags.NonPositionalSlots | MemberFlags.Suspend |
         MemberFlags.OmittedCompanionReceiver | MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
         MemberFlags.InheritedPublicDeclaration | MemberFlags.TargetName;
