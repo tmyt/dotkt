@@ -50,6 +50,7 @@ for project in producer/AbiProducer middle/AbiMiddle; do
 done
 build projects/kotlin/AbiKotlinClient.ktproj
 build projects/csharp/AbiClrClient.csproj
+build projects/dispatch/AbiDispatchDriver.ktproj
 
 check_package_closure() {
     local project="$1" assets="projects/$1/obj/project.assets.json"
@@ -87,6 +88,7 @@ for tfm in net8.0 net10.0; do
     done
     kotlin="projects/kotlin/bin/Release/$tfm"
     csharp="projects/csharp/bin/Release/$tfm"
+    driver="projects/dispatch/bin/Release/$tfm"
     cp "$kotlin/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json,DotKt.Stdlib.dll} "$images/"
     cp "$csharp/"{AbiClrClient.dll,AbiClrClient.runtimeconfig.json} "$images/"
     cp "$fixture/expected/"*.txt "$images/expected/"
@@ -127,19 +129,30 @@ for tfm in net8.0 net10.0; do
             done
         done
 
-        # Reuse the frozen clients and middle. Start a fresh process for each
-        # combination so an already-loaded assembly cannot satisfy a swap.
-        phases=(producer)
-        [[ "$frozen" == "$images" ]] || phases=(stdlib producer)
+        # Keep the clients frozen while replacing stdlib, then the producer,
+        # then the middle. Every invocation gets a separate process.
+        phases=(middle)
+        [[ "$frozen" == "$images" ]] || phases=(stdlib producer middle)
         for phase in "${phases[@]}"; do
             replay="$work/replay/$i/$tfm/$phase"
             mkdir -p "$replay"
-            cp "$frozen/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json,AbiClrClient.dll,AbiClrClient.runtimeconfig.json,AbiMiddle.dll} "$replay/"
+            cp "$frozen/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json,AbiClrClient.dll,AbiClrClient.runtimeconfig.json} "$replay/"
             producer="$images"
             [[ "$phase" != stdlib ]] || producer="$frozen"
-            cp "$producer/AbiProducer.dll" "$images/DotKt.Stdlib.dll" "$replay/"
+            middle="$frozen"
+            [[ "$phase" != middle ]] || middle="$images"
+            cp "$producer/AbiProducer.dll" "$middle/AbiMiddle.dll" "$images/DotKt.Stdlib.dll" "$replay/"
             compare_output "$replay" AbiKotlinClient "$frozen/expected/kotlin.txt" "replay-$phase-$i"
             compare_output "$replay" AbiClrClient "$frozen/expected/csharp.txt" "replay-$phase-$i"
+            if [[ "$phase" == middle ]]; then
+                # Compile against the current public C# classes, but execute
+                # the candidate Kotlin calls on the exact frozen implementer.
+                for input in "$images/"{AbiProducer.dll,AbiMiddle.dll,DotKt.Stdlib.dll} "$frozen/AbiClrClient.dll"; do
+                    cmp "$input" "$replay/${input##*/}"
+                done
+                cp "$driver/"{AbiDispatchDriver.dll,AbiDispatchDriver.runtimeconfig.json} "$replay/"
+                compare_output "$replay" AbiDispatchDriver "$frozen/expected/dispatch.txt" "replay-$phase-$i"
+            fi
         done
     done
 done

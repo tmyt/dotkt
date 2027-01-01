@@ -1,0 +1,7 @@
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AbiMiddle" Version="$(PackageVersion)" />
+    <Reference Include="AbiClrClient" HintPath="../csharp/bin/$(Configuration)/$(TargetFramework)/AbiClrClient.dll" Private="false" />
+  </ItemGroup>
+</Project>

@@ -27,9 +27,13 @@ The candidate itself is also checked even when older snapshots are pinned.
 The non-local return requires importing the
 exported inline body, and its default argument calls into the producer.
 
-The replay check runs both frozen clients and the middle with only the stdlib
-replaced, then with the producer also replaced. For a self-check the two
-graphs are identical, so it runs only once. The C# app passes its derived
-class and interface implementer into Kotlin and checks their dispatch as well
-as a normal generic call. Neither check rebuilds the frozen libraries or
-replaces the original client binaries.
+The replay check keeps both client binaries frozen and replaces the stdlib,
+then the producer, then the middle. A self-check runs only the final
+combination because all three graphs are identical.
+
+The C# app's public derived class and interface implementer also serve as
+inputs to a fresh Kotlin driver. It compiles against the candidate images,
+but runs with the frozen C# assembly and the candidate producer, middle, and
+stdlib. It checks virtual, interface, and routed dispatch against the frozen
+expected output. The driver itself is not archived; neither check rebuilds
+the frozen libraries or clients.
