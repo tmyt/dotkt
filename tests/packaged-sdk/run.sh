@@ -249,8 +249,8 @@ using System.Reflection.Metadata.Ecma335; using System.Reflection.PortableExecut
 //     -> exit 0 iff the assembly carries exactly one matching single-string custom attribute.
 // refcheck --assembly-identity <dll> <assemblyVersion> <fileVersion> <informationalVersion> [exactRefs]
 //     -> exit 0 iff all three release-identity surfaces match exactly.
-// refcheck --assembly-metadata <dll> <key> <value>
-//     -> exit 0 iff exactly one AssemblyMetadata entry declares the requested key and value.
+// refcheck --assembly-metadata <dll> <key> <value> [<key> <value> ...]
+//     -> exit 0 iff each key has exactly one AssemblyMetadata entry, with the requested value.
 // The shape mode pins the ERASURE INVARIANT at the metadata level: a nullable-generic slot's physical type is
 // `System.Object` and its pre-erasure Kotlin shape travels in the carrier attribute. That is one assertion a
 // behavioral case cannot make — a slot can be physically wrong and still run when nothing crosses it.
@@ -274,7 +274,8 @@ class P {
         // turn the input assembly's parent directory into an implicit reference universe.
         var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
             .Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).ToList();
-        var extraRefs = assemblyIdentity ? (a.Length > 4 ? a[4] : null)
+        var extraRefs = assemblyMetadata ? null
+            : assemblyIdentity ? (a.Length > 4 ? a[4] : null)
             : assemblyAttribute ? (a.Length > 3 ? a[3] : null)
             : tfm ? (a.Length > 2 ? a[2] : null)
             : shape ? (a.Length > 6 ? a[6] : null)
@@ -284,13 +285,16 @@ class P {
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(paths.Distinct()));
         var asm = mlc.LoadFromAssemblyPath(dll);
         if (assemblyMetadata) {
-            var values = asm.GetCustomAttributesData().Where(x =>
-                x.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute" &&
-                x.ConstructorArguments.Count == 2 && (x.ConstructorArguments[0].Value as string) == a[1])
-                .Select(x => x.ConstructorArguments[1].Value as string).ToArray();
-            if (values is [var value] && value == a[2]) return 0;
-            Console.Error.WriteLine($"refcheck: metadata for {a[1]}: [{string.Join(", ", values)}]; expected one value '{a[2]}'");
-            return 1;
+            var metadata = asm.GetCustomAttributesData().Where(x =>
+                x.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute" && x.ConstructorArguments.Count == 2)
+                .ToLookup(x => x.ConstructorArguments[0].Value as string, x => x.ConstructorArguments[1].Value as string);
+            for (int i = 1; i < a.Length; i += 2) {
+                var values = metadata[a[i]].ToArray();
+                if (values is [var value] && value == a[i + 1]) continue;
+                Console.Error.WriteLine($"refcheck: metadata for {a[i]}: [{string.Join(", ", values)}]; expected one value '{a[i + 1]}'");
+                return 1;
+            }
+            return 0;
         }
         if (assemblyIdentity) {
             string AttributeValue(string typeName) => asm.GetCustomAttributesData()
@@ -459,7 +463,8 @@ case_stdlib_assembly_identity() {
 		for dll in "$d/$family/DotKt.Private.Stdlib.dll" "$d/$family/DotKt.Stdlib.dll"; do
 			if ! { dotnet "$REFCHECK/bin/refcheck.dll" --assembly-identity \
 				"$dll" "$VER_PREFIX.0" "$VER_PREFIX.0" "$VER+kotlin-$KOTLIN_VER" &&
-				dotnet "$REFCHECK/bin/refcheck.dll" --assembly-metadata "$dll" KotlinVersion "$KOTLIN_VER" &&
+				dotnet "$REFCHECK/bin/refcheck.dll" --assembly-metadata "$dll" \
+					KotlinVersion "$KOTLIN_VER" DotKt.Compiler metadata-v1 DotKt.Abi 1 &&
 				dotnet "$REFCHECK/bin/refcheck.dll" --tfm "$dll" ".NETCoreApp,Version=v${family#net}"; } >"$dll.log" 2>&1; then
 				fail stdlib-assembly-identity "$family $(basename "$dll") identity mismatch" "$(cat "$dll.log")"; return
 			fi

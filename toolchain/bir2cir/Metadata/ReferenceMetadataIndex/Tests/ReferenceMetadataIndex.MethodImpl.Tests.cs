@@ -209,9 +209,7 @@ sealed partial class ReferenceMetadataIndex
         {
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
             var module = assembly.DefineDynamicModule(scope);
-            assembly.SetCustomAttribute(new CustomAttributeBuilder(
-                typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)]),
-                [DotKtAssemblyMarkerKey, DotKtAssemblyMarkerValue]));
+            StampAssemblyProfile(assembly);
             var argument = module.DefineType("MethodImplScope.Argument", TypeAttributes.Public).CreateType();
             var face = module.DefineType(contract + "`1", TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
             face.DefineGenericParameters("T");
