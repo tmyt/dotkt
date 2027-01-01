@@ -178,6 +178,9 @@ fun <A> emptyMarked(items: ClrList<A?>): Any where A : PendingItems.Item, A : Re
 interface MarkedChoice {
     fun <A> selectMarked(left: A, right: A): A where A : PendingItems.Item, A : ResultSource.Mark
 }
+interface DefaultMarkedChoice : MarkedChoice {
+    override fun <A> selectMarked(left: A, right: A): A where A : PendingItems.Item, A : ResultSource.Mark = right
+}
 open class MarkedWriter {
     open fun <A> append(value: A, items: ClrList<A>): ClrList<A> where A : PendingItems.Item, A : ResultSource.Mark =
         appendMarked(value, items)

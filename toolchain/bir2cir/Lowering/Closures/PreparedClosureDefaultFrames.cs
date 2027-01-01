@@ -15,7 +15,7 @@ static class PreparedClosureDefaultFrames
     internal static StageResult Stage(BirFileDeclaration file, IEnumerable<MaterializedOccurrence> inputs, ReferenceMetadataIndex refs)
     {
         var roots = inputs.ToArray();
-        var materialized = ClosureSynthesis.ApplyMaterialized(file, roots, refs);
+        var materialized = ClosureSynthesis.ApplyMaterialized(file, roots, refs, preserveDefaultCaptureIds: true);
         var types = materialized.AppendedTypes;
         var closureNames = materialized.Provenance.Where(source => source.Construction is BirNewClosure)
             .Select(source => source.Name).ToHashSet(StringComparer.Ordinal);

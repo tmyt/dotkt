@@ -74,7 +74,7 @@ sealed class InlineBirIndex
         var role = InlinePayloadSelection.ReceiverRole(extension, isStatic);
         var name = method.Name.Value;
         var payload = (BirInlinePayload)new BirInlinePayload {
-            V = 1, Fqn = owner + "." + name, Owner = owner, FileClass = OptionalField<string>.Of(fileClass),
+            Fqn = owner + "." + name, Owner = owner, FileClass = OptionalField<string>.Of(fileClass),
             Recv = role, Static = isStatic,
             TypeParams = implementation.TypeParams.OrEmpty(), Params = parameters,
             ExpansionFrame = method.InlineImplementation == null ? default : implementation.NullableRepresentationFrame,
@@ -97,7 +97,7 @@ sealed class InlineBirIndex
         LocalRuntimeStaticCalls.PublishReferences(outgoing);
         MaterializedBirPayload.HideSourceSpans(outgoing);
         DeclarationSelectionCustody.Publish(outgoing, $"inline payload of {owner}.{name}");
-        method.InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, outgoing);
+        method.InlineBir = ExecutableBirCodec.EncodeInline(outgoing);
     }
 
     static void CollectLifted(BirGraphValue root,

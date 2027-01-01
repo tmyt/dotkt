@@ -143,6 +143,17 @@ done
 documentation_before="$(state)"
 dotnet publish "$kt/App.ktproj" --no-build -v:q --nologo -p:GenerateDocumentationFile=true -p:OutputType=Library > "$ws/documentation-no-build.log" 2>&1
 dotnet pack "$kt/App.ktproj" --no-build -v:q --nologo -p:GenerateDocumentationFile=true -p:OutputType=Library -p:IsPackable=true -o "$ws/documentation-pack" > "$ws/documentation-pack.log" 2>&1
+# Check the published dependencies, not just the producer's restore inputs.
+python3 - "$version" "$ws/documentation-pack/"*.nupkg <<'PY'
+import sys, xml.etree.ElementTree as ET, zipfile
+_, version, package = sys.argv
+with zipfile.ZipFile(package) as archive:
+    spec, = (name for name in archive.namelist() if name.endswith(".nuspec"))
+    dependencies = ET.fromstring(archive.read(spec)).findall(".//{*}dependency")
+dotkt = [(row.get("id"), row.get("version")) for row in dependencies if row.get("id").startswith("DotKt.")]
+if dotkt != [("DotKt.Stdlib", version)]:
+    sys.exit(f"Expected only a minimum DotKt.Stdlib {version} dependency, got {dotkt}")
+PY
 [[ "$documentation_before" == "$(state)" ]] || { echo 'no-build documentation operations regenerated the library' >&2; exit 1; }
 [[ ! -e "$kt/$out/Versioned.xml" && ! -e "$kt/$out/publish/Versioned.xml" ]]
 inspect --kotlin "$kt/$out/publish/Versioned.dll"

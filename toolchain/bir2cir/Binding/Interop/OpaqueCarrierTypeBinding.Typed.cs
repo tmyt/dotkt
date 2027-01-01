@@ -85,16 +85,26 @@ static partial class OpaqueCarrierTypeBinding
     }
 
     internal static void BindImportedExecutablePayload(BirGraphValue payload, string producerAssembly,
-        Guid? module = null, StdlibDefinitionScope stdlibDefinitions = null)
+        Guid? module = null, DefinitionImports imports = null)
     {
         if (string.IsNullOrEmpty(producerAssembly)) throw new ArgumentException("Missing executable carrier assembly", nameof(producerAssembly));
         Walk(payload);
+        // Scope and definition operands are now local to the importing graph.
+        // Freeze each nested expression before ordinary walkers can enter it.
+        if (payload is BirInlinePayload inline)
+            foreach (var formal in inline.Params.OrEmpty())
+                if (formal.DefaultBir.OrDefault() is { } body)
+                {
+                    formal.Attrs = new[] { DefaultBirCarrier.Create(body.Index.Value, (BirGraphValue)body.Body.Value) };
+                    formal.DefaultBir = default;
+                }
+
         void Walk(BirGraphValue node)
         {
             if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
             {
                 DefaultBirCarrier.Rewrite(attribute, expression => { Walk((BirGraphValue)expression); return expression; },
-                    module, stdlibDefinitions);
+                    module, imports);
                 return;
             }
             RewriteExecutableTypes(node, type => SourceDeclarationSignature.RewriteType(type, classifier => classifier switch {

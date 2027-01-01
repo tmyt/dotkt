@@ -21,6 +21,12 @@ const int IsInfixFunctionFlag = 1 << 9;
 // names. Star-projection existential association is metadata-authoritative and does not depend on this spelling.
 const string HoistedMarker = "$companion$";
 
+if (args is ["--compare-roles", var baseline, var candidate])
+{
+    PublishedRoles.Compare(baseline, candidate);
+    return;
+}
+
 if (args is ["--attribute-aliases", var aliasKlib, var expectedAliases])
 {
     DeclarationAnnotationInspector.VerifyAttributeAliases(aliasKlib, expectedAliases);
@@ -128,7 +134,8 @@ if (args is ["--bind-intrinsic-fixture", var library, var template, var destinat
     var offset = start + (int)resource.Offset;
     var payload = BirCarrier.EncodeMetadata(entries, (ref MessagePack.MessagePackWriter writer, BlobBuilder rows) => {
         writer.WriteArrayHeader(2);
-        writer.WriteArrayHeader(1);
+        writer.WriteArrayHeader(2);
+        writer.Write(MetadataAttributes.DefaultV1FirDialect);
         writer.Write(Array.Empty<byte>());
         writer.Write(rows.ToArray());
     });
@@ -376,13 +383,13 @@ if (args is ["--decode-metadata-lines"])
     while (Console.ReadLine() is { } line)
     {
         var fields = JsonSerializer.Deserialize<string[]>(line)!;
-        var content = Convert.FromBase64String(fields[1]);
-        var decoded = fields.Length == 4
-            ? MemberMetadataCodec.Decode(fields[0], content, bool.Parse(fields[3])
+        var content = Convert.FromBase64String(fields[0]);
+        var decoded = fields.Length == 3
+            ? MemberMetadataCodec.Decode(content, bool.Parse(fields[2])
                 ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method,
-                int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture)).Callable is { } callable
+                int.Parse(fields[1], System.Globalization.CultureInfo.InvariantCulture)).Callable is { } callable
                 ? IdentityForInspection(callable) : null
-            : BirCarrier.DecodeMetadata(fields[0], content);
+            : BirCarrier.DecodeMetadata(content);
         Console.WriteLine(decoded?.ToJsonString() ?? "null");
     }
     return;
@@ -394,11 +401,11 @@ if (args is ["--decode-member-carriers"])
     var output = new JsonArray();
     foreach (var request in input.RootElement.EnumerateArray())
     {
-        var name = request[2].GetString()!;
-        var arity = request[3].GetInt32();
+        var name = request[1].GetString()!;
+        var arity = request[2].GetInt32();
         var constructor = name == ".ctor";
-        var frame = request[4];
-        var member = MemberMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
+        var frame = request[3];
+        var member = MemberMetadataCodec.Decode(request[0].GetBytesFromBase64(),
             constructor ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method, arity,
             new(arity, frame[0].GetInt32(), frame[1].GetInt32(), frame[2].GetBoolean()));
         var identity = member.Callable;
@@ -471,7 +478,7 @@ if (args.Length == 1 && args[0] == "--decode-type-carriers")
     output.WriteStartArray();
     foreach (var request in input.RootElement.EnumerateArray())
     {
-        var value = TypeMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!), request[2].GetInt32());
+        var value = TypeMetadataCodec.Decode(request[0].GetBytesFromBase64(), request[1].GetInt32());
         output.WriteStartObject();
         if (value.Representation is { } representation)
         {
@@ -515,21 +522,21 @@ if (args is ["--decode-slot-carriers"])
     output.WriteStartArray();
     foreach (var request in input.RootElement.GetProperty("slots").EnumerateArray())
     {
-        TypeNode Physical() => SlotMetadata.CliType(TypeNode.Parse(request[4].GetRawText()))!;
-        var value = request[2].GetString() == "Field"
-            ? MemberMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
-                MemberMetadataTarget.Field, firProperty: request[3].GetString() is { } id
+        TypeNode Physical() => SlotMetadata.CliType(TypeNode.Parse(request[3].GetRawText()))!;
+        var value = request[1].GetString() == "Field"
+            ? MemberMetadataCodec.Decode(request[0].GetBytesFromBase64(),
+                MemberMetadataTarget.Field, firProperty: request[2].GetString() is { } id
                     ? fields.GetValueOrDefault(id) : null, physicalField: Physical).FieldSlot ?? new SlotMetadata()
-            : SlotMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
-            Enum.Parse<SlotMetadataTarget>(request[2].GetString()!), occurrence =>
+            : SlotMetadataCodec.Decode(request[0].GetBytesFromBase64(),
+            Enum.Parse<SlotMetadataTarget>(request[1].GetString()!), occurrence =>
             {
-                if (request[3].ValueKind == JsonValueKind.Null) throw new FormatException("missing slot's declaring signature");
-                var method = request[3];
+                if (request[2].ValueKind == JsonValueKind.Null) throw new FormatException("missing slot's declaring signature");
+                var method = request[2];
                 var member = method[0].ValueKind == JsonValueKind.Null ? null :
-                    MemberMetadataCodec.Decode(method[0].GetString()!, method[1].GetBytesFromBase64(),
-                        MemberMetadataTarget.Method, method[2].GetInt32());
+                    MemberMetadataCodec.Decode(method[0].GetBytesFromBase64(),
+                        MemberMetadataTarget.Method, method[1].GetInt32());
                 var identity = member?.Callable;
-                FirMethodTypes Source() => fir[method[5].GetString()!];
+                FirMethodTypes Source() => fir[method[4].GetString()!];
                 if (identity is { Projection: not FirProjection.None })
                     identity = identity with { Signature = Source().Resolve(identity) };
                 return occurrence.InFir ? occurrence.In(Source()) : occurrence.In(identity!.Signature!);
@@ -552,11 +559,10 @@ if (args is ["--decode-slot-carriers"])
     return;
 }
 
-if (args.Length == 3 && args[0] == "--decode-carrier")
+if (args is ["--decode-carrier", var carrierContent])
 {
-    var content = Convert.FromBase64String(args[2]);
-    var json = DecodeCarrierContent(args[1], content);
-    using (json) Console.WriteLine(json.RootElement.GetRawText());
+    using var json = DecodeCarrierContent(Convert.FromBase64String(carrierContent));
+    Console.WriteLine(json.RootElement.GetRawText());
     return;
 }
 
@@ -1278,12 +1284,26 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
     foreach (var owner in new[] { "kotlin.UByteArray", "kotlin.UShortArray", "kotlin.UIntArray", "kotlin.ULongArray" })
     {
         var type = reference.TypeDefinitions.Single(handle => DefinitionName(reference, handle) == owner);
-        var sizeProperty = reference.GetTypeDefinition(type).GetProperties()
+        var definition = reference.GetTypeDefinition(type);
+        var sizeProperty = definition.GetProperties()
             .Single(handle => reference.GetString(reference.GetPropertyDefinition(handle).Name) == "size");
         var sizeGetter = reference.GetPropertyDefinition(sizeProperty).GetAccessors().Getter;
         Require(!sizeGetter.IsNil, $"{owner}.size must retain its getter declaration");
-        var methods = reference.GetTypeDefinition(type).GetMethods()
-            .Where(handle => !reference.GetString(reference.GetMethodDefinition(handle).Name).StartsWith('.')).ToArray();
+        // CLR indexer accessors are projections, not additional Kotlin declarations.
+        bool IsKotlinCallable(MethodDefinitionHandle method) =>
+            referenceAttributes.Has(method, CompilerCarrierCatalog.StdlibCallable);
+        foreach (var property in definition.GetProperties().Select(reference.GetPropertyDefinition))
+        {
+            var signature = reference.GetBlobReader(property.Signature);
+            if (signature.ReadSignatureHeader().Kind != SignatureKind.Property || signature.ReadCompressedInteger() == 0)
+                continue;
+            var accessors = property.GetAccessors();
+            Require(new[] { accessors.Getter, accessors.Setter }.Where(method => !method.IsNil)
+                .All(method => !IsKotlinCallable(method) && referenceAttributes.DeclarationIdentity(method) is null),
+                $"{owner} published a CLR indexer accessor as a Kotlin declaration");
+        }
+        var methods = definition.GetMethods().Where(handle => IsKotlinCallable(handle) &&
+            (reference.GetMethodDefinition(handle).Attributes & MethodAttributes.RTSpecialName) == 0).ToArray();
         Require(methods.Length == 11, $"{owner} must expose all eleven Kotlin member declarations");
         Require(queryMethods.All(name => methods.Any(method => reference.GetString(reference.GetMethodDefinition(method).Name) == name)),
             $"{owner} lost an unsigned-array query member declaration");
@@ -1361,7 +1381,7 @@ static void VerifySourceSlotBindings(string dllPath)
     const string nativeOwner = "roundtrip.inheritedowner.InheritedGenericOwnerKt";
     var extension = Method(nativeOwner, "useNativeOwner");
     var binding = attributes.CarrierPayloads(extension, MemberMetadataCodec.AttributeName).Single();
-    var delta = MemberMetadataCodec.Decode(binding.Codec, binding.Content, MemberMetadataTarget.Method,
+    var delta = MemberMetadataCodec.Decode(binding, MemberMetadataTarget.Method,
         md.GetMethodDefinition(extension).GetGenericParameters().Count, attributes.PhysicalMemberFrame(extension));
     Require(delta.Bounds == null && delta.Callable is { NullableFrame.SourceArity: 1, SignatureOverrides: null } &&
             attributes.Member(extension)?.Bounds?[0] is [TypeNode.Fqn { Assembly: "RoundtripPropertySlot" }],
@@ -1388,7 +1408,7 @@ static void VerifySourceSlotBindings(string dllPath)
         var expected = new TypeNode.Tv("type", sequence - 2);
         var payload = attributes.CarrierPayloads(parameter, SlotMetadataCodec.AttributeName).Single();
         var referenced = false;
-        _ = SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataTarget.Parameter, occurrence =>
+        _ = SlotMetadataCodec.Decode(payload, SlotMetadataTarget.Parameter, occurrence =>
         {
             Require(occurrence.InFir && occurrence.ParameterIndex == sequence - 2, "enclosing instance shifted the selected FIR parameter");
             referenced = true;
@@ -1425,7 +1445,7 @@ static void VerifySourceSlotBindings(string dllPath)
             "the selected FIR declaration must supply the logical result of the Task entry");
         foreach (var payload in attributes.CarrierPayloads(method, MemberMetadataCodec.AttributeName))
         {
-            var raw = MemberMetadataCodec.Decode(payload.Codec, payload.Content, MemberMetadataTarget.Method,
+            var raw = MemberMetadataCodec.Decode(payload, MemberMetadataTarget.Method,
                 md.GetMethodDefinition(method).GetGenericParameters().Count, attributes.PhysicalMemberFrame(method));
             Require(!raw.Flags.HasFlag(MemberFlags.Suspend) && raw.SuspendResult == null,
                 "a Task entry must not repeat its selected FIR suspend flag or logical result");
@@ -2408,10 +2428,9 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
             {
                 var arity = (type["typeParams"] as JsonArray)?.Count ?? 0;
                 arity += (type["capturedTypeParams"] as JsonArray)?.Count ?? 0;
-                var payload = TypeMetadataCodec.Decode(Text(attribute["args"]?[0]?["value"])!,
-                    Convert.FromBase64String(Text(attribute["args"]?[1]?["bytes"])!), arity);
+                var payload = TypeMetadataCodec.Decode(Convert.FromBase64String(Text(attribute["args"]?[0]?["bytes"])!), arity);
                 if (payload.Statics != null)
-                    staticOwners.Add(definitions[Text(attribute["args"]?[1]?["tokenKeys"]?[0])!], Text(type["name"])!);
+                    staticOwners.Add(definitions[Text(attribute["args"]?[0]?["tokenKeys"]?[0])!], Text(type["name"])!);
             }
     Require(cirTypes.ContainsKey("roundtrip.ownership.OwnedRichEnum"), "CIR lost the rich-enum type");
     foreach (var semantic in birOwnedTypes)
@@ -2470,8 +2489,8 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
     {
         var attribute = parameter["attrs"]!.AsArray().OfType<JsonObject>().Single(attribute =>
             Text(attribute["attr"]?["name"]) == SlotMetadataCodec.AttributeName);
-        var slot = SlotMetadataCodec.Decode(Text(attribute["args"]?[0]?["value"])!,
-            Convert.FromBase64String(Text(attribute["args"]?[1]?["bytes"])!), SlotMetadataTarget.Parameter);
+        var slot = SlotMetadataCodec.Decode(Convert.FromBase64String(Text(attribute["args"]?[0]?["bytes"])!),
+            SlotMetadataTarget.Parameter);
         return JsonNode.Parse(TypeNode.ToJson(slot.Exact!))!.AsObject();
     }
     var sparseLocal = primaryLocalMethods.Single(method =>
@@ -3720,16 +3739,10 @@ static void VerifyThrowableSourceIdentity(string dllPath, string klibPath)
 }
 
 static JsonDocument DecodeCarrierDocument(
-    MetadataReader md, CustomAttributeHandleCollection handles, string attributeName)
-{
-    var (version, payload) = CarrierPayload(md, handles, attributeName);
-    if (attributeName == "DotKt.Runtime.CompilerServices.KotlinBodyAttribute")
-        Require(version is BirCarrier.MessagePackV1 or BirCarrier.MessagePackDeflateV1,
-            "executable inline carrier is not MessagePack");
-    return DecodeCarrierContent(version, payload);
-}
+    MetadataReader md, CustomAttributeHandleCollection handles, string attributeName) =>
+    DecodeCarrierContent(CarrierPayload(md, handles, attributeName));
 
-static (string Version, byte[] Payload) CarrierPayload(
+static byte[] CarrierPayload(
     MetadataReader md, CustomAttributeHandleCollection handles, string attributeName)
 {
     var attributes = handles
@@ -3740,18 +3753,17 @@ static (string Version, byte[] Payload) CarrierPayload(
     var blob = md.GetBlobReader(attributes[0].Value);
     Require(blob.ReadUInt16() == 1, $"invalid [{attributeName}] prolog");
     if (attributeName == CompilerCarrierCatalog.Body) Require(blob.ReadInt32() == -1, "expected whole-body carrier");
-    var version = blob.ReadSerializedString() ?? throw new InvalidDataException($"missing [{attributeName}] version");
     var length = blob.ReadInt32();
     Require(length >= 0 && length <= blob.RemainingBytes - 2, $"invalid [{attributeName}] payload length");
     var payload = blob.ReadBytes(length);
     Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0,
         $"unexpected named arguments in [{attributeName}]");
-    return (version, payload);
+    return BirCarrier.Unframe(payload);
 }
 
 // Test-only inspection dump; production carrier readers use owning typed codecs.
-static JsonDocument DecodeCarrierContent(string version, byte[] payload) =>
-    JsonDocument.Parse(MessagePack.MessagePackSerializer.ConvertToJson(BirCarrier.LogicalMessagePack(version, payload)));
+static JsonDocument DecodeCarrierContent(byte[] payload) =>
+    JsonDocument.Parse(MessagePack.MessagePackSerializer.ConvertToJson(payload));
 
 static void VerifyNestedTypeCarriers(string path)
 {

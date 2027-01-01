@@ -2,6 +2,10 @@ name: Publish GitHub Release assets
 
 on:
   workflow_call:
+    inputs:
+      abi-archive:
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -16,9 +20,16 @@ jobs:
           name: unsigned-nupkgs
           path: release-packages
 
+      - uses: actions/download-artifact@v4
+        if: inputs.abi-archive != ''
+        with:
+          name: stable-abi
+          path: release-packages
+
       - name: Publish the release with the original packages
         shell: bash
         env:
+          ABI_ARCHIVE: ${{ inputs.abi-archive }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -33,5 +44,7 @@ jobs:
           version=${version%%+*}
           if [[ $version == *-* ]]; then prerelease=true; fi
 
-          gh release create "$tag" release-packages/*.nupkg \
+          assets=(release-packages/*.nupkg)
+          if [[ -n "$ABI_ARCHIVE" ]]; then assets+=("release-packages/$ABI_ARCHIVE"); fi
+          gh release create "$tag" "${assets[@]}" \
             --verify-tag --generate-notes --prerelease="$prerelease"

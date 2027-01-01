@@ -1,4 +1,5 @@
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.Emit;
 using System.Reflection.PortableExecutable;
 using System.Text;
@@ -64,8 +65,7 @@ var inline = inlineFile.GetMethods().Select(metadata.GetMethodDefinition)
     && metadata.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType() is var parent
     && metadata.GetString(metadata.GetTypeDefinition(parent).Name) == "KotlinBodyAttribute");
 var carrier = metadata.GetBlobReader(inline.Value);
-Require(carrier.ReadUInt16() == 1 && carrier.ReadInt32() == -1 && carrier.ReadSerializedString() == DotKt.Bir.BirCarrier.MessagePackV1, "Unexpected inline carrier.");
-var payload = MessagePack.MessagePackSerializer.ConvertToJson(carrier.ReadBytes(carrier.ReadInt32()));
+var payload = MessagePack.MessagePackSerializer.ConvertToJson(ReadDebugBody(ref carrier, -1));
 Require(payload.Contains("\"k\":\"sourcePoint\"") && !ContainsProducerDebugFacts(JsonNode.Parse(payload)!),
     "The executable DLL carrier must not contain the producer's source spans or locals.");
 
@@ -80,25 +80,30 @@ var defaultValue = parameter.GetCustomAttributes().Select(metadata.GetCustomAttr
 var defaultCarrier = metadata.GetBlobReader(defaultValue.Value);
 var defaultConstructor = metadata.GetMethodDefinition((MethodDefinitionHandle)defaultValue.Constructor);
 var defaultSignature = metadata.GetBlobReader(defaultConstructor.Signature);
-Require(defaultSignature.ReadSignatureHeader().IsInstance && defaultSignature.ReadCompressedInteger() == 3
+Require(defaultSignature.ReadSignatureHeader().IsInstance && defaultSignature.ReadCompressedInteger() == 2
     && defaultSignature.ReadSignatureTypeCode() == SignatureTypeCode.Void
     && defaultSignature.ReadSignatureTypeCode() == SignatureTypeCode.Int32
-    && defaultSignature.ReadSignatureTypeCode() == SignatureTypeCode.String
     && defaultSignature.ReadSignatureTypeCode() == SignatureTypeCode.SZArray
     && defaultSignature.ReadSignatureTypeCode() == SignatureTypeCode.Byte
     && defaultSignature.RemainingBytes == 0, "Unexpected physical default carrier constructor.");
-Require(defaultCarrier.ReadUInt16() == 1 && defaultCarrier.ReadInt32() == 0, "Unexpected default carrier.");
-var defaultCodec = defaultCarrier.ReadSerializedString()!;
-Require(defaultCodec == DotKt.Bir.BirCarrier.MessagePackV1, "Unexpected default codec.");
-var defaultBytes = defaultCarrier.ReadBytes(defaultCarrier.ReadInt32());
-var defaultFacts = new MetadataAttributes(metadata).Find(parameterHandle,
-    "DotKt.Runtime.CompilerServices.KotlinBodyAttribute");
-Require(defaultFacts is { Int32Value: 0 } && defaultFacts.StringValue == defaultCodec
-    && defaultFacts.BytesValue!.SequenceEqual(defaultBytes),
+var defaultBytes = ReadDebugBody(ref defaultCarrier, 0);
+var defaultFacts = new MetadataAttributes(metadata).ReadExecutableCarrierTable()[MetadataTokens.GetToken(parameterHandle)];
+var projectedDefault = defaultFacts.Unframe();
+Require(defaultFacts.ParameterIndex == 0 && projectedDefault.SequenceEqual(defaultBytes),
     "The projection metadata reader did not preserve the indexed default carrier.");
-var defaultPayload = MessagePack.MessagePackSerializer.ConvertToJson(defaultFacts.BytesValue!);
+var defaultPayload = MessagePack.MessagePackSerializer.ConvertToJson(projectedDefault);
 Require(defaultPayload.Contains("\"k\":\"sourcePoint\"") && !ContainsProducerDebugFacts(JsonNode.Parse(defaultPayload)!),
     "The default expression carrier must not contain the producer's source spans or locals.");
+
+static byte[] ReadDebugBody(ref BlobReader blob, int index)
+{
+    Require(blob.ReadUInt16() == 1 && blob.ReadInt32() == index, "Unexpected executable carrier.");
+    var length = blob.ReadInt32();
+    Require(length >= 2 && length <= blob.RemainingBytes - 2 && blob.ReadByte() == 0, "Expected an uncompressed Debug carrier.");
+    var logical = blob.ReadBytes(length - 1);
+    Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "Unexpected carrier arguments.");
+    return logical;
+}
 
 var entries = pe.ReadDebugDirectory();
 if (deterministic.HasValue)

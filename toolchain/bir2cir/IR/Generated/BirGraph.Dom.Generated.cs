@@ -1974,7 +1974,6 @@ internal static class BirGraphDom
         foreach (var field in fields)
             switch (field.Key)
             {
-                case "v": break;
                 case "fqn": break;
                 case "owner": break;
                 case "fileClass": break;
@@ -1994,7 +1993,6 @@ internal static class BirGraphDom
             }
         return new BirInlinePayload
         {
-            V = Field<int>(fields, "v", value => value!.GetValue<int>()),
             Fqn = Field<string>(fields, "fqn", value => value!.GetValue<string>()),
             Owner = Field<string>(fields, "owner", value => value!.GetValue<string>()),
             FileClass = Field<string>(fields, "fileClass", value => value!.GetValue<string>()),
@@ -2340,6 +2338,7 @@ internal static class BirGraphDom
                 case "retSuspendFnType": break;
                 case "entryPointAttrs": break;
                 case "definitionKey": break;
+                case "hideBySig": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirFunctionDeclaration at {source.GetPath()}");
             }
         return new BirFunctionDeclaration
@@ -2449,6 +2448,7 @@ internal static class BirGraphDom
             RetSuspendFnType = Field<TypeNode>(fields, "retSuspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             EntryPointAttrs = Field<BirAttribute[]>(fields, "entryPointAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
+            HideBySig = Field<bool>(fields, "hideBySig", value => value!.GetValue<bool>()),
         };
     }
 

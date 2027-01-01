@@ -27,14 +27,16 @@ sealed partial class GenericRepresentationPolicy
     IReadOnlyDictionary<string, SupertypeGraph.Def> _sourceHierarchy = new Dictionary<string, SupertypeGraph.Def>();
     readonly HashSet<string> _existentialOwners = new(StringComparer.Ordinal);
     readonly HashSet<FieldDefinitionIdentity> _nativeFields = new();
+    readonly Func<TypeNode, bool> _erasesRuntimeBound;
     bool _sourceContinuationPending;
 
     GenericRepresentationPolicy(IReadOnlyDictionary<string, string> aliases,
-        ReferenceMetadataIndex references, bool sourceOwned)
+        ReferenceMetadataIndex references, bool sourceOwned, Func<TypeNode, bool> erasesRuntimeBound = null)
     {
         _referenceAliases = aliases;
         _references = references;
         _sourceContinuationPending = sourceOwned;
+        _erasesRuntimeBound = erasesRuntimeBound;
     }
 
     public GenericRepresentationPolicy(IReadOnlyDictionary<string, string> aliases,
@@ -207,6 +209,11 @@ sealed partial class GenericRepresentationPolicy
         (classBound.DeclarationAssembly != null || !_localOwners.Contains(classBound.Name)) &&
         _references?.ResolvesToCoreType(classBound.Name, classBound.DeclarationAssembly) == true;
 
+    // A source constraint can survive in metadata without belonging to the
+    // shipped callable's proof frame. Classify roles using the selected CLR
+    // representation, without changing the constraint emitted in either image.
+    internal bool IsMethodProofBound(TypeNode bound) => _erasesRuntimeBound?.Invoke(bound) != true;
+
     // An entry cannot know which native application its next implementation
     // will construct. A projected value can be unrelated to its nominal class
     // witness. Even a single storage-safe interface can require a material
@@ -215,6 +222,7 @@ sealed partial class GenericRepresentationPolicy
     {
         bool InterfaceProof(TypeNode.Fqn bound)
         {
+            if (!IsMethodProofBound(bound)) return false;
             var facts = StorageOwner(bound);
             var isInterface = bound.DeclarationAssembly != null || facts.Alias != null
                 ? _references?.PhysicalOwnerDefinition(bound)?.IsInterface == true
@@ -224,7 +232,7 @@ sealed partial class GenericRepresentationPolicy
         }
         foreach (var constraint in constraints)
         {
-            if (StorageConstraint(constraint) is not TypeNode.Fqn bound) continue;
+            if (!IsMethodProofBound(constraint) || StorageConstraint(constraint) is not TypeNode.Fqn bound) continue;
             if (FBoundStarProjectionErasure.IsReferenceRoot(bound, _references) || AdmitsValueArgument(bound))
                 continue;
             var nominal = IsNominalStorageBound(bound);
@@ -289,9 +297,9 @@ sealed partial class GenericRepresentationPolicy
         if (rows.Any(row => row.Erased)) parameter.ErasedInnerConstraints = rows.Where(row => row.Erased).Select(row => row.Bound).ToArray();
     }
 
-    // Inferred storage evidence is part of the callable ABI. It must be usable
-    // both here and in another DLL forwarding its own open storage parameter.
-    bool CanReferenceStorageProof(TypeNode proof)
+    // Published compiler-derived contracts must be usable by clients in
+    // another assembly, including the arguments of a constructed type.
+    internal bool CanReferenceStorageProof(TypeNode proof)
     {
         var accessible = true;
         BirGraphNameFields.VisitTypeNodes(proof, node => {
@@ -552,14 +560,15 @@ sealed partial class GenericRepresentationPolicy
         """));
         NullableRepresentationMaterialization.Apply(new[] { root }, _ => false, policy: policy);
         var choose = root.Methods.Value[0];
-        if (choose.TypeParams.Value.Length != 2
+        if (choose.TypeParams.Value.Length != 3
+            || !choose.NullableRepresentationFrame.Value.ElementIndices.SequenceEqual([0])
             || choose.Ret.Value != new TypeNode.Tv("method", 1)
             || choose.Params.Value[0].Type.Value != new TypeNode.Array(new TypeNode.Tv("method", 0))
             || choose.Params.Value[1].Type.Value is not TypeNode.Fqn { Args: { } mapArguments }
             || mapArguments[1] != new TypeNode.Tv("method", 0))
             throw new InvalidOperationException("Binding policy changed a native array or map element's canonical representation");
         var arguments = ((BirCallStatic)((BirExpressionStatement)root.Methods.Value[1].Body.Value[0]).Expr.Value).TypeArgs.Value;
-        if (arguments.Length != 2 || arguments.Any(argument => argument is not TypeNode.Fqn { Name: "kotlin.collections.Collection" }))
+        if (arguments.Length != 3 || arguments.Any(argument => argument is not TypeNode.Fqn { Name: "kotlin.collections.Collection" }))
             throw new InvalidOperationException("Frame expansion changed a collection's source declaration identity");
 
         var sourceOverride = new TypeNode.Fqn("Outer.Inner", new TypeNode[] { new TypeNode.Tv("type", 0) });

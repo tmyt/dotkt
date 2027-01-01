@@ -1,44 +1,109 @@
 global using FileBirMessagePack = DotKt.Bir.Lowering.BirGraphMessagePack<DotKt.Bir.Lowering.FileBirLeafLayout>;
 global using EmbeddedBirMessagePack = DotKt.Bir.Lowering.BirGraphMessagePack<DotKt.Bir.Lowering.EmbeddedBirLeafLayout>;
 using System.Text.Json;
+using DotKt.Cir;
+using DotKt.Toolchain;
 using MessagePack;
 
 namespace DotKt.Bir.Lowering;
 
 // In a published executable, a producer-local definition uses its metadata
-// token and a selected private stdlib definition uses its portable key.
-// Foreign definitions, literals and splice-local declarations are unchanged.
+// token, a foreign one a MemberRef and a private stdlib one a portable key.
+// Literals and splice-local declarations are unchanged.
 internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayout
 {
     internal static readonly BirGraphMessagePack<TLayout> Plain = new();
-    readonly Guid? _module;
-    readonly DefinitionOperands? _operands;
-    readonly IReadOnlyDictionary<string, string>? _definitions;
-    readonly StdlibDefinitionScope _stdlibDefinitions;
+    // Only the final writer and DLL importer cross the published boundary.
+    // Other embedded graphs are transient spools for the owning passes.
+    readonly bool PublishedBody;
+    TypeNode ReadType(ref MessagePackReader reader, bool frozen = false) =>
+        PublishedBody ? TypeNodeMessagePack.ReadBody(ref reader) :
+        frozen ? TLayout.ReadType(ref reader) : TypeNodeMessagePack.Read(ref reader);
 
-    internal BirGraphMessagePack(Guid? module = null, StdlibDefinitionScope stdlibDefinitions = null) =>
-        (_module, _stdlibDefinitions) = (module, stdlibDefinitions);
-    internal BirGraphMessagePack(IReadOnlyDictionary<string, string> definitions, StdlibDefinitionScope stdlibDefinitions)
+    void WriteType(ref MessagePackWriter writer, TypeNode type, int depth, bool frozen = false)
     {
+        if (PublishedBody) TypeNodeMessagePack.WriteBody(ref writer, type, depth);
+        else if (frozen) TLayout.WriteType(ref writer, type, depth);
+        else TypeNodeMessagePack.Write(ref writer, type, depth);
+    }
+
+    readonly Guid? _module;
+    readonly DefinitionOperands _operands;
+    readonly IReadOnlyDictionary<string, string> _definitions;
+    readonly DefinitionImports _imports;
+    readonly DefinitionPublication _publication;
+
+    internal BirGraphMessagePack(Guid? module = null, DefinitionImports imports = null, bool privateAdapter = false) =>
+        (_module, _imports, PublishedBody) = (module, imports, module.HasValue && !privateAdapter);
+    internal BirGraphMessagePack(IReadOnlyDictionary<string, string> definitions, DefinitionPublication publication, bool privateAdapter = false)
+    {
+        PublishedBody = !privateAdapter;
         _definitions = definitions;
-        _operands = StdlibDefinitionScope.PublicationOperands(definitions, stdlibDefinitions);
-        _stdlibDefinitions = stdlibDefinitions;
+        _operands = DefinitionPublication.PublicationOperands(definitions, publication);
+        _publication = publication;
     }
 
     string ReadDefinition(ref MessagePackReader reader) =>
-        StdlibDefinitionScope.Resolve(DefinitionOperands.ReadSelected(ref reader, _module), _stdlibDefinitions);
+        DefinitionImports.Resolve(DefinitionOperands.ReadSelected(ref reader, _module), _imports);
 
     void WriteDefinition(ref MessagePackWriter writer, string id) =>
         DefinitionOperands.WriteSelected(ref writer, new(id), _operands);
 
+    string ReadNativeKey(ref MessagePackReader reader) =>
+        reader.NextMessagePackType == MessagePackType.Binary
+            ? _imports.Members.NativeKey(ReadDefinition(ref reader))
+            : IrMessagePack.ReadString(ref reader);
+
+    void WriteNativeKey(ref MessagePackWriter writer, string key)
+    {
+        if (_operands != null && RawSignatureTypeProvider<object>.IsDefinitionReference(key))
+            WriteDefinition(ref writer, RawSignatureTypeProvider<object>.SelectedDefinition(key));
+        else IrMessagePack.WriteString(ref writer, key);
+    }
+
     internal void Publish(BirOpaqueBytes bytes, BirGraphValue body)
     {
+        // The detached inline envelope binds arguments. It is not another
+        // declaration of the public method or its lowered parameter slots.
+        if (body is BirInlinePayload envelope)
+        {
+            if (envelope.Params.HasValue)
+                envelope.Params = envelope.Params.Value.Select(p => {
+                    var formal = new BirParameter { Name = p.Name, Binding = p.Binding, Type = p.Type, Default = p.Default };
+                    if (p.Attrs.OrEmpty().SingleOrDefault(DefaultBirCarrier.IsDefault) is { } attr)
+                        formal.DefaultBir = DefaultBirCarrier.Unpack(attr);
+                    return formal;
+                }).ToArray();
+        }
         // A saved inline body can itself own parameters with opaque defaults.
         body.Visit(node => {
+            // The containing payload already selects its lifts, including
+            // those in default expressions. Placement belongs to the splice.
+            if (PublishedBody && node is BirFunctionDeclaration lift)
+            {
+                lift.PayloadLift = default;
+                lift.DeclarationSourceName = default;
+            }
+            if (PublishedBody && node is BirClosureDefinition closure)
+            {
+                closure.OuterTypeParamCount = default;
+                closure.OuterTypeParamOffset = default;
+            }
+            // Native-location marks belong to this graph's address walk.
+            // A consumer uses the selected field and the address operation
+            // in its own RefreshPhysicalNativeLocations after expansion.
+            if (PublishedBody && node is BirFieldGet field)
+                field._nativeLocation = field._nativeFieldAddress = default;
+            if (PublishedBody && node is BirStaticFieldGet storage)
+                storage._nativeLocation = storage._nativeFieldAddress = default;
             if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
-                new EmbeddedBirMessagePack(_definitions!, _stdlibDefinitions).Publish((BirOpaqueBytes)attribute.Args.Value[2],
+            {
+                attribute.LocalCtorIndex = default;
+                new EmbeddedBirMessagePack(_definitions!, _publication).Publish(ExecutableBirCodec.Content(attribute),
                     (BirGraphValue)DefaultBirCarrier.Decode(attribute));
+            }
         });
+        if (PublishedBody) CallEvalLowering.PublishPlanIds(body);
         var writer = new MessagePackWriter(_operands!.Output);
         if (body is BirInlinePayload inline) WriteBirInlinePayload(ref writer, inline, 0);
         else if (body is BirConstructorAdapterPayload adapter) WriteBirConstructorAdapterPayload(ref writer, adapter, 0);

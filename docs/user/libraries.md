@@ -138,6 +138,37 @@ needed to inline `greet` into the app. This small example deliberately uses
 `inline` to exercise that path. Kotlin may warn that inlining a function
 this simple is unlikely to improve performance.
 
+## Expose a member indexer to C#
+
+Eligible public instance `operator fun get` and `operator fun set` on Kotlin
+classes and interfaces can also be used as ordinary C# indexers. No C# 15
+extension support is needed:
+
+```kotlin
+class Box {
+    private val values = IntArray(2)
+    operator fun get(index: Int): Int = values[index]
+    operator fun set(index: Int, value: Int) { values[index] = value }
+}
+```
+
+```csharp
+var box = new Box();
+box[1] = 42;
+Console.WriteLine(box[1]); // 42
+```
+
+A getter alone exposes a read-only indexer. A get/set pair shares an indexer
+only when both are declared on the same type and their index and value types
+match. An override still dispatches through the inherited indexer. The original
+methods and their CLR names are unchanged. Generic methods and operators that
+need extra context arguments or suspend are not indexers.
+
+Default indexed properties and ordinary `Item` properties can coexist. The
+indexer's generated accessors have their own CLR names. Avoid choosing those
+synthetic names with `@ClrName`: an exact signature collision preserves the
+explicitly named method and can change the generated accessor's binary name.
+
 ## Expose an extension indexer to C# 15
 
 Declare the operators at the top level in your Kotlin library:
@@ -199,6 +230,13 @@ library. Declare your own dependencies with `PackageReference`, and do not mark
 one private if consumers need it to compile or run. When retesting a changed
 package, increment its version and update the reference so an existing NuGet
 cache cannot select the old package with the same ID and version.
+
+For a build, pin `DotKt.Sdk` and, if used, `DotKt.Sdk.Mpp` to the same version.
+The SDK selects an exact private Toolchain and checks the resolved standard
+library for each target, including direct references and the runtime copy.
+If the build reports `DOTKTSDK003` or `DOTKTSDK004`, align the SDK pins, remove
+conflicting overrides or direct references, and restore. Do not pin the
+runtime to an exact version in a library package: its dependency is a minimum.
 
 Cross-target use within one DotKt SDK release does not imply binary
 compatibility across DotKt releases. Kotlin consumers need the compiler metadata

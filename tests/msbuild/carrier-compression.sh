@@ -165,8 +165,8 @@ if [[ "$sdk" != Microsoft.NET.Sdk ]]; then
 	build producer-Release "$producer" -c Release
 	dotnet "$work/inspector/Inspector.dll" "$release_dll" > "$work/carriers-Release.json"
 	jq -e '.encoding == "deflate" and
-		any(.carriers[]; .name == "KotlinBodyAttribute" and .index == -1 and .codec == "bir-msgpack+deflate/1") and
-		any(.carriers[]; .name == "KotlinBodyAttribute" and .index == 0 and .codec == "bir-msgpack+deflate/1")' \
+		any(.carriers[]; .name == "KotlinBodyAttribute" and .index == -1 and .encoding == "deflate") and
+		any(.carriers[]; .name == "KotlinBodyAttribute" and .index == 0 and .encoding == "deflate")' \
 		"$work/carriers-Release.json" >/dev/null
 	grep -Fxq 'release=true' "$work/producer/obj/Release/net10.0/dotkt-backend-inputs.txt"
 	consume bin/Release/net10.0 consumer-release-implementation
@@ -182,7 +182,6 @@ done
 python3 - "$work" <<'PY'
 import base64,collections,json,pathlib,sys,zlib
 p=pathlib.Path(sys.argv[1])
-formats={'KotlinDotKtAbiAttribute':'dotkt-abi','KotlinBodyAttribute':'bir-msgpack'}
 modules=[]
 def read(configuration):
     image=json.loads((p/('carriers-'+configuration+'.json')).read_text())
@@ -194,32 +193,31 @@ def read(configuration):
     assert records, 'no real DLL carriers inspected'
     for record in records:
         raw=base64.b64decode(record['content'])
-        kind=formats[record['name']]
-        if record['codec']==kind+'+deflate/1':
+        if record['encoding']=='deflate':
             decoder=zlib.decompressobj(wbits=-15)
             raw=decoder.decompress(raw)+decoder.flush()
             assert decoder.eof and not decoder.unused_data, 'not one complete raw DEFLATE stream'
-        else: assert record['codec']==kind+'/1', record['codec']
+        else: assert record['encoding']=='plain', record['encoding']
         record['raw']=raw
     return records
 debug,release=read('Debug'),read('Release')
-assert all(r['codec']==formats[r['name']]+'/1' for r in debug), 'Debug performed carrier compression'
+assert all(r['encoding']=='plain' for r in debug), 'Debug performed carrier compression'
 # CarrierTransportTests checks large ABI records. These are real, small lowering deltas.
-assert any(r['name']=='KotlinDotKtAbiAttribute' and len(r['raw'])<128 and r['codec']=='dotkt-abi/1' for r in release), 'small ABI record should stay raw'
+assert any(r['name']=='KotlinDotKtAbiAttribute' and len(r['raw'])<128 and r['encoding']=='plain' for r in release), 'small ABI record should stay raw'
 for index in (-1, 0):
-    assert any(r['name']=='KotlinBodyAttribute' and r['index']==index and r['codec']=='bir-msgpack+deflate/1' for r in release), index
-assert any(r['name']=='KotlinBodyAttribute' and r['index']>=0 and len(r['raw'])<128 and r['codec']=='bir-msgpack/1' for r in release), 'small default lost fallback'
+    assert any(r['name']=='KotlinBodyAttribute' and r['index']==index and r['encoding']=='deflate' for r in release), index
+assert any(r['name']=='KotlinBodyAttribute' and r['index']>=0 and len(r['raw'])<128 and r['encoding']=='plain' for r in release), 'small default lost fallback'
 identity=lambda rows: collections.Counter((r['name'],r['target'],r['method'],r['slotOwner'],r['index'],r['raw']) for r in rows)
 assert identity(debug)==identity(release), 'Release transport changed logical payload bytes'
 for configuration,implementation in (('Debug',debug),('Release',release)):
     reference=read(configuration+'-ref')
     assert identity(reference)==identity(implementation), 'reference body stripping changed carrier payloads'
-    assert [r['codec'] for r in reference]==[r['codec'] for r in implementation], 'reference body stripping changed codecs'
+    assert [r['encoding'] for r in reference]==[r['encoding'] for r in implementation], 'reference body stripping changed carrier framing'
 assert len(set(modules))==1, 'transport changed FIR declarations or selected rows'
 for configuration in ('Debug','Release'):
     manifest=(p/'producer/obj'/configuration/'net10.0/dotkt-backend-inputs.txt').read_text().splitlines()
     assert ('release=true' if configuration=='Release' else 'release=false') in manifest, 'target configuration was not forwarded'
-print('PASS actual DLL codecs, raw DEFLATE, small fallback, identical logical BIR and target configuration')
+print('PASS actual DLL framing, raw DEFLATE, small fallback, identical logical BIR and target configuration')
 PY
 # Check semantic deltas once, on the ordinary image. The transport matrix
 # above establishes the same logical records in the other three images.
@@ -238,15 +236,14 @@ for configuration in Release Debug Release; do
 import json,sys
 records=json.load(open(sys.argv[1]))['carriers']
 if sys.argv[2]=='Release':
-    assert any(r['codec']=='bir-msgpack+deflate/1' for r in records), 'Release build reused Debug transport'
+    assert any(r['name']=='KotlinBodyAttribute' and r['encoding']=='deflate' for r in records), 'Release build reused Debug transport'
 else:
-    assert records and all('+deflate' not in r['codec'] for r in records), 'Debug build reused Release transport'
+    assert records and all(r['encoding']=='plain' for r in records), 'Debug build reused Release transport'
 PY
 done
-# Make the two TypeDef tables differ even when this fixture needs no body-only carrier.
-# Re-emit the Release CIR, prepending one implementation-only type before the linked declarations.
+# Move every linked definition table in just the implementation image.
 ilemit="$(dotnet msbuild "$producer" -getProperty:DotKtIlEmit -nologo)"
-echo "REPLAY shifted Release TypeDef rows with standalone ilemit"
+echo "REPLAY shifted Release TypeDef, MethodDef and FieldDef rows with standalone ilemit"
 python3 - "$work" "$ilemit" <<'PY'
 import base64,json,pathlib,struct,subprocess,sys,zlib
 p=pathlib.Path(sys.argv[1]).resolve()
@@ -254,7 +251,10 @@ out=p/'shifted'
 out.mkdir(exist_ok=True)
 shift=out/'shift.cir.json'
 shift.write_text(json.dumps(dict(fileClass='Shift',fields=[],methods=[],types=[
-    dict(kind='interface',name='Shift.Only',abstract=True,implementationOnly=True,fields=[],methods=[])])))
+    dict(kind='class',name='Shift.Only',abstract=True,implementationOnly=True,
+         fields=[dict(name='state',type=dict(t='fqn',name='System.Int32'),vis='private')],
+         methods=[dict(name='run',params=[],ret=dict(t='fqn',name='System.Void'),body=[],
+                       vis='public',static=False,override=False,virtual=True,abstract=True)])])))
 inputs=sorted((p/'export/Release').glob('*.cir.json'))
 obj=p/'producer/obj/Release/net10.0'
 def refs(kind): return ';'.join((obj/f'replay-{kind}-refs.txt').read_text().splitlines())
@@ -265,12 +265,23 @@ def read(name):
     data=json.loads(subprocess.check_output(['dotnet',p/'inspector/Inspector.dll',out/name]))
     return zlib.decompress(base64.b64decode(data['module']),-15)
 ref=read('ref.dll')
+impl=read('producer.dll')
 expected=bytearray(ref)
 resource,=[r for f in inputs for r in json.loads(f.read_text()).get('linkedResources',[]) if r['name']=='DotKt.KotlinMetadata']
+moved=set()
 for offset in resource['tokenOffsets']:
     token,=struct.unpack_from('<I',ref,offset)
-    if token>>24==2: struct.pack_into('<I',expected,offset,token+1)
-assert ref!=expected and read('producer.dll')==expected, 'resource did not use each image’s TypeDef rows'
+    actual,=struct.unpack_from('<I',impl,offset)
+    assert token>>24==actual>>24
+    if token!=actual: moved.add(token>>24)
+    # The inspector below follows both operands. File-facade members can
+    # precede the inserted type, so not all tokens move by the same amount.
+    struct.pack_into('<I',expected,offset,actual)
+assert moved=={2,4,6} and impl==expected, 'expected only relocated token sites in all three definition tables'
 PY
+# Match exposed operations, not MethodDef/TypeDef ordinals. A runtime-only
+# definition in the shifted image is not an additional reference obligation.
+dotnet "$work/abi-inspector/CompanionMetadataInspector.dll" --compare-roles \
+	"$work/shifted/ref.dll" "$work/shifted/producer.dll"
 consume bin/Release/net10.0 consumer-release-implementation
 consume obj/Debug/net10.0/ref consumer-debug-reference

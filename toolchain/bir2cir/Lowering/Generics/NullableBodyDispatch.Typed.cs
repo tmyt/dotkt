@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using Role = DotKt.Bir.NullableRepresentationFrame.Role;
 
 // Source slots at and after CapturedOwnerStart belong to the lexical
 // TypeDef. A lifted body binds them on a method, but callers cannot choose
@@ -20,14 +21,14 @@ static partial class NullableBodyDispatch
         // Hoist the whole lexical owner frame if the body needs an extra
         // owner companion. A receiver and its invariant arguments must use
         // the same binder; a constraint between two binders is not identity.
-        var ownerSlots = bodyDemand.Type.Except(ownerFrame.NullableIndices).Order().ToArray();
+        var ownerSlots = bodyDemand.Missing("type", ownerFrame).ToArray();
         var lift = ownerSlots.Length != 0;
         var inputs = lift ? entryFrame.Concat(ownerFrame) : entryFrame;
         var indices = roles.ToDictionary(role => role, role => inputs.Companions
             .Where(slot => slot.Representation == role).Select(slot => slot.SourceIndex).ToList());
-        var missing = roles.SelectMany(role => bodyDemand.For("method", role).Except(indices[role])
-            .OrderBy(index => index).Select(index => (Index: index, Role: role)))
-            .Concat(ownerSlots.Select(i => (Index: entryFrame.SourceArity + i, Role: NullableRepresentationFrame.Role.Nullable)))
+        var missing = bodyDemand.Missing("method", entryFrame)
+            .Select(slot => (Index: slot.SourceIndex, Role: slot.Representation))
+            .Concat(ownerSlots.Select(slot => (Index: entryFrame.SourceArity + slot.SourceIndex, Role: slot.Representation)))
             .ToArray();
         if (missing.Length == 0) return;
         // The body moves through a chain of private helpers. Suspension belongs
@@ -130,7 +131,13 @@ static partial class NullableBodyDispatch
                 if (suspend) call.SuspendCall = true;
                 return call;
             }
-            if (role is NullableRepresentationFrame.Role.Storage or NullableRepresentationFrame.Role.NullableStorage)
+            bool Declared(Role representation) => inputs.Companions.Contains(new(index, representation));
+            if (role == Role.NullableStorage && Declared(Role.Storage))
+            {
+                current.Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(
+                    SelectRepresentation(references, Role.Nullable, Supply(index, Role.Storage), current.Ret.Value, Call)) } };
+            }
+            else if (role is Role.Storage or Role.NullableStorage)
             {
                 var call = Call(new TypeNode.Fqn("object"));
                 if (role == NullableRepresentationFrame.Role.Storage && finishStorage != null)
@@ -139,32 +146,30 @@ static partial class NullableBodyDispatch
                     // witness only if the private helper actually needs a physical proof.
                     var variable = new TypeNode.Tv("method", index);
                     var slot = targetFrame.Variable(variable, role).I;
+                    var ordinary = Supply(index, Role.Ordinary);
                     finishStorage(() => {
                         if (target.TypeParams.Value[slot].Constraints.OrEmpty().Length != 0)
-                            ((BirGraphValue)call).ApplicationTypeArguments.Value[slot] = currentFrame.Variable(variable, NullableRepresentationFrame.Role.Ordinary);
+                            ((BirGraphValue)call).ApplicationTypeArguments.Value[slot] = ordinary;
                     });
                 }
                 current.Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(call) } };
             }
             else
             {
-                var ordinary = Supply(index, NullableRepresentationFrame.Role.Ordinary);
-                IBirExpression representation;
-                if (role is NullableRepresentationFrame.Role.NonNullElement && currentFrame.ElementIndices.Contains(index)
-                    && currentFrame.NonNullIndices.Contains(index))
-                {
-                    // For T = Int? recover Int32, not the boxed T. For a
-                    // constructed reference retain the caller's element face.
-                    var qualified = Supply(index, NullableRepresentationFrame.Role.NonNull);
-                    representation = ValueOrReference(references, current.Ret.Value, qualified,
-                        Call(qualified), Call(Supply(index, NullableRepresentationFrame.Role.Element)));
-                }
-                else if (role is NullableRepresentationFrame.Role.NullableElement && currentFrame.ElementIndices.Contains(index))
-                    representation = SelectRepresentation(references, NullableRepresentationFrame.Role.Nullable,
-                        Supply(index, NullableRepresentationFrame.Role.Element), current.Ret.Value, Call);
-                else representation = SelectRepresentation(references, role, ordinary, current.Ret.Value, Call);
+                var ordinary = Supply(index, Role.Ordinary);
+                var qualifiedFromElement = role == Role.NonNullElement && Declared(Role.NonNull) && Declared(Role.Element);
+                var nullableFromElement = role == Role.NullableElement && Declared(Role.Element);
+                var witness = nullableFromElement ? Supply(index, Role.Element) : ordinary;
+                var erased = !nullableFromElement && role is (Role.Element or Role.NullableElement) && Declared(Role.Storage)
+                    ? Supply(index, Role.Storage) : null;
                 current.Body = new IBirStatement[] { new BirReturn {
-                    Value = OptionalField<IBirExpression>.Of(representation),
+                    // For Kotlin T = Int? the non-null component is Int32;
+                    // constructed references keep the caller's element face.
+                    Value = OptionalField<IBirExpression>.Of(qualifiedFromElement
+                        ? ValueOrReference(references, current.Ret.Value, Supply(index, Role.NonNull),
+                            Call(Supply(index, Role.NonNull)), Call(Supply(index, Role.Element)))
+                        : SelectRepresentation(references, nullableFromElement ? Role.Nullable : role,
+                            witness, current.Ret.Value, Call, erased)),
                 } };
             }
         }
@@ -202,21 +207,24 @@ static partial class NullableBodyDispatch
         };
 
     internal static IBirExpression SelectRepresentation(ReferenceMetadataIndex references, NullableRepresentationFrame.Role role,
-        TypeNode ordinary, TypeNode result, Func<TypeNode, IBirExpression> call)
+        TypeNode ordinary, TypeNode result, Func<TypeNode, IBirExpression> call, TypeNode erased = null)
     {
-        if (role == NullableRepresentationFrame.Role.Nullable)
-            return ValueOrReference(references, result, ordinary, call(new TypeNode.Fqn("object")), call(ordinary));
-        var token = new BirClassReference { Type = ordinary };
+        BirClassReference Token() => new() { Type = ordinary };
         var boolean = new TypeNode.Fqn("kotlin.Boolean");
-        IBirExpression box = LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt", "kotlinNeedsErasedListElement",
+        IBirExpression NeedsErasure(bool nullable) => LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt", "kotlinNeedsErasedListElement",
             new TypeNode.Fn(false, boolean, [new TypeNode.Fqn("kotlin.Any"), boolean]),
             new TypeNode.Fqn("System.Boolean"), [new TypeNode.Fqn("System.Object"), new TypeNode.Fqn("System.Boolean")],
-            token, new BirConstant { Type = boolean,
-                Value = new BirLiteral.BooleanLiteral(role == NullableRepresentationFrame.Role.NullableElement) });
-        return new BirConditional {
-            Type = result, Cond = OptionalField<IBirExpression>.Of(box),
-            Then = OptionalField<IBirExpression>.Of(call(new TypeNode.Fqn("object"))),
-            Else = OptionalField<IBirExpression>.Of(call(ordinary)),
+            Token(), new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(nullable) });
+        BirConditional Choose(IBirExpression test, IBirExpression yes, IBirExpression no) => new() {
+            Type = result, Cond = OptionalField<IBirExpression>.Of(test),
+            Then = OptionalField<IBirExpression>.Of(yes), Else = OptionalField<IBirExpression>.Of(no),
         };
+        var obj = new TypeNode.Fqn("object");
+        if (role == Role.Nullable) return ValueOrReference(references, result, ordinary, call(obj), call(ordinary));
+        // A declared storage witness supplies Kotlin constructed references.
+        // A nullable value element still boxes, even if that witness is a value type.
+        if (role == Role.NullableElement && erased != null)
+            return Choose(NeedsErasure(false), call(erased), ValueOrReference(references, result, ordinary, call(obj), call(ordinary)));
+        return Choose(NeedsErasure(role == Role.NullableElement), call(erased ?? obj), call(ordinary));
     }
 }

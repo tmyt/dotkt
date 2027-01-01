@@ -112,16 +112,17 @@ sealed partial class Emitter
         {
             var parameters = new[] { Bcl("System.String"), Bcl("System.String") };
             // member-lookup-residual: physical assembly metadata selected by the build driver or stdlib emission mode.
-            var ctor = Bcl("System.Reflection.AssemblyMetadataAttribute").GetConstructor(parameters);
+            var ctor = Bcl(AssemblyAbiProfile.AttributeName).GetConstructor(parameters);
             void Metadata(string key, string value) => SetAttribute(ab.SetCustomAttribute, ctor, parameters, key, value);
             if (_stdlibAssembly)
-            {
-                Metadata("DotKt.Compiler", "metadata-v1");
                 Metadata("DotKt.LibraryKind", "stdlib");
-            }
             if (_assemblyMetadata != null)
                 foreach (var (key, value) in _assemblyMetadata.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    if (key is AssemblyAbiProfile.OriginKey or AssemblyAbiProfile.ProfileKey)
+                        throw new InvalidOperationException($"Assembly metadata '{key}' is reserved for the compiler");
                     Metadata(key, value);
+                }
         }
         _mod = ab.DefineDynamicModule(_asmName);
         // #71 S2: DotKt.Runtime.CompilerServices.* carrier classes are ordinary CIR type declarations. Standard
@@ -449,6 +450,7 @@ sealed partial class Emitter
                 }
         T("save: writing PE");
         Save(ab, entry, localAssemblyAttrs, files.SelectMany(file => file.LinkedResources.OrEmpty()).ToArray(),
+            files.SelectMany(file => file.DefinitionReferences.OrEmpty()),
             implementationDefinitions, mergedFrom, debug);
         T("save: done");
     }
@@ -681,6 +683,7 @@ sealed partial class Emitter
         // A synthesized event accessor (add_/remove_/raise_<E>, §4.2) is `specialname` (the ECMA-335 event-accessor
         // convention) so the emitted `.event` is a clean reflectable member. bir2cir stamps the flag on the rewritten accessor.
         if (m.SpecialName.OrDefault()) attrs |= MethodAttributes.SpecialName;
+        if (m.HideBySig.OrDefault()) attrs |= MethodAttributes.HideBySig;
 
         // Coroutine bridges and cold entries arrive as ordinary CIR methods.
         // The Kotlin `suspend` modifier itself does not reach CIR.
@@ -745,7 +748,7 @@ sealed partial class Emitter
 
     // Define a type's constructors from its CIR (idempotent). Normally runs in pass 3, but BuildAttribute pulls it EARLY when
     // stamping a param/method attribute whose attribute type is emitted in THIS assembly (e.g. the generated
-    // `KotlinBodyAttribute(int,string,byte[])` on a defaulted parameter). Pass 3 declares members type-by-type,
+    // `KotlinBodyAttribute(int,byte[])` on a defaulted parameter). Pass 3 declares members type-by-type,
     // so an attribute on an earlier type may need a constructor declared by a later type. Defining constructors
     // on demand makes that exact constructor available at its first use. Interfaces/enums/file classes have no CIR ctors.
     void EnsureCtorsDefined(TypeInfo ti)
@@ -865,12 +868,12 @@ sealed partial class Emitter
             if (!reserved.Add(resource.Name))
                 throw new InvalidOperationException($"Duplicate compiler resource '{resource.Name}'");
             var bytes = LinkTokens(resource.Bytes, resource.TokenKeys, resource.TokenOffsets, rows);
-            var compressed = resource.TryDeflate ? IrMessagePack.TryDeflate(bytes, 0) : null;
+            var (flag, content) = IrMessagePack.Frame(bytes, resource.TryDeflate);
             metadata.AddManifestResource(ManifestResourceAttributes.Private,
                 metadata.GetOrAddString(resource.Name), default, (uint)data.Count);
-            data.WriteInt32(checked((compressed ?? bytes).Length + 1));
-            data.WriteByte(compressed == null ? (byte)0 : (byte)1);
-            data.WriteBytes(compressed ?? bytes);
+            data.WriteInt32(checked(content.Length + 1));
+            data.WriteByte(flag);
+            data.WriteBytes(content);
             data.Align(8);
         }
         foreach (var resource in _managedResources ?? [])
@@ -890,7 +893,8 @@ sealed partial class Emitter
     }
 
     void Save(PersistedAssemblyBuilder ab, MethodBuilder entry, IReadOnlyList<EncodedAttribute> localAssemblyAttrs,
-        CirLinkedResource[] linked, Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions,
+        CirLinkedResource[] linked, IEnumerable<CirDefinitionReference> references,
+        Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions,
         Dictionary<CirFileDeclaration, List<CirFileDeclaration>> mergedFrom, IlEmitOptions debug)
     {
         // How much of what these documents carry this build put through the parity check. A measurement, not
@@ -899,6 +903,7 @@ sealed partial class Emitter
         WriteExactMethodImpls(metadata);
         var rows = linked.Length != 0 || _linkedAttributes.Count != 0
             ? EmittedRows().ToDictionary(row => row.Key, row => row.Token, StringComparer.Ordinal) : null;
+        if (rows != null) WriteLinkedDefinitionReferences(metadata, references, rows);
         WriteLinkedAttributes(metadata, rows);
         foreach (var attribute in localAssemblyAttrs)
             metadata.AddCustomAttribute(MetadataTokens.EntityHandle(0x20000001),

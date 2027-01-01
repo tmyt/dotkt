@@ -260,6 +260,15 @@ def wire_fields(shapes, name, fields):
     return fields
 
 
+def target_shape_states(fields, case):
+    return {
+        field: ("absent" if case["properties"].get(field) is False else
+                "required" if field in case["required"] else
+                "optionalNull" if is_nullable(value) else "optional")
+        for field, value in fields if field != "kind"
+    }
+
+
 def outputs(root, definitions):
     shapes = compose_shapes(definitions)
     physical_profile = definitions["birFileDeclaration"]["x-dotkt-model"]["physicalProjection"]
@@ -660,14 +669,13 @@ def outputs(root, definitions):
             for case in shape["oneOf"]:
                 label = json.dumps(case["properties"]["kind"]["const"])
                 tests = []
-                for field, value in fields:
-                    if field == "kind": continue
+                for field, state in target_shape_states(fields, case).items():
                     prop = member(field)
-                    if case["properties"].get(field) is False:
+                    if state == "absent":
                         tests.append(f"!{prop}.IsPresent")
-                    elif field in case["required"]:
+                    elif state == "required":
                         tests.append(f"{prop}.HasValue")
-                    elif not is_nullable(value):
+                    elif state == "optional":
                         tests.append(f"!{prop}.IsNull")
                 model += [f"        {label} => " + " && ".join(tests) + ","]
             model += ["        _ => false,", "    };"]

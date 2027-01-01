@@ -95,11 +95,11 @@ static partial class OpaqueCarrierTypeBinding
             {
                 if (payloadTypes.Count > 0 && method.InlineBir.HasValue && method.InlineBir.Value.Length > 0)
                 {
-                    var payload = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, method.InlineBir.Value);
+                    var payload = ExecutableBirCodec.ReadInline(method.InlineBir.Value);
                     classifiers?.Publish(payload);
                     BindExecutablePayload(payload, payloadTypes, publishField: publishField);
                     DeclarationSelectionCustody.Publish(payload, $"inline payload of {method.Name.OrDefault()}");
-                    method.InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, payload);
+                    method.InlineBir = ExecutableBirCodec.EncodeInline(payload);
                 }
                 if (physical.Count > 0) method.SuspendResult = Map(method.SuspendResult, Local);
             }
@@ -147,7 +147,7 @@ static partial class OpaqueCarrierTypeBinding
                 value.MethodTypeParameterBoundsPre = Map(value.MethodTypeParameterBoundsPre, Bounds);
                 value.NullableGenericRet = Map(value.NullableGenericRet, rewrite); break;
             case BirFunctionDeclaration value:
-                value.MethodTypeParameterBoundsPre = Map(value.MethodTypeParameterBoundsPre, Bounds);
+                value.MethodTypeParameterBoundsPre = Map(value.MethodTypeParameterBoundsPre, b => b.ForPublication(rewrite));
                 value.NullableGenericRet = Map(value.NullableGenericRet, rewrite); break;
             case BirInheritedClassMethod value:
                 value.MethodTypeParameterBoundsPre = Map(value.MethodTypeParameterBoundsPre, Bounds);

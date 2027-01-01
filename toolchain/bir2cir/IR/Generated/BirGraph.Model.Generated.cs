@@ -12358,7 +12358,6 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
 
 internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
 {
-    public OptionalField<int> V { get; set; }
     public OptionalField<string> Fqn { get; set; }
     public OptionalField<string> Owner { get; set; }
     public OptionalField<string> FileClass { get; set; }
@@ -12582,7 +12581,6 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirInlinePayload value
-            && EqualField(V, value.V, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(Fqn, value.Fqn, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Owner, value.Owner, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(FileClass, value.FileClass, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -12601,7 +12599,6 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
     {
         writer.WriteStartObject();
-        WriteOptional(writer, "v", V, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "fqn", Fqn, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "owner", Owner, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "fileClass", FileClass, (writer, value) => { writer.WriteStringValue(value); });
@@ -12622,7 +12619,6 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     internal override JsonObject ToDom(BirLocalBindings.Writer bindings, Action<BirGraphValue, JsonObject>? projected)
     {
         var result = new JsonObject();
-        if (V.IsPresent) result["v"] = V.IsNull ? null : JsonValue.Create(V.Value);
         if (Fqn.IsPresent) result["fqn"] = Fqn.IsNull ? null : JsonValue.Create(Fqn.Value);
         if (Owner.IsPresent) result["owner"] = Owner.IsNull ? null : JsonValue.Create(Owner.Value);
         if (FileClass.IsPresent) result["fileClass"] = FileClass.IsNull ? null : JsonValue.Create(FileClass.Value);
@@ -14128,6 +14124,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     public OptionalField<TypeNode> RetSuspendFnType { get; set; }
     public OptionalField<BirAttribute[]> EntryPointAttrs { get; set; }
     public OptionalField<string> DefinitionKey { get; set; }
+    public OptionalField<bool> HideBySig { get; set; }
     public override OptionalField<string> DeclarationIdentityFact => DeclarationId;
     public override void ConsumeFinalPropertyFacts(Func<string?, string?, bool> hasIdentity)
     {
@@ -14837,7 +14834,8 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             && EqualField(RetNullableFlags, value.RetNullableFlags, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)))
             && EqualField(RetSuspendFnType, value.RetSuspendFnType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(EntryPointAttrs, value.EntryPointAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
+            && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(HideBySig, value.HideBySig, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
     internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
     {
         writer.WriteStartObject();
@@ -14946,6 +14944,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         WriteOptional(writer, "retSuspendFnType", RetSuspendFnType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "entryPointAttrs", EntryPointAttrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "hideBySig", HideBySig, (writer, value) => { writer.WriteBooleanValue(value); });
         writer.WriteEndObject();
     }
     internal override JsonObject ToDom(BirLocalBindings.Writer bindings, Action<BirGraphValue, JsonObject>? projected)
@@ -15056,6 +15055,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (RetSuspendFnType.IsPresent) result["retSuspendFnType"] = RetSuspendFnType.IsNull ? null : TypeNode.Write(RetSuspendFnType.Value);
         if (EntryPointAttrs.IsPresent) result["entryPointAttrs"] = EntryPointAttrs.IsNull ? null : new JsonArray(EntryPointAttrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
         if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
+        if (HideBySig.IsPresent) result["hideBySig"] = HideBySig.IsNull ? null : JsonValue.Create(HideBySig.Value);
         projected?.Invoke(this, result);
         return result;
     }

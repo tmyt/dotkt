@@ -76,20 +76,11 @@ static partial class AliasHelperHoist
         var frame = NullableRepresentationViews.TypeFacts((BirGraphValue)declaration)?.NullableFrame
             ?? new NullableRepresentationFrame(declaration.TypeParams.OrEmpty().Length, Array.Empty<int>());
         TypeNode receiver = null;
-        var inlineValue = declaration.Mods.OrDefault()?.Value.OrDefault() == true;
         var methods = new List<BirFunctionDeclaration>();
         foreach (var method in declaration.Methods.OrEmpty())
         {
-            if (!method.Name.HasValue || method.Static.OrDefault() || !method.Body.HasValue) continue;
-            // An accessor reading erased backing state cannot become a static
-            // helper on the native representation.
-            if (KotlinPropertyAccessors.TryIdentity(method, out _, out _)
-                && method.Body.Value.Any(statement => BodyReadsBackingField((BirGraphValue)statement))) continue;
-            var objectSlot = method.ObjectOverride.OrDefault();
-            // Inline value object slots read their wrapper's erased data field;
-            // neither those nor native-array object slots use this helper ABI.
-            if (UsesNativeArrayObjectSlot(owner, objectSlot) || inlineValue && objectSlot) continue;
-            if (refs.IsRule3Declaration(method.DeclarationId.OrDefault(), new TypeNode.Fqn(declaration.Name.Value)))
+            if (HasReceiverBody(declaration, owner, method)
+                && refs.IsRule3Declaration(method.DeclarationId.OrDefault(), new TypeNode.Fqn(declaration.Name.Value)))
                 methods.Add(HoistMethod(method, declaration.TypeParams.OrDefault(),
                     receiver ??= ReceiverType(declaration.Name.Value, frame, representations)));
         }
@@ -98,6 +89,27 @@ static partial class AliasHelperHoist
             Generated = true, Abstract = false, Vis = "public", Base = OptionalField<TypeNode>.Null,
             Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(),
             Ctors = Array.Empty<BirConstructor>(), Methods = methods.ToArray() };
+    }
+
+    // The source declaration supplies the receiver obligation while building
+    // the reference image. Runtime hoisting also checks its selected row.
+    internal static bool HasSourceReceiver(IBirTypeDeclaration declaration, string owner, BirFunctionDeclaration method) =>
+        method.DeclarationId.HasValue && !method.Abstract.OrDefault() && !method.FakeOverride.OrDefault()
+        && !method.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn {
+            Name: "kotlin.clr.ClrIntrinsic" or "kotlin.clr.ClrProperty" or "kotlin.clr.ClrConv",
+        }) && HasReceiverBody(declaration, owner, method);
+
+    static bool HasReceiverBody(IBirTypeDeclaration declaration, string owner, BirFunctionDeclaration method)
+    {
+        if (!method.Name.HasValue || method.Static.OrDefault() || !method.Body.HasValue) return false;
+        // An accessor reading erased backing state cannot become a static
+        // helper on the native representation.
+        if (KotlinPropertyAccessors.TryIdentity(method, out _, out _)
+            && method.Body.Value.Any(statement => BodyReadsBackingField((BirGraphValue)statement))) return false;
+        var objectSlot = method.ObjectOverride.OrDefault();
+        // Neither inline value nor native-array object slots use this helper ABI.
+        return !UsesNativeArrayObjectSlot(owner, objectSlot)
+            && !(declaration.Mods.OrDefault()?.Value.OrDefault() == true && objectSlot);
     }
 
     static BirFunctionDeclaration HoistMethod(BirFunctionDeclaration source, BirTypeParameter[] ownerParameters,

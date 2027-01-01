@@ -23,7 +23,7 @@ sealed class TypedInlineBirIndex
                     var parameters = method.Params.OrEmpty();
                     var extension = parameters.Length != 0 && parameters[0].Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true;
                     var payload = (BirInlinePayload)new BirInlinePayload {
-                        V = 1, Owner = owner, Fqn = owner + "." + method.Name.Value, FileClass = file.FileClass,
+                        Owner = owner, Fqn = owner + "." + method.Name.Value, FileClass = file.FileClass,
                         Recv = InlinePayloadSelection.ReceiverRole(extension, method.Static.OrDefault()), Static = method.Static.OrDefault(),
                         DeclarationId = method.DeclarationId, TypeParams = method.TypeParams.OrEmpty(), Params = parameters,
                         Ret = method.Ret, Body = method.Body.Value, Lifted = Array.Empty<BirFunctionDeclaration>(),

@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Text.RegularExpressions;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
@@ -48,6 +50,7 @@ static partial class FBoundStarProjectionErasure
 
     internal static void SynthesisSourceSelfTest()
     {
+        SynthesisReferencedBaseContractsSelfTest();
         static void Require(bool value, string message)
         { if (!value) throw new InvalidOperationException("Owning carrier synthesis: " + message); }
         static void Reject(Action action)
@@ -141,7 +144,7 @@ static partial class FBoundStarProjectionErasure
 
             var defaultCarrier = DefaultBirCarrier.Create(1, new BirConstant {
                 Type = text, Value = new BirLiteral.TextLiteral("opaque") });
-            var bytes = ((BirOpaqueBytes)defaultCarrier.Args.Value[2]).Bytes.Value;
+            var bytes = ExecutableBirCodec.Content(defaultCarrier).Bytes.Value;
             var savedBytes = bytes.ToArray();
             var value = new BirParameter { Name = "value", Type = use };
             var method = new BirFunctionDeclaration { Name = "apply", KotlinSourceMember = "authoredApply", DeclarationId = "apply", Ret = use,
@@ -215,9 +218,9 @@ static partial class FBoundStarProjectionErasure
                 && call.Args.Value[0] is BirCast { _exactBridgeCast.Value: true, E.Value: BirLocal }
                 && call.Sig.Value[0] == use && row.FrozenSignature[0] == use && call.SuspendCall.Value
                 && !ReferenceEquals(((TypeNode.Fqn)row.FrozenSignature[0]).Args, use.Args)
-                && ReferenceEquals(((BirOpaqueBytes)defaultCarrier.Args.Value[2]).Bytes.Value, bytes)
+                && ReferenceEquals(ExecutableBirCodec.Content(defaultCarrier).Bytes.Value, bytes)
                 && bytes.AsSpan().SequenceEqual(savedBytes)
-                && !ReferenceEquals(((BirOpaqueBytes)slot.Params.Value[1].Attrs.Value[0].Args.Value[2]).Bytes.Value, bytes),
+                && !ReferenceEquals(ExecutableBirCodec.Content(slot.Params.Value[1].Attrs.Value[0]).Bytes.Value, bytes),
                 "bridge target, exact casts or independent frozen source signature changed");
             var count = root.Types.Value.Length;
             SynthesizeSource(selected, context);
@@ -264,5 +267,48 @@ static partial class FBoundStarProjectionErasure
         }
         finally { OwnerConstrainedMethodLowering.Reset(references); }
         Console.WriteLine("[owning carrier synthesis] self-test OK (source occurrences, proposals/emission, bridge identity, copies and inner factory frame)");
+    }
+
+    static void SynthesisReferencedBaseContractsSelfTest()
+    {
+        var temp = Directory.CreateTempSubdirectory("dotkt-carrier-base-");
+        try
+        {
+            const string scope = "CarrierBaseProbe";
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
+            var module = assembly.DefineDynamicModule(scope);
+            const TypeAttributes face = TypeAttributes.Interface | TypeAttributes.Abstract;
+            var hidden = module.DefineType("HiddenContract", face).CreateType();
+            var hiddenArgument = module.DefineType("HiddenArgument", TypeAttributes.NotPublic).CreateType();
+            var visible = module.DefineType("VisibleContract`1", face | TypeAttributes.Public);
+            visible.DefineGenericParameters("T");
+            var contract = visible.CreateType();
+            var baseType = module.DefineType("ForeignBase", TypeAttributes.Public | TypeAttributes.Abstract);
+            baseType.AddInterfaceImplementation(hidden);
+            baseType.AddInterfaceImplementation(contract.MakeGenericType(hiddenArgument));
+            baseType.AddInterfaceImplementation(contract.MakeGenericType(typeof(string)));
+            baseType.CreateType();
+            var path = Path.Combine(temp.FullName, scope + ".dll");
+            assembly.Save(path);
+            using var references = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, path]);
+            var local = new BirInterfaceDefinition { Name = "LocalContract", Kind = "interface", Vis = "internal" };
+            var direct = new BirInterfaceDefinition { Name = "DirectContract", Kind = "interface", Vis = "internal" };
+            var parent = new BirClassDefinition { Name = "LocalBase", Kind = "class",
+                Base = new TypeNode.Fqn("ForeignBase") { Assembly = scope },
+                Interfaces = new TypeNode[] { new TypeNode.Fqn("LocalContract") } };
+            var child = new BirClassDefinition { Name = "CarrierChild", Kind = "class", Vis = "public",
+                Base = new TypeNode.Fqn("LocalBase"), Interfaces = new TypeNode[] { new TypeNode.Fqn("DirectContract") },
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
+            var root = new BirFileDeclaration { FileClass = "BaseContracts", Types = new IBirTypeDeclaration[] { local, direct, parent, child } };
+            var context = SourceSynthesisTestContext(root, references);
+            var owner = context.Owners["CarrierChild"];
+            SynthesizeSource(owner, context);
+            var inherited = root.Types.Value.Single(t => t.Name.Value == owner.ErasedName).Interfaces.Value.OfType<TypeNode.Fqn>().ToArray();
+            if (!inherited.Any(t => t is { Name: "VisibleContract`1", Args: [TypeNode.Fqn { Name: "System.String" }] })
+                || inherited.Count(t => t.Name == "VisibleContract`1") != 1 || inherited.Any(t => t.Name == "HiddenContract")
+                || !inherited.Any(t => t.Name == "DirectContract") || !inherited.Any(t => t.Name == "LocalContract"))
+                throw new InvalidOperationException("Carrier synthesis copied a non-public reference contract or lost an accessible interface");
+        }
+        finally { temp.Delete(recursive: true); }
     }
 }

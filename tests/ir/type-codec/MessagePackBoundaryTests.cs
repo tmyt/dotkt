@@ -44,8 +44,7 @@ internal static class MessagePackBoundaryTests
         throw new Exception("Malformed current codec data was accepted");
     }
 
-    internal static SourceTypeAlias Read(byte[] data) => BirCarrier.DecodeBody(BirCarrier.MessagePackV1, data,
-        SourceMetadataJson.Read, SourceMetadataMessagePack.Read);
+    internal static SourceTypeAlias Read(byte[] data) => BirCarrier.DecodeBody(data, SourceMetadataMessagePack.Read);
 
     internal static void ExcessiveDepth(JsonNode original)
     {

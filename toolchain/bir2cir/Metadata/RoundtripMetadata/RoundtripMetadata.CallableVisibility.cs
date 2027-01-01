@@ -28,7 +28,7 @@ static partial class RoundtripMetadata
 
     static void LinkRows(BirAttribute binding, string[] keys, DefinitionOperands operands)
     {
-        var bytes = (BirOpaqueBytes)binding.Args.Value[1];
+        var bytes = (BirOpaqueBytes)binding.Args.Value.Single();
         var fixups = operands?.Fixups ?? [];
         for (int i = 0; i < keys.Length; ++i)
             fixups.Add((bytes.Bytes.Value.Length - sizeof(int) * (keys.Length - i), keys[i]));
@@ -65,7 +65,7 @@ static partial class RoundtripMetadata
     static void FinalizeMethodMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, int physicalOwnerArity,
         DeclarationIdentityMetadata identity, bool runtimeMode, MemberPropertyAccessor accessor, string[] inherited = null,
         MethodRole role = MethodRole.Inherited, IReadOnlyDictionary<string, string> definitions = null,
-        IReadOnlySet<string> firLinks = null, StdlibDefinitionScope stdlibDefinitions = null)
+        IReadOnlySet<string> firLinks = null, DefinitionPublication linksToPublish = null)
     {
         if (!runtimeMode)
         {
@@ -174,7 +174,7 @@ static partial class RoundtripMetadata
             else if (inherited != null)
                 facts = facts with { Link = new(role, new byte[sizeof(int) * inherited.Length]), Origin = null };
             var operands = definitions == null || facts.IsEmpty ? null
-                : StdlibDefinitionScope.PublicationOperands(definitions, stdlibDefinitions);
+                : DefinitionPublication.PublicationOperands(definitions, linksToPublish);
             var binding = MemberAttribute(MemberMetadataTarget.Method, facts, arity,
                 new(method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length, physicalOwnerArity, method.Static.OrDefault()), operands);
             if (inherited != null || operands?.Fixups.Count > 0) LinkRows(binding, inherited ?? [], operands);

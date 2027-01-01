@@ -26,8 +26,8 @@ def slot_payloads(sites, inspector, role="exact", *, documents=()):
                if resource["name"] == "DotKt.KotlinMetadata"]
     requests = []
     for attribute, target, method, owner in attributes:
-        assert len(attribute["args"]) == 2, "invalid slot carrier envelope"
-        request = [attribute["args"][0]["value"], attribute["args"][1]["bytes"], target]
+        content, = attribute["args"]
+        request = [content["bytes"], target]
         if target == "Field":
             request.append(owner.get("definitionKey"))
         elif method is not None:
@@ -35,12 +35,12 @@ def slot_payloads(sites, inspector, role="exact", *, documents=()):
                        if value.get("attr", {}).get("name") ==
                        "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute"]
             assert len(records) <= 1, "duplicate declaring identity"
-            codec, content = records[0]["args"] if records else ({}, {})
             params = method.get("params", [])
             sequence = 0 if target == "Return" else next(
                 index + 1 for index, param in enumerate(params) if param is owner
             )
-            request.append([codec.get("value"), _prelink(content, keys) if records else None, len(method.get("typeParams", [])),
+            declaring_content, = records[0]["args"] if records else (None,)
+            request.append([_prelink(declaring_content, keys) if declaring_content is not None else None, len(method.get("typeParams", [])),
                             len(params), sequence, method.get("definitionKey")])
         else:
             request.append(None)
@@ -63,9 +63,9 @@ def type_payloads(declarations, inspector=None, facet="representation"):
                    "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute"]
         assert len(matches) <= 1, f"duplicate type metadata on {declaration.get('name')!r}"
         if matches:
-            codec, content = matches[0]["args"]
+            content, = matches[0]["args"]
             arity = len(declaration.get("typeParams", [])) + len(declaration.get("capturedTypeParams", []))
-            requests.append([codec["value"], content["bytes"], arity])
+            requests.append([content["bytes"], arity])
             selected.append(id(declaration))
     if not selected:
         return {}
@@ -110,8 +110,8 @@ def _member_payloads(sites, inspector):
         if not members:
             continue
         assert len(members) == 1, f"duplicate member record for {method['name']}"
-        codec, content = members[0]["args"]
-        request = [codec["value"], _prelink(content, keys), method["name"], len(method.get("typeParams", []))]
+        content, = members[0]["args"]
+        request = [_prelink(content, keys), method["name"], len(method.get("typeParams", []))]
         owner_arity = len(owner.get("capturedTypeParams", [])) + len(owner.get("typeParams", []))
         request.append([len(method.get("params", [])), owner_arity, method.get("static", False)])
         owners.append(id(method))
@@ -140,11 +140,10 @@ def property_accessors(owner, inspector=None):
 
 
 def executable_payload(attribute, inspector, keys=None):
-    assert attribute["args"][0]["value"] == -1
-    codec = attribute["args"][1]["value"]
-    assert codec == "bir-msgpack/1", "missing selected executable codec"
+    index, content = attribute["args"]
+    assert index["value"] == -1
     return json.loads(subprocess.check_output([
-        "dotnet", inspector, "--decode-carrier", codec, _prelink(attribute["args"][2], keys if keys is not None else {}),
+        "dotnet", inspector, "--decode-carrier", _prelink(content, keys if keys is not None else {}),
     ], text=True))
 
 _record_reader = None
@@ -160,7 +159,8 @@ def metadata_record(arguments, inspector=None, declaration=None):
             _record_reader.stdin.close()
             _record_reader.wait()
         atexit.register(finish)
-    request = [arguments[0]["value"], arguments[1]["bytes"]]
+    content, = arguments
+    request = [content["bytes"]]
     if declaration is not None:
         request.extend((str(len(declaration.get("typeParams", []))), str(declaration.get("name") in (None, ".ctor"))))
     print(json.dumps(request), file=_record_reader.stdin, flush=True)

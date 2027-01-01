@@ -2940,11 +2940,7 @@ internal fun BirEmitter.typeParameterDeclarations(
 		// SUBSTITUTION CONSEQUENCE (a substituted BCL primitive has no kotlin.Comparable bound), so it belongs to
 		// bir2cir (StdlibSubstituteTypeParams, rt-build only), NOT here. Non-null Any is a real source
 		// restriction; only nullable Any is the implicit unconstrained upper bound.
-		val bounds = withDefaultTypeFrame(defaultTypeFrame.boundsFrame(tp)) {
-			tp.superTypes.filterNot {
-				it.classFqName?.asString() == "kotlin.Any" && it.isMarkedNullable()
-			}.map { birType(it) }
-		}
+		val bounds = declaredTypeParameterBounds(tp)
 		// Declaration-site variance `out`/`in` -> CLR covariant/contravariant (ilemit applies it only on
 		// interfaces, where the CLR allows variance; on classes it's Kotlin-level only — dropped).
 		val variance = when (tp.variance) {
@@ -2967,12 +2963,11 @@ internal fun BirEmitter.typeParameterDeclarations(
 internal fun BirEmitter.typeParamDeclarationsJson(tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>): String =
 	typeParameterDeclarations(tps).joinToString(",", "[", "]") { it.toJson() }
 
-internal fun BirEmitter.typeParamsJson(
-	tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>,
-	mapBound: (TypeNode) -> TypeNode,
-): String = if (tps.isEmpty()) "" else typeParameterDeclarations(tps)
-	.joinToString(",", ""","typeParams":[""", "]") {
-		it.copy(constraints = it.constraints?.map(mapBound)).toJson()
+internal fun BirEmitter.declaredTypeParameterBounds(parameter: org.jetbrains.kotlin.ir.declarations.IrTypeParameter): List<TypeNode> =
+	withDefaultTypeFrame(defaultTypeFrame.boundsFrame(parameter)) {
+		parameter.superTypes.filterNot {
+			it.classFqName?.asString() == "kotlin.Any" && it.isMarkedNullable()
+		}.map(::birType)
 	}
 
 /** THE single projection predicate: a parameter that occupies a POSITIONAL slot in the emitted method. Kotlin has four

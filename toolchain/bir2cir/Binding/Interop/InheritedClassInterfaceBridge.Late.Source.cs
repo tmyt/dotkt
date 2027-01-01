@@ -98,8 +98,15 @@ static partial class InheritedClassInterfaceBridge
                 var signature = slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), arguments)).ToArray();
                 var selected = owner.Methods.Where(method => OwnsSelectedSlot(method, slot, application,
                     owner.SelectedInterfaceProjection)).ToArray();
-                if (selected.Length == 1 && MatchesSourceSignature(selected[0], slot.TypeParams.OrEmpty().Length,
-                        parameters, result, owner.OwnArguments, signature)) selected[0].Virtual = true;
+                if (selected.Length != 1 || !MatchesSourceSignature(selected[0], slot.TypeParams.OrEmpty().Length,
+                        parameters, result, owner.OwnArguments, signature)) continue;
+                var method = selected[0];
+                // An exact carrier implementation needs a virtual MethodDef, but
+                // an originally nonvirtual Kotlin method does not gain an override point.
+                if (slot.ExistentialCallable == ExistentialCallableRole.Slot && !method.Virtual.OrDefault()
+                    && !method.SourceCallableVirtual && !method.Override.OrDefault() && !method.Abstract.OrDefault())
+                    method.ClrFinal = true;
+                method.Virtual = true;
             }
         }
     }

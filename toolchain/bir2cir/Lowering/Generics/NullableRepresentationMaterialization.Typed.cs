@@ -206,14 +206,7 @@ static partial class NullableRepresentationMaterialization
                         method.Implementation.Arity = methodFrame.PhysicalArity;
                         continue;
                     }
-                    var split = method.Body.Type.Except(frame.NullableIndices).Any()
-                        || method.Body.Method.Except(methodFrame.NullableIndices).Any()
-                        || method.Body.For("method", NullableRepresentationFrame.Role.Storage).Except(methodFrame.StorageIndices).Any()
-                        || method.Body.For("method", NullableRepresentationFrame.Role.NullableStorage).Except(methodFrame.NullableStorageIndices).Any()
-                        || method.Body.For("method", NullableRepresentationFrame.Role.Element).Except(methodFrame.ElementIndices).Any()
-                        || method.Body.For("method", NullableRepresentationFrame.Role.NullableElement).Except(methodFrame.NullableElementIndices).Any()
-                        || method.Body.For("method", NullableRepresentationFrame.Role.NonNullElement).Except(methodFrame.NonNullElementIndices).Any()
-                        || method.Body.For("method", NullableRepresentationFrame.Role.NonNull).Except(methodFrame.NonNullIndices).Any();
+                    var split = method.Body.Missing("type", frame).Any() || method.Body.Missing("method", methodFrame).Any();
                     var entry = method.View.Function;
                     BirFunctionDeclaration source = null;
                     if (split)
