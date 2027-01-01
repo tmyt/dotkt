@@ -157,26 +157,28 @@ def check_operation_controls(command, output):
             raise SystemExit(f"missing operation did not fail as expected: {rejected.stderr}")
 
 
-def check_images(inspector, layouts, graph, previous, snapshots):
+def check_images(inspector, graph, previous, snapshots):
     # The first dry run restores a copy of this build for same-family checks.
     # It does not introduce a second lower-family cohort.
     for family, lower in families():
         current = graph / family
-        replaced = [p / family for p in snapshots if (p / family).is_dir()]
-        if lower:
-            replaced.extend(p / lower for p in (graph, *previous) if (p / lower).is_dir())
-        subprocess.run(["dotnet", layouts, current, *replaced], check=True)
+        same_family = [p / family for p in snapshots if (p / family).is_dir()]
+        lower_family = [p / lower for p in (graph, *previous) if (p / lower).is_dir()] if lower else []
+        subprocess.run(["dotnet", inspector, "--compare-layouts", current, *same_family], check=True)
+        target = target_project(graph, family)
+        if lower_family:
+            subprocess.run(["dotnet", inspector, "--compare-family-layouts",
+                            target, current, *lower_family], check=True)
         # Only the fixture's own ref and implementation share a FIR payload.
         # The public stdlib package supplies a single image per target.
         for image in ("AbiProducer.dll", "AbiMiddle.dll"):
             subprocess.run(["dotnet", inspector, "--compare-roles",
                             current / "ref" / image, current / image], check=True)
-        for frozen in replaced:
-            cross = frozen.name != family
-            mode = "--compare-family-roles" if cross else "--compare-published-roles"
-            target = [target_project(graph, family)] if cross else []
-            for image in ("AbiProducer.dll", "AbiMiddle.dll", "DotKt.Stdlib.dll"):
-                subprocess.run(["dotnet", inspector, mode, frozen / image, current / image, *target], check=True)
+        for mode, replaced, inputs in (("--compare-published-roles", same_family, []),
+                                       ("--compare-family-roles", lower_family, [target])):
+            for frozen in replaced:
+                for image in ("AbiProducer.dll", "AbiMiddle.dll", "DotKt.Stdlib.dll"):
+                    subprocess.run(["dotnet", inspector, mode, frozen / image, current / image, *inputs], check=True)
 
 
 def capture(feed, full_version, work):
@@ -231,8 +233,7 @@ def main():
         shutil.unpack_archive(capture(args.feed, args.version, args.work), snapshot)
         snapshots = [snapshot]
     check_packages(version, graph, snapshots)
-    layouts = build_inspector(HERE / "abi-baseline/layout/CheckLayouts.csproj", args.work)
-    check_images(inspector, layouts, graph, previous, snapshots)
+    check_images(inspector, graph, previous, snapshots)
     if args.release:
         archive = capture(args.feed, args.version, args.work)
         print(f"ABI baseline pin: {json.dumps({version: digest(archive)})}")

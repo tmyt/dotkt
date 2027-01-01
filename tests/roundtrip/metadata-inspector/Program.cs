@@ -39,6 +39,18 @@ if (args is ["--compare-family-roles", var lower, var higher, var targetProject]
     return;
 }
 
+if (args is ["--compare-layouts", var layoutCurrent, .. var layoutPrevious])
+{
+    PublishedLayouts.Compare(layoutCurrent, layoutPrevious);
+    return;
+}
+
+if (args is ["--compare-family-layouts", var layoutTarget, var layoutHigher, .. var layoutLower])
+{
+    PublishedLayouts.Compare(layoutHigher, layoutLower, layoutTarget);
+    return;
+}
+
 if (args is ["--stdlib-portable-roots", var frontend, var privateStdlib, var runtimeStdlib, var compileInputs, var rootsOutput, .. var oldRoots])
 {
     StdlibPortableRoots.Check(frontend, privateStdlib, runtimeStdlib, compileInputs, rootsOutput, oldRoots);

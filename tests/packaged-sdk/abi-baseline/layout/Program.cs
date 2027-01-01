@@ -4,56 +4,65 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text;
 
-if (args.Length == 0)
-    throw new ArgumentException("Usage: CheckLayouts CURRENT_FAMILY [REPLACED_FAMILY ...]");
-
-using var newer = new LayoutGraph(args[0]);
-using var reference = new LayoutGraph(args[0], reference: true);
-var failed = Check(reference, newer, $"{args[0]} ref -> impl", sameDistribution: true);
-foreach (var frozen in args.Skip(1))
+internal static class PublishedLayouts
 {
-    using var older = new LayoutGraph(frozen);
-    failed |= Check(older, newer, $"{frozen} -> {args[0]}");
-}
-return failed ? 1 : 0;
-
-static bool Check(LayoutGraph older, LayoutGraph newer, string comparison, bool sameDistribution = false)
-{
-    var count = 0;
-    var failed = false;
-    var roots = sameDistribution ? older.UserTypes.Union(newer.UserTypes) : older.PublicTypes;
-    foreach (var key in roots.OrderBy(key => key.Display, StringComparer.Ordinal))
+    internal static void Compare(string current, string[] replaced, string? targetProject = null)
     {
-        var before = older.Resolve(key);
-        var after = newer.Resolve(key);
-        // API compatibility owns missing public types. A destination outside
-        // the captured closure is not a layout we can inspect.
-        if (before == null || after == null ||
-            before.Value.Layout == TypeAttributes.AutoLayout &&
-            (!sameDistribution || after.Value.Layout == TypeAttributes.AutoLayout)) continue;
-        count++;
-        // An old signature may use an assembly which now forwards the type.
-        // Compare both signatures in the candidate's binding graph.
-        var expected = older.Describe(before.Value, newer);
-        var actual = newer.Describe(after.Value, newer);
-        var sameStorage = expected.Storage == actual.Storage;
-        var lost = expected.Fields.Except(actual.Fields).ToArray();
-        var added = sameDistribution ? actual.Fields.Except(expected.Fields).ToArray() : [];
-        if (sameStorage && lost.Length == 0 && added.Length == 0) continue;
-        Console.Error.WriteLine($"Incompatible CLR layout: {key.Display} ({comparison})");
-        if (!sameStorage)
+        using var newer = new LayoutGraph(current);
+        using var platform = targetProject == null ? null : new ConsumerFrameworkReferences(targetProject);
+        var failed = false;
+        if (platform == null)
         {
-            Console.Error.WriteLine($"  before: {expected.Storage.Replace('\0', '/')}");
-            Console.Error.WriteLine($"  after:  {actual.Storage.Replace('\0', '/')}");
+            using var reference = new LayoutGraph(current, reference: true);
+            failed = Check(reference, newer, $"{current} ref -> impl", sameDistribution: true, platform);
         }
-        foreach (var field in lost) Console.Error.WriteLine($"  unavailable field binding: {field.ToString().Replace('\0', '/')}");
-        foreach (var field in added) Console.Error.WriteLine($"  additional field binding: {field.ToString().Replace('\0', '/')}");
-        failed = true;
+        foreach (var frozen in replaced)
+        {
+            using var older = new LayoutGraph(frozen);
+            failed |= Check(older, newer, $"{frozen} -> {current}", sameDistribution: false, platform);
+        }
+        if (failed) Environment.ExitCode = 1;
     }
-    if (sameDistribution && count == 0)
-        throw new InvalidOperationException($"No public fixture layout compared: {comparison}");
-    Console.WriteLine($"CLR layout: compared {count} non-auto public layouts ({comparison})");
-    return failed;
+
+    static bool Check(LayoutGraph older, LayoutGraph newer, string comparison, bool sameDistribution,
+        ConsumerFrameworkReferences? platform)
+    {
+        var count = 0;
+        var failed = false;
+        var roots = sameDistribution ? older.UserTypes.Union(newer.UserTypes) : older.PublicTypes;
+        foreach (var key in roots.OrderBy(key => key.Display, StringComparer.Ordinal))
+        {
+            var before = older.Resolve(key);
+            var after = newer.Resolve(key);
+            // API compatibility owns missing public types. A destination outside
+            // the captured closure is not a layout we can inspect.
+            if (before == null || after == null ||
+                before.Value.Layout == TypeAttributes.AutoLayout &&
+                (!sameDistribution || after.Value.Layout == TypeAttributes.AutoLayout)) continue;
+            count++;
+            // An old signature may use an assembly which now forwards the type.
+            // Compare both signatures in the candidate's binding graph.
+            var expected = older.Describe(before.Value, newer, platform);
+            var actual = newer.Describe(after.Value, newer, platform);
+            var sameStorage = expected.Storage == actual.Storage;
+            var lost = expected.Fields.Except(actual.Fields).ToArray();
+            var added = sameDistribution ? actual.Fields.Except(expected.Fields).ToArray() : [];
+            if (sameStorage && lost.Length == 0 && added.Length == 0) continue;
+            Console.Error.WriteLine($"Incompatible CLR layout: {key.Display} ({comparison})");
+            if (!sameStorage)
+            {
+                Console.Error.WriteLine($"  before: {expected.Storage.Replace('\0', '/')}");
+                Console.Error.WriteLine($"  after:  {actual.Storage.Replace('\0', '/')}");
+            }
+            foreach (var field in lost) Console.Error.WriteLine($"  unavailable field binding: {field.ToString().Replace('\0', '/')}");
+            foreach (var field in added) Console.Error.WriteLine($"  additional field binding: {field.ToString().Replace('\0', '/')}");
+            failed = true;
+        }
+        if (sameDistribution && count == 0)
+            throw new InvalidOperationException($"No public fixture layout compared: {comparison}");
+        Console.WriteLine($"CLR layout: compared {count} non-auto public layouts ({comparison})");
+        return failed;
+    }
 }
 
 sealed class LayoutGraph : IDisposable
@@ -167,7 +176,7 @@ sealed class LayoutGraph : IDisposable
         return null;
     }
 
-    internal LayoutDescription Describe(Definition root, LayoutGraph bindings)
+    internal LayoutDescription Describe(Definition root, LayoutGraph bindings, ConsumerFrameworkReferences? platform)
     {
         var associations = new HashSet<FieldBinding>();
         var ancestors = new Stack<TypeKey>();
@@ -177,9 +186,12 @@ sealed class LayoutGraph : IDisposable
             var nominal = "";
             if (type.Key is { } key)
             {
-                // Even a forward to an uncaptured type supplies a nominal
-                // identity. Only storage itself requires a captured TypeDef.
-                var (scope, name) = bindings.ResolveForwarding(key) ?? key;
+                // Framework definitions supply only a nominal leaf. They do
+                // not participate in the captured storage graph.
+                var (scope, name) = type.Reference is { } reference &&
+                    platform?.Select(reference.Reader, reference.Handle) is { } selected
+                    ? TypeKey.Read(selected.Reader, selected.Handle)
+                    : bindings.ResolveForwarding(key) ?? key;
                 nominal = Product(scope.Name, scope.Culture, scope.PublicKeyToken, scope.Module ?? "", name);
             }
             return Product(type.Kind, type.Detail, nominal, Product(type.TypeArguments.Select(Signature)));
@@ -217,7 +229,7 @@ sealed class LayoutGraph : IDisposable
             {
                 var type = row.BaseType.Kind == HandleKind.TypeSpecification
                     ? md.GetTypeSpecification((TypeSpecificationHandle)row.BaseType).DecodeSignature(StorageSignature.Instance, arguments)
-                    : new("class", TypeKey.Read(md, row.BaseType));
+                    : StorageSignature.Nominal(md, row.BaseType, (byte)SignatureTypeKind.Class);
                 if (type.Key is { } key && !key.IsCoreBase)
                     inherited = Resolve(key) is { } parent
                         ? DefinitionStorage(parent, type.TypeArguments, path == null ? null : Product(path, "base"), dependency)
@@ -357,7 +369,8 @@ readonly record struct TypeKey(AssemblyScope Scope, string Name)
     }
 }
 
-sealed record FieldType(string Kind, TypeKey? Key = null, FieldType[]? Arguments = null, string Detail = "")
+sealed record FieldType(string Kind, TypeKey? Key = null, FieldType[]? Arguments = null, string Detail = "",
+    (MetadataReader Reader, TypeReferenceHandle Handle)? Reference = null)
 {
     internal ImmutableArray<FieldType> TypeArguments => Arguments is null ? [] : [.. Arguments];
 }
@@ -370,8 +383,9 @@ sealed class StorageSignature : ISignatureTypeProvider<FieldType, ImmutableArray
     public FieldType GetPrimitiveType(PrimitiveTypeCode code) => new(code.ToString());
     public FieldType GetTypeFromDefinition(MetadataReader md, TypeDefinitionHandle handle, byte kind) => Nominal(md, handle, kind);
     public FieldType GetTypeFromReference(MetadataReader md, TypeReferenceHandle handle, byte kind) => Nominal(md, handle, kind);
-    static FieldType Nominal(MetadataReader md, EntityHandle handle, byte kind) =>
-        new(kind == (byte)SignatureTypeKind.ValueType ? "value" : "class", TypeKey.Read(md, handle));
+    internal static FieldType Nominal(MetadataReader md, EntityHandle handle, byte kind) =>
+        new(kind == (byte)SignatureTypeKind.ValueType ? "value" : "class", TypeKey.Read(md, handle),
+            Reference: handle.Kind == HandleKind.TypeReference ? (md, (TypeReferenceHandle)handle) : null);
     public FieldType GetTypeFromSpecification(MetadataReader md, ImmutableArray<FieldType> args, TypeSpecificationHandle handle, byte kind) =>
         md.GetTypeSpecification(handle).DecodeSignature(this, args);
     public FieldType GetGenericTypeParameter(ImmutableArray<FieldType> args, int index) =>
