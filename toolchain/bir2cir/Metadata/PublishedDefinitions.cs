@@ -29,13 +29,13 @@ internal sealed class DefinitionPublication(ReferenceMetadataIndex refs)
 
     string ExternalKey(string id)
     {
-        if (references.TryGetValue(id, out var existing)) return existing.Key;
+        if (references.TryGetValue(id, out var existing)) return existing.DefinitionKey;
         if (id.Length != 41 || id[32] != ':' || !Guid.TryParseExact(id.AsSpan(0, 32), "N", out var module))
             return null; // lexical identity, not a selected metadata row
         var token = int.Parse(id.AsSpan(33), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-        var reference = new CirDefinitionReference { Key = id, MemberRef = refs.OpenPublishedReference(module, token) };
+        var reference = new CirDefinitionReference { DefinitionKey = id, MemberRef = refs.OpenPublishedReference(module, token) };
         references.Add(id, reference);
-        return reference.Key;
+        return reference.DefinitionKey;
     }
 }
 
