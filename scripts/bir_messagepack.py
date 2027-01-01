@@ -11,7 +11,7 @@ reference_fields = {
     "lateinitDeclarationId", "sharedCellConstructorId", "unsafeSignatureTargetDeclarationId",
     "unsafeTargetDeclarationId", "classOverrideEventDeclarationId", "eventDeclarationId",
     "eventRaiseDeclarationId", "targetEventDeclarationId", "_capturedGenericTarget",
-    "sourceFieldId", "sharedCellStorageId", "eventAdderId", "executableFieldId",
+    "sourceFieldId", "sharedCellStorageId", "eventAdderId", "executableFieldId", "versionOverload",
 }
 
 # Native keys are normally portable signatures. A projected Kotlin field or

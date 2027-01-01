@@ -11699,7 +11699,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "versionOverload":
                     Seen(ref seen, (UInt128)1 << 35);
-                    field35 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field35 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "collectionReceiverView":
                     Seen(ref seen, (UInt128)1 << 36);
@@ -12518,7 +12518,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.VersionOverload.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.VersionOverload.Value);
+                WriteDefinition(ref writer, value.VersionOverload.Value);
             }
         }
         if (value.CollectionReceiverView.IsPresent)
@@ -13295,7 +13295,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "versionOverload":
                     Seen(ref seen, 1UL << 14);
-                    field14 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field14 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "preStmts":
                     Seen(ref seen, 1UL << 15);
@@ -13543,7 +13543,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.VersionOverload.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.VersionOverload.Value);
+                WriteDefinition(ref writer, value.VersionOverload.Value);
             }
         }
         if (value.PreStmts.IsPresent)
