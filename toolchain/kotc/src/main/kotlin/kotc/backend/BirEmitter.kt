@@ -383,60 +383,14 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		fn: org.jetbrains.kotlin.ir.declarations.IrFunction,
 		companionReceiver: TypeNode?,
 	): String {
-			// Built-in function interfaces have no defining DLL. Their canonical
-			// invocation protocol is identified by the selected kind and arity.
-			if (fn is IrSimpleFunction) functionProtocolOwner(fn)?.let {
-				return "invoke:" + it.fqNameWhenAvailable!!.asString()
-			}
-			val owner = when (val parent = fn.parent) {
-				is IrClass -> typeName(parent)
-				// A private callable belongs to its Kotlin source file, not the potentially shared CLR facade.
-				// Use the selected declaration's parent file even when its body is emitted in a different file.
-				is IrFile -> if (visOf(fn) == "private")
-					parent.packageFqName.asString() + "|file:" + str(parent.fileEntry.name)
-					else parent.packageFqName.asString()
-				is org.jetbrains.kotlin.ir.declarations.IrPackageFragment -> parent.packageFqName.asString()
-				else -> semanticOwnerName(fn)
-			}
-			// Only local source and the compiler's own stdlib KLIB synthesize source
-			// IDs here. An imported DotKt declaration carries the producer's ID;
-			// neither its caller's module nor its eventual CLR name can replace it.
-			val module = declarationModule?.takeIf { fn.getPackageFragment() in sourceFragments }
-			val authority = module ?: kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY
-			fun relativeType(type: TypeNode): TypeNode = when (type) {
-				is TypeNode.Fqn -> type.copy(args = type.args?.map(::relativeType),
-					kotlinAssembly = type.kotlinAssembly?.takeUnless { it == authority })
-				is TypeNode.Projection -> type.copy(of = relativeType(type.of))
-				is TypeNode.Fn -> type.copy(ret = relativeType(type.ret), params = type.params.map(::relativeType),
-					recv = type.recv?.let(::relativeType))
-				is TypeNode.Nullable -> type.copy(of = relativeType(type.of))
-				is TypeNode.Oblivious -> type.copy(of = relativeType(type.of))
-				is TypeNode.Array -> type.copy(elem = relativeType(type.elem))
-				is TypeNode.ByRef -> type.copy(of = relativeType(type.of))
-				is TypeNode.Tv, TypeNode.Star -> type
-			}
-			val declaration = buildString {
-				append("dotkt-declaration-v1|")
-				appendDeclarationModule(module)
-				append(owner).append('|').append(fn.name.asString())
-				// fir2ir removes a companion extension's receiver parameter. Its frontend-captured receiver fact is
-				// therefore part of the declaration identity just as an ordinary extension-receiver parameter is.
-				// A declaration's own scope is implicit in the declaration key, regardless of whether
-				// its signature was read from source or the canonical KLIB. Foreign scopes remain distinct.
-				companionReceiver?.let { append("|companionReceiver:"); relativeType(it).writeJson(this) }
-				append('|').append(typeParamsJson(fn.typeParameters, ::relativeType))
-				for (parameter in fn.parameters) {
-					// FIR2IR can copy the ancestor's dispatch receiver onto an inherited abstract
-					// declaration; KLIB reconstructs it with the declaring class as receiver.
-					val type = if (parameter.kind == IrParameterKind.DispatchReceiver && ownsInheritedAbstractDeclaration(fn))
-						birType((fn.parent as IrClass).defaultType)
-					else birValueParameterType(parameter)
-					append('|').append(parameter.kind.name).append(':').append(relativeType(type).toJson())
-				}
-				append("|ret:").append(relativeType(birType(fn.returnType)).toJson())
-			}
-			val digest = MessageDigest.getInstance("SHA-256").digest(declaration.toByteArray(Charsets.UTF_8))
-			return "dotkt-declaration-v1:" + digest.joinToString("") { "%02x".format(it) }
+		// Built-in function interfaces have no defining DLL. Their canonical
+		// invocation protocol is identified by the selected kind and arity.
+		if (fn is IrSimpleFunction) functionProtocolOwner(fn)?.let {
+			return "invoke:" + it.fqNameWhenAvailable!!.asString()
+		}
+		// Imported DotKt callables already carry the producer's selected row.
+		val module = declarationModule?.takeIf { fn.getPackageFragment() in sourceFragments }
+		return sourceCallableKey(fn, module, companionReceiver)
 	}
 
 	private fun StringBuilder.appendDeclarationModule(module: String?) {
