@@ -452,6 +452,7 @@ derivedIndex[1] = 41;
 MemberIndex baseIndex = derivedIndex;
 MemberRead interfaceIndex = derivedIndex;
 if (baseIndex[1] != 42 || derivedIndex[1] != 42 || baseIndex.ReadAt(1) != 42 || baseIndex[new[] { "x" }] != 1 ||
+    baseIndex.get((object)new List<string> { "x", "y" }) != 2 ||
     baseIndex["read"] != 4 || interfaceIndex["read"] != 4 || baseIndex.get(true) != 42 || baseIndex.get_Item(1) != 71)
     throw new Exception("Member bracket projection changed the selected methods or virtual dispatch");
 var memberIndexes = typeof(MemberIndex).GetDefaultMembers().OfType<System.Reflection.PropertyInfo>().ToArray();

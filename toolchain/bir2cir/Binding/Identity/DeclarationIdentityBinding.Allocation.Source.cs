@@ -302,7 +302,9 @@ static partial class DeclarationIdentityBinding
                 int Priority(NameAllocationRow d) => d.FixedGeneratedName || d.Id == null || d.HasBaseSlot || baseBound.Contains(d.Id)
                     || d.ExplicitName != null ? 2 : d.HasInterfaceSlot || d.GeneratedPropertySurface
                         || d.Generated && SourceOf(d).Accessor != null ? 1 : d.Method.GeneratedNameCanMove ? -1 : 0;
-                var ordered = members.OrderByDescending(Priority).ThenBy(d => d.Accessor != null)
+                var ordered = members.OrderByDescending(Priority)
+                    .ThenBy(d => d.Method.Vis.OrDefault() == "private")
+                    .ThenBy(d => d.Accessor != null)
                     .ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
                 foreach (var move in ordered.Skip(1))
                 {

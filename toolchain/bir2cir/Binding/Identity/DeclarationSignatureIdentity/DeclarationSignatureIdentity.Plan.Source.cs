@@ -17,7 +17,7 @@ static partial class DeclarationSignatureIdentity
     sealed record SignatureParameter(TypeNode Type, TypeNode[] Bounds, TypeNode Nominal);
     sealed record SignatureDeclaration(string Owner, string Name, string Identity, bool Generated,
         bool GeneratedNameCanMove, int Arity, TypeNode Return, SignatureParameter[] Parameters, string[] Overrides,
-        IReadOnlyList<(string Id, TypeNode.Fqn Owner)> Constructions = null);
+        IReadOnlyList<(string Id, TypeNode.Fqn Owner)> Constructions = null, bool Private = false);
 
     internal static SignatureAllocationPlan Plan(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, IReadOnlyDictionary<string, string> preferredNames)
@@ -34,11 +34,12 @@ static partial class DeclarationSignatureIdentity
                     id, generated, generated && method.GeneratedNameCanMove && id != null && !method.ExplicitClrName.HasValue,
                     method.TypeParams.OrEmpty().Length,
                     method.Ret.OrDefault(), ReadParameters(method.Params.OrEmpty()), method.SignatureOverrideDeclarations.OrEmpty(),
-                    method.ConstructedOverrideOwners));
+                    method.ConstructedOverrideOwners, method.Vis.OrDefault() == "private"));
             }
             foreach (var constructor in constructors)
                 rows.Add(new(owner, ".ctor", constructor.DeclarationId.OrDefault(), false, false, 0, null,
-                    ReadParameters(constructor.Params.OrEmpty()), Array.Empty<string>()));
+                    ReadParameters(constructor.Params.OrEmpty()), Array.Empty<string>(),
+                    Private: constructor.Vis.OrDefault() == "private"));
             foreach (var type in types)
                 Collect(type.Name.OrDefault(), type.Methods.OrEmpty(), type.Ctors.OrEmpty(), Array.Empty<IBirTypeDeclaration>());
         }
@@ -70,12 +71,31 @@ static partial class DeclarationSignatureIdentity
             // A generated declaration whose name can move does not own this signature family.
             // Leave its signature unchanged; final name allocation still sees the whole group.
             var candidates = group.Where(item => !item.GeneratedNameCanMove || Eligible(item)).ToArray();
-            if (candidates.Length < 2 || candidates.Any(item => !Eligible(item))) continue;
-            var projected = candidates.Select(item => (Method: item, Parameters: Project(item.Parameters))).ToArray();
-            if (projected.Select(item => PhysicalParameters(item.Parameters)).Distinct(StringComparer.Ordinal).Count() != candidates.Length)
-                projected = candidates.Select(item => (Method: item, Parameters: Project(item.Parameters, nominal: true))).ToArray();
-            if (projected.Select(item => PhysicalParameters(item.Parameters)).Distinct(StringComparer.Ordinal).Count() != candidates.Length) continue;
-            foreach (var (method, parameters) in projected) result.Add(method.Identity, parameters);
+            if (candidates.Length < 2) continue;
+            // An optional modifier is part of the selected MethodDef signature.
+            // Private declarations may need to move; they must never trigger or
+            // change the choice of a discriminator on a published declaration.
+            var occupied = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var tier in candidates.GroupBy(m => m.Private).OrderBy(tier => tier.Key))
+            {
+                var batch = tier.ToArray();
+                var ordinary = PhysicalParameters(batch[0].Parameters.Select(p => p.Type).ToArray());
+                if (batch.Length == 1 && occupied.Add(ordinary)) continue;
+                if (batch.All(Eligible) && (Allocate(false) || Allocate(true))) continue;
+                // If the names will have to move instead, the unmodified
+                // signature is still occupied by this tier.
+                occupied.Add(ordinary);
+
+                bool Allocate(bool nominal)
+                {
+                    var projected = batch.Select(m => Project(m.Parameters, nominal)).ToArray();
+                    var keys = projected.Select(PhysicalParameters).ToHashSet(StringComparer.Ordinal);
+                    if (keys.Count != batch.Length || keys.Overlaps(occupied)) return false;
+                    for (int i = 0; i < batch.Length; i++) result.Add(batch[i].Identity, projected[i]);
+                    occupied.UnionWith(keys);
+                    return true;
+                }
+            }
         }
         var resolved = new HashSet<string>(StringComparer.Ordinal);
         void ResolveOverride(string id)
