@@ -31,7 +31,7 @@ sealed partial class ReferenceMetadataIndex
     readonly Dictionary<(MethodInfo Declaration, bool NativeNames), ProjectedConstructorPlan> constructorPlans = new();
     readonly Dictionary<(System.Type Carrier, bool NativeNames), ProjectedConstructorPlan> ownerConstructorPlans = new();
     internal sealed record ProjectedConstructorFactory(MethodInfo Declaration, MethodInfo Physical);
-    internal ProjectedMethodPlan ProjectedMethod(string id)
+    internal ProjectedMethodPlan ProjectedMethod(string id, string sourceId)
     {
         if (SelectedReferenceMethod(id) is not { } declaration) return null;
         var parameters = PhysicalMethodTypeParametersInPhysicalFrame(id)
@@ -39,7 +39,9 @@ sealed partial class ReferenceMetadataIndex
         var plan = ReadProjectedMethodPlan(declaration, parameters, WitnessConstraintKey);
         if (plan.RelatedArguments.Length == 0) return plan;
         var signature = LinkMethodSignature(declaration, required: true);
-        return plan.WithRelatedSignature(signature.Parameters, signature.Return);
+        var source = plan.LocationUses.Length == 0 ? null :
+            LinkMethodSignature(SelectedPhysicalMethod(sourceId), required: true).Parameters;
+        return plan.WithRelatedSignature(signature.Parameters, signature.Return, source);
     }
     internal TypeNode WitnessConstraintKey(TypeNode type) =>
         WitnessConstraintKey(type, new BirTypeLowering.PhysicalTypeContext(this));

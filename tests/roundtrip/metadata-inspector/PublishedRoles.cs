@@ -133,6 +133,7 @@ internal static class PublishedRoles
             MemberInvocationPlan.Method method => new(roles,
                 $"method addresses=[{Indices(method.Addresses)}], native=[{Indices(method.NativeArguments)}], " +
                 $"related=[{Indices(method.RelatedArguments)}], reference=[{Indices(method.ReferenceArguments)}], " +
+                $"locationUses=[{string.Join(",", method.LocationUses.Select(use => $"{use.Operand}:{use.Construction}=[{Indices(use.Parameters)}]"))}], " +
                 $"storage=[{ReferenceStorage(handle, method, arity)}], " +
                 $"representation={Representation(method.RepresentationDeclaration)}", method.Facets),
             _ => throw new InvalidOperationException("Unknown projected invocation plan"),

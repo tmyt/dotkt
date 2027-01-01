@@ -482,7 +482,15 @@ one participating binder share a slot. No related slots are allocated when the v
 The open TypeSpecs on the selected MethodDef identify each
 group and its constraints, not the vector alone. Location slots are identified by `addresses`,
 the zero-based operand indices whose actual managed pointees supply the invariant CLR arguments.
-These slots describe storage, not class or interface proofs.
+These slots describe storage, not class or interface proofs. Replacing a byref
+pointee with a location variable can hide the only occurrence of a dependent
+construction. Only in that case, `locationUses` links the group to the selected
+exact MethodDef: each triple gives the zero-based operand, the zero-based
+preorder index of a named generic construction in that operand, and the
+projected method parameter indices for its arguments. Neither type names nor
+constraints are copied. An importer follows the exact link rather than
+guessing the value type from the physical location (which may be `object&`).
+Omit the link when the projected signature already exposes the group.
 
 Finally, for a method with `referenceArguments`, append four **blocks**, each in that
 vector's primary-index order: the reference-only choice, then the upper bounds of

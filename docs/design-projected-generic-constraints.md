@@ -53,7 +53,11 @@ When each material row is a reference type and its constraints can be
 expressed in that frame, expose a protected class core or a public interface
 core. Its type variables
 describe the values actually passed to it, **not** the nominal Kotlin
-witness. A CLR subclass can, for example, reverse the operands:
+witness. A material core exposes the reference-type requirement and the
+declared bounds that hold on the material row. Storage proofs inherited
+through a nominal base stay on the projected entry: adding an interface
+to that base must not add a constraint to a C# implementation of the core.
+A CLR subclass can, for example, reverse the operands:
 
 ```csharp
 protected override T selectCore<T>(T left, T right, Func<T, T, T> implementation)
@@ -77,14 +81,26 @@ is present. The core is the only abstract CLR requirement. A C# class can
 override it, or implement it explicitly for an interface, without supplying
 any proof arguments.
 
-If no parameter or result depends on a method type variable and the nominal
-rows of the projected slot prove all CLR constraints, use the ordinary CLR
-entry itself as the override point. For example, the sole obligation for
-`fun <T : Material> count(): Int` is `int count<T>() where T : Material`.
-Dispatch to a Kotlin implementation retains its original witnesses; dispatch
-to a CLR implementation passes the nominal type argument. A compiler reading
-either image follows the recorded role for the selected projected declaration
-to distinguish an ordinary override from a material override.
+When the projected frame proves every constraint of the ordinary CLR
+signature, use that signature as the override point. A type argument used as
+a scalar operand or result must use its material row, so the CLR override
+receives the type of the actual value. An unused binder can use its nominal
+row when the material row cannot prove its class bound. For example,
+`fun <T : Material> count(): Int` exposes `int count<T>() where T : Material`,
+and an interface-bound `fun <T : Mark> echo(x: T): T` exposes the ordinary
+typed slot, including for CLR structs that implement `Mark`. Dispatch to a
+Kotlin implementation retains its original witnesses; dispatch from the
+ordinary entry closes the full projected frame from exact CLR arguments.
+
+If a material row cannot prove every ordinary CLR constraint, a material
+core can expose direct material values and unchanged CLR scalar slots in
+the same signature. Its optional implementation callback uses a CLR
+`Action` for a void result or `Func` for a value result, including scalar
+parameters unrelated to the method type argument. The chosen core is the
+only CLR override obligation. A compiler reading either image follows the
+recorded role of the selected declaration to distinguish the two kinds of
+override point. Independent scalar slots are implemented on the selected
+owner even when the owner itself is generic.
 
 This customization does not yet cover owner-dependent bounds such as
 `A : K` or shapes that cannot express their operands, result, and
@@ -142,6 +158,16 @@ through that construction. An independent slot can require a different
 argument, even when the Kotlin source uses the same type parameter for both.
 Forwarding preserves each selected role; it does not choose a witness by
 looking at the runtime type of the operand.
+
+An implementation can occupy both a Kotlin interface slot and an existing
+CLR class virtual. When independent constructions cannot be expressed by
+one CLR type argument, the selected Kotlin body can consume the interface
+frame directly. This is valid only for a final physical target or when the
+receiver is exactly the declaring class. Otherwise the bridge must respect
+virtual dispatch. The fixed CLR call then requires a single legal closing
+of the native signature. It must not execute a copied base implementation
+in place of a possible override. Kotlin class modality alone does not
+prove that a CLR slot is final.
 
 These obligations also matter when a Kotlin factory forwards the argument
 into a native construction: its caller must supply the joint witness even
