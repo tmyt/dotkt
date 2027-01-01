@@ -202,7 +202,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
 
     internal static bool HasMethodLocation(BirParameter parameter, ReferenceMetadataIndex references)
     {
-        if (parameter.Type.OrDefault() is not TypeNode.ByRef reference) return false;
+        if (SignatureValueTypes.Of(parameter.Type.OrDefault()) is not TypeNode.ByRef reference) return false;
         // A managed ref to a stack-only CLR construction has a nominal, invariant
         // pointee. Keep that construction in the signature and method body: it
         // cannot be transported as an opaque, potentially boxed Kotlin value.
@@ -441,16 +441,23 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
     internal void ApplyAddressFormals(BirParameter[] parameters)
     {
         for (int i = 0; i < AddressOperands.Length; i++)
-            parameters[AddressOperands[i]].Type = AddressFormal(i);
+        {
+            var parameter = parameters[AddressOperands[i]];
+            parameter.Type = AddressFormal(i, parameter.Type.Value);
+        }
     }
 
-    TypeNode AddressFormal(int i) => new TypeNode.ByRef(new TypeNode.Tv("method", FirstRelated + RelatedArguments.Length + i));
+    // A modifier discriminates the selected MethodDef, not the address.
+    // Replace the pointee in both declarations and operands, retaining its slot.
+    TypeNode AddressFormal(int i, TypeNode signature) => signature is TypeNode.Mod modifier
+        ? modifier with { Of = AddressFormal(i, modifier.Of) }
+        : new TypeNode.ByRef(new TypeNode.Tv("method", FirstRelated + RelatedArguments.Length + i));
 
     internal TypeNode[] SelectedSignature(TypeNode[] exact, ReferenceMetadataIndex references,
         IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy)
     {
         var selected = exact.Select(t => NativeUse(t, references, hierarchy)).ToArray();
-        for (int i = 0; i < AddressOperands.Length; i++) selected[AddressOperands[i]] = AddressFormal(i);
+        for (int i = 0; i < AddressOperands.Length; i++) selected[AddressOperands[i]] = AddressFormal(i, exact[AddressOperands[i]]);
         return selected;
     }
 
