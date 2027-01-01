@@ -16,13 +16,15 @@ export DOTKT_ABI_BASELINE_FIXTURE_FEED="$current/packages"
 shift 3
 previous=("$current")
 for snapshot in "$@"; do previous+=("$(realpath "$snapshot")"); done
-mkdir "$current" "$work/reader" "$work/replay" "$work/results" "$work/tmp"
+mkdir "$current" "$work/reader" "$work/replay" "$work/results" "$work/tmp" "$work/runtime-feed"
 mkdir "$DOTKT_ABI_BASELINE_FIXTURE_FEED"
+cp "$DOTKT_ABI_BASELINE_FEED/DotKt.Stdlib.$version.nupkg" "$work/runtime-feed/"
 cp -R "$fixture/fixture" "$work/projects"
 cp "$fixture/nuget.config" "$work/"
 cp "$fixture/fixture/Directory.Build.props" "$work/reader/"
 # Keep only source in the snapshot; use the current SDK project and targets.
 cp "$fixture/fixture/kotlin/Client.kt" "$current/"
+cp "$fixture/fixture/csharp/Program.cs" "$current/"
 jq -n --arg version "$version" '{"msbuild-sdks":{"DotKt.Sdk":$version}}' > "$work/global.json"
 
 export DOTNET_CLI_HOME="$work/dotnet" NUGET_PACKAGES="$work/packages" TMPDIR="$work/tmp"
@@ -31,7 +33,7 @@ cd "$work"
 
 build() {
     local project="$1"; shift
-    dotnet build "$project" -c Release -p:PackageVersion="$version" -m:1 --disable-build-servers --nologo "$@"
+    dotnet build "$project" -c Release -p:PackageVersion="${fixture_version:-$version}" -m:1 --disable-build-servers --nologo "$@"
 }
 
 compare_output() {
@@ -52,27 +54,75 @@ build projects/kotlin/AbiKotlinClient.ktproj
 build projects/csharp/AbiClrClient.csproj
 
 check_package_closure() {
-    local project="$1" assets="projects/$1/obj/project.assets.json"
-    if ! jq -e --arg tfm "$tfm" --arg project "$project" '
+    local project="$1" assets="${2:-projects}/$1/obj/project.assets.json"
+    if ! jq -e --arg tfm "$tfm" --arg project "$project" \
+        --arg libraries "${fixture_version:-$version}" --arg stdlib "$version" '
         def has_dll($id; $compile_dir):
             .type == "package"
             and ((.compile // {}) | has($compile_dir + "/" + $tfm + "/" + $id + ".dll"))
             and ((.runtime // {}) | has("lib/" + $tfm + "/" + $id + ".dll"));
-        (.targets[$tfm] | with_entries(.key |= split("/")[0])) as $graph
-        | .project.frameworks[$tfm].dependencies as $direct
+        (.targets[$tfm] | with_entries(.key |= ascii_downcase)) as $graph
+        | def package($id; $version): $graph[($id + "/" + $version) | ascii_downcase];
+        .project.frameworks[$tfm].dependencies as $direct
         | ($direct | has("AbiMiddle") and (has("AbiProducer") | not))
-          and ($graph.AbiMiddle.dependencies | has("AbiProducer"))
-          and all("AbiProducer", "AbiMiddle"; . as $id | $graph[$id] | has_dll($id; "ref"))
-          and ($graph["DotKt.Stdlib"] | has_dll("DotKt.Stdlib"; "lib"))
+          and (package("AbiMiddle"; $libraries).dependencies | has("AbiProducer"))
+          and all("AbiProducer", "AbiMiddle"; . as $id | package($id; $libraries) | has_dll($id; "ref"))
+          and (package("DotKt.Stdlib"; $stdlib) | has_dll("DotKt.Stdlib"; "lib"))
           and (if $project == "csharp" then
               ($direct | has("DotKt.Stdlib") | not)
               and (any($graph | keys[]; test("^DotKt\\.(Toolchain|Sdk)(\\.|$)"; "i")) | not)
-          else true end)
+          else package("DotKt.Toolchain"; $stdlib).type == "package" end)
     ' "$assets" >/dev/null; then
         echo "Unexpected ABI package closure for $project ($tfm): $assets" >&2
         return 1
     fi
 }
+
+restore_frozen_packages() (
+    local i="$1" snapshot="${previous[$1]}" mixed="$work/mixed/$1" tfm client app extension bin dll
+    local manifest_targets=""
+    local -a targets=() build_args=() middle=("$snapshot"/packages/AbiMiddle.*.nupkg)
+    if [[ -f "$snapshot/manifest.json" ]]; then
+        manifest_targets="$(jq -er '.targets[]' "$snapshot/manifest.json")"
+    fi
+    for tfm in net8.0 net10.0; do
+        [[ -d "$snapshot/$tfm" ]] || continue
+        [[ -z "$manifest_targets" ]] || grep -Fxq "$tfm" <<< "$manifest_targets" || continue
+        targets+=("$tfm")
+    done
+    (( ${#targets[@]} > 0 )) || return 0
+    if (( ${#middle[@]} != 1 )) || [[ ! -f "${middle[0]}" ]]; then
+        echo "Expected one frozen AbiMiddle package in $snapshot/packages" >&2
+        return 1
+    fi
+    local fixture_version="${middle[0]##*/}"
+    fixture_version="${fixture_version#AbiMiddle.}"
+    fixture_version="${fixture_version%.nupkg}"
+    mkdir -p "$mixed/"{feed,packages,kotlin,csharp}
+    cp "${middle[0]}" "$snapshot/packages/AbiProducer.$fixture_version.nupkg" "$mixed/feed/"
+    export DOTKT_ABI_BASELINE_FIXTURE_FEED="$mixed/feed" NUGET_PACKAGES="$mixed/packages"
+    cp "$fixture/fixture/Directory.Build.props" "$mixed/"
+    cp "$fixture/fixture/kotlin/AbiKotlinClient.ktproj" "$snapshot/Client.kt" "$mixed/kotlin/"
+    cp "$fixture/fixture/csharp/AbiClrClient.csproj" "$snapshot/Program.cs" "$mixed/csharp/"
+    if (( ${#targets[@]} == 1 )); then build_args=("-p:TargetFrameworks=${targets[0]}"); fi
+    echo "ABI mixed restore: $snapshot (libraries $fixture_version, stdlib $version)"
+    for client in kotlin csharp; do
+        case "$client" in
+            kotlin) app=AbiKotlinClient; extension=ktproj ;;
+            csharp) app=AbiClrClient; extension=csproj ;;
+        esac
+        build "$mixed/$client/$app.$extension" "${build_args[@]}"
+        for tfm in "${targets[@]}"; do
+            check_package_closure "$client" "$mixed"
+            bin="$mixed/$client/bin/Release/$tfm"
+            cmp "$current/$tfm/DotKt.Stdlib.dll" "$bin/DotKt.Stdlib.dll"
+            for dll in AbiProducer.dll AbiMiddle.dll; do
+                cmp "$snapshot/$tfm/$dll" "$bin/$dll"
+            done
+            compare_output "$bin" "$app" "$snapshot/$tfm/expected/$client.txt" "mixed-$i"
+        done
+    done
+)
 
 for tfm in net8.0 net10.0; do
     echo "ABI fixture: $tfm"
@@ -142,4 +192,9 @@ for tfm in net8.0 net10.0; do
             compare_output "$replay" AbiClrClient "$frozen/expected/csharp.txt" "replay-$phase-$i"
         done
     done
+done
+
+for i in "${!previous[@]}"; do
+    (( i > 0 )) || continue
+    restore_frozen_packages "$i"
 done
