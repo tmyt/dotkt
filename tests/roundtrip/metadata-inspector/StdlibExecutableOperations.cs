@@ -21,12 +21,16 @@ internal sealed class StdlibExecutableOperations : IDisposable
     readonly BirBackend::ReferenceMetadataUniverse universe;
     readonly BirBackend::DefinitionImports imports;
 
-    internal StdlibExecutableOperations(MetadataReader metadata, string reference, Guid module, IEnumerable<int> tokens)
+    internal StdlibExecutableOperations(MetadataReader metadata, string reference, Guid module)
     {
         this.metadata = metadata;
         this.module = module;
         producer = metadata.GetString(metadata.GetAssemblyDefinition().Name);
-        this.tokens = tokens.ToDictionary(token => $"{module:N}:{token:X8}", StringComparer.Ordinal);
+        // Find consumed rows independently of the linker's map. Otherwise a
+        // missing mapping would also remove the evidence of its selection.
+        tokens = metadata.MethodDefinitions.Select(h => MetadataTokens.GetToken(h))
+            .Concat(metadata.FieldDefinitions.Select(h => MetadataTokens.GetToken(h)))
+            .ToDictionary(token => $"{module:N}:{token:X8}", StringComparer.Ordinal);
         definitions = this.tokens.Keys.ToDictionary(id => id, StringComparer.Ordinal);
         carriers = new MetadataAttributes(metadata).ReadExecutableCarrierTable();
         universe = new(BirBackend::DotKt.Toolchain.ManagedReferenceCatalog.Create([reference],

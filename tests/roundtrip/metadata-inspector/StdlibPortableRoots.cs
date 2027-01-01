@@ -54,11 +54,13 @@ internal static class StdlibPortableRoots
             cumulative.TryAdd((root.Key, root.Role), root);
         if (cumulative.Count == 0)
             throw new InvalidDataException($"{frontend}: no exported portable stdlib selections");
-        using (var executable = new StdlibExecutableOperations(metadata, reference, module, definitions.Keys.Keys))
+        using (var executable = new StdlibExecutableOperations(metadata, reference, module))
             foreach (var (token, reason) in executable.Selections(roots.Where(selection => selection.Root.Role != Equality)
                          .Select(selection => (selection.Token, selection.Constructor, selection.Defaults, selection.Root.Reason))))
             {
-                var key = definitions.Keys[token].TokenText();
+                if (!definitions.Keys.TryGetValue(token, out var definition))
+                    throw new InvalidDataException($"{frontend}: {reason} has no portable binding for the selected definition 0x{token:X8}");
+                var key = definition.TokenText();
                 var role = IsMethod(token) ? StdlibExecutableOperations.Method : StdlibExecutableOperations.Field;
                 cumulative.TryAdd((key, role), new Root(key, role, reason));
             }

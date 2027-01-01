@@ -41,7 +41,9 @@ Keep the portable key, operand role and a diagnostic origin. Check every retaine
 from .NET 8 to .NET 10. Removing a frontend entry does not retire a key, and
 changing a private row or adding a runtime realization is not a failure.
 Key resolution does not establish behavior; the frozen default above
-exercises materialization and execution separately.
+exercises materialization and execution separately. Before the first pin,
+a prior-use control checks that the ledger retains a still-bindable operand
+and rejects one with no binding, without modifying the candidate archive.
 
 Before the first pin, archive self-comparison exercises the capture path
 only. The reference-assembly case uses two independent builds to check

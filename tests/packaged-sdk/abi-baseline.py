@@ -110,10 +110,35 @@ def check_portable_operations(inspector, graph, previous, tools):
         if lower:
             # The current lower ledger already includes all its retained keys.
             inputs.append(graph / lower / output.name)
-        subprocess.run(["dotnet", inspector, "--stdlib-portable-roots",
-                        reference / "kotlin-stdlib-clr-frontend.klib",
-                        reference / "DotKt.Private.Stdlib.dll", graph / family / "DotKt.Stdlib.dll",
-                        output, *inputs], check=True)
+        command = ["dotnet", inspector, "--stdlib-portable-roots",
+                   reference / "kotlin-stdlib-clr-frontend.klib",
+                   reference / "DotKt.Private.Stdlib.dll", graph / family / "DotKt.Stdlib.dll"]
+        subprocess.run([*command, output, *inputs], check=True)
+        if not previous and not lower:
+            check_operation_controls(command, output)
+
+
+def check_operation_controls(command, output):
+    # Before a stable pin exists, simulate a prior writer that also published
+    # a callable as an operand. The binding survives, but not that use today.
+    current = json.loads(output.read_text())
+    role = "kotlin.body.method"
+    published = {r["key"] for r in current if r["role"] == role}
+    key = next(r["key"] for r in current if r["role"] == "dotkt.method" and r["key"] not in published)
+    retained = dict(key=key, role=role, reason="prior inline body")
+    with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
+        prior = Path(scratch) / "prior.json"
+        result = Path(scratch) / "retained.json"
+        prior.write_text(json.dumps([retained]))
+        subprocess.run([*command, result, prior], check=True)
+        if retained not in json.loads(result.read_text()):
+            raise SystemExit("a prior executable binding disappeared from the cumulative ledger")
+
+        missing = "0" * 64
+        prior.write_text(json.dumps([dict(retained, key=missing)]))
+        rejected = subprocess.run([*command, result, prior], capture_output=True, text=True)
+        if rejected.returncode != 1 or f"missing portable stdlib definition {missing}" not in rejected.stderr:
+            raise SystemExit(f"missing operation did not fail as expected: {rejected.stderr}")
 
 
 def check_roles(inspector, graph, previous):
