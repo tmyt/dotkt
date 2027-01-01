@@ -1,0 +1,4 @@
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup><ProduceReferenceAssembly>true</ProduceReferenceAssembly></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../producer/AbiProducer.ktproj" /></ItemGroup>
+</Project>
