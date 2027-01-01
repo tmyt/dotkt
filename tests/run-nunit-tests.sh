@@ -1137,6 +1137,8 @@ for proj in "${PROJECTS[@]}"; do
 		event_package=roundtrip.eventpropertyslot
 		dotnet "$METADATA_INSPECTOR_DLL" --klib-inherited-event "$event_klib" "$event_package.InheritedPublisher" Changed \
 			"$ROOT/tests/roundtrip/producer/bin/$CONFIGURATION/net10.0/RoundtripProducer.dll" "$event_package.NativeBase"'`1' || rc=1
+		dotnet "$METADATA_INSPECTOR_DLL" --klib-inherited-event "$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducerMpp.klib" mpp.app.InheritedEventSlot Changed \
+			"$ROOT/tests/roundtrip/producer/bin/$CONFIGURATION/net10.0/RoundtripProducer.dll" "$event_package.NativeBase"'`1' || rc=1
 		dotnet "$METADATA_INSPECTOR_DLL" --klib-inherited-event "$event_klib" "$event_package.InheritedNativePublisher" Changed \
 			"$ROOT/tests/roundtrip/property-slot-producer/bin/$CONFIGURATION/net10.0/RoundtripPropertySlot.dll" 'EventPropertySlotInterop.NativePublisher`1' || rc=1
 		dotnet "$METADATA_INSPECTOR_DLL" --klib-class-properties "$event_klib" "$event_package.InterfaceOnlyPublisher" '' || rc=1

@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Kotlin libraries can expose an inherited event implemented by a base
+  class in another DotKt assembly. Consumers bind both subscription and
+  removal to that event through either image.
+
 - Kotlin inline bodies and default arguments now link external declarations
   through the publishing DLL's metadata. A consuming project can use the
   dependency's implementation DLL instead of its reference DLL, or a
