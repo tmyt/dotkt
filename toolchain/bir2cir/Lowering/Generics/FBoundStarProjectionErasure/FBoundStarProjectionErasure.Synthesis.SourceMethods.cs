@@ -87,8 +87,9 @@ static partial class FBoundStarProjectionErasure
     }
 
     static BirFunctionDeclaration BridgeMethodSource(Owner owner, BirFunctionDeclaration method,
-        BirFunctionDeclaration selectedSlot, CarrierRealizationContext context, string bridgeName = null,
-        TypeNode.Fqn callOwner = null, string slotMemberName = null, SourceReferenceContract referenceContract = null)
+        BirFunctionDeclaration selectedSlot, CarrierRealizationContext context, string bridgeName,
+        TypeNode.Fqn callOwner = null, string slotMemberName = null, SourceReferenceContract referenceContract = null,
+        TypeNode.Fqn slotOwner = null)
     {
         var originalParams = method.Params.OrEmpty();
         var display = owner.Name + "." + (method.Name.OrDefault() ?? "<unnamed>");
@@ -119,7 +120,7 @@ static partial class FBoundStarProjectionErasure
             HostedGeneratedOrigin = HostedDefinitionOrigins.SelectedSource(method, method.DeclarationId.OrDefault()) is { } sourceId
                 ? (sourceId, "ExistentialForwarder") : null,
             HasNativeOverrideSlot = method.HasNativeOverrideSlot || method.RequiresClrOverride.OrDefault(),
-            Name = bridgeName ?? StarMethodNameSource(context.Definition(owner), method),
+            Name = bridgeName,
             Static = false, Override = false, Virtual = true, Abstract = false,
             Vis = "private", Params = parameters, Ret = result,
             Body = new IBirStatement[] { originalRet is TypeNode.Fqn { Name: "kotlin.Unit" }
@@ -131,7 +132,7 @@ static partial class FBoundStarProjectionErasure
         if (slotTypeParams.Length > 0) bridge.TypeParams = slotTypeParams.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         else if (method.TypeParams.OrEmpty().Length > 0) bridge.TypeParams = method.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         var implementation = new BirMethodImpl {
-            Owner = BirGraphValue.CopyType(referenceContract?.Owner ?? new TypeNode.Fqn(owner.ErasedName)),
+            Owner = BirGraphValue.CopyType(referenceContract?.Owner ?? slotOwner ?? new TypeNode.Fqn(owner.ErasedName)),
             Member = slotMemberName ?? bridge.Name.OrDefault(), Arity = method.TypeParams.OrEmpty().Length,
             Params = parameters.Select(FunctionSignatureIdentity.SignatureType).ToArray(), Ret = BirGraphValue.CopyType(result),
             LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedSlot),

@@ -19,6 +19,7 @@ static partial class ExistentialReceiverBinding
     public sealed class Index
     {
         internal readonly Dictionary<string, List<Member>> Members = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, List<PrivateMember>> PrivateMembers = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, TypeNode.Fqn> SemanticOwnerByPhysical = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, TypeNode.Fqn[]> Bases = new(StringComparer.Ordinal);
         internal readonly Dictionary<FieldDefinitionIdentity, TypeNode> Fields = new();
@@ -34,7 +35,9 @@ static partial class ExistentialReceiverBinding
         public int ParamCount => Parameters.Length;
     }
 
-    sealed record SlotSelection(TypeNode.Fqn Owner, Member Slot)
+    internal sealed record PrivateMember(FBoundStarProjectionErasure.PrivateAccessSlot Access, Member Slot);
+
+    sealed record SlotSelection(TypeNode.Fqn Owner, Member Slot, bool PrivateAccess = false)
     {
         internal BirCallInstance Bind(BirGraphValue use, IBirExpression[] arguments)
         {
@@ -63,6 +66,8 @@ static partial class ExistentialReceiverBinding
                 default: throw new InvalidOperationException("Unexpected existential receiver operation");
             }
             var owner = BirGraphValue.CopyType(Owner);
+            if (PrivateAccess)
+                call.Recv = new BirCast { Type = owner, E = call.Recv, _exactBridgeCast = true };
             call.Target = Slot.DeclarationId is string id ? BirInstanceTarget.Kotlin(owner, id) : BirInstanceTarget.Lowered(owner);
             call.Method = Slot.Name;
             call.LocalMethodDefinition = Slot.LocalDefinition;
@@ -82,14 +87,13 @@ static partial class ExistentialReceiverBinding
         TypeNode.Fqn authoredOwner, string sourceMethod, string accessorKind, int pc, int ga,
         string selectedId, MethodDefinitionIdentity selectedDefinition = null,
         TypeNode.Fqn selectedSourceOwner = null,
-        ReferenceMetadataIndex.MetadataMethodSlot? selectedNativeAccessor = null)
+        ReferenceMetadataIndex.MetadataMethodSlot? selectedNativeAccessor = null,
+        MethodDefinitionIdentity selectedSourceDefinition = null)
     {
-        if (selectedId == null && selectedDefinition == null && selectedNativeAccessor == null)
-            throw new InvalidOperationException($"bir2cir: existential receiver call '{receiverType.Name}.{sourceMethod}' has no selected declaration");
         {
             var visited = new HashSet<TypeNode.Fqn>();
             var frontier = new List<TypeNode.Fqn> { receiverType };
-            var candidates = new List<(TypeNode.Fqn Owner, Member Slot)>();
+            var candidates = new List<SlotSelection>();
             while (frontier.Count != 0 && candidates.Count == 0)
             {
                 var next = new List<TypeNode.Fqn>();
@@ -101,9 +105,18 @@ static partial class ExistentialReceiverBinding
                             .Where(m => selectedDefinition != null ? m.LocalDefinition == selectedDefinition
                                 : selectedId != null ? m.DeclarationId == selectedId || m.SourceDeclarationId == selectedId
                                 : selectedNativeAccessor is { } accessor && m.NativeAccessors?.Contains(accessor) == true)
-                            .Select(member => (owner, member)));
-                    else if (selectedDefinition == null && selectedId != null && TryReferenceSlot(owner, out var referencedOwner, out var referencedSlot))
-                        candidates.Add((referencedOwner, referencedSlot));
+                            .Select(member => new SlotSelection(owner, member)));
+                    else if ((owner.DeclarationAssembly != null || !index.Bases.ContainsKey(owner.Name))
+                        && selectedDefinition == null && selectedId != null && TryReferenceSlot(owner, out var referencedOwner, out var referencedSlot))
+                        candidates.Add(new(referencedOwner, referencedSlot));
+                    // This is an implementation capability, not an interface inheritance edge.
+                    // A value stored through the public carrier can still use a producer-only slot
+                    // of its selected local source declaration (e.g. after lifting a lexical this).
+                    if (owner.DeclarationAssembly == null && index.PrivateMembers.TryGetValue(owner.Name, out var privateMembers))
+                        candidates.AddRange(privateMembers.Where(member => selectedId != null
+                                ? member.Access.SourceId == selectedId : selectedSourceDefinition != null
+                                    && member.Access.SourceDefinition == selectedSourceDefinition)
+                            .Select(member => new SlotSelection(member.Access.AccessOwner, member.Slot, PrivateAccess: true)));
                     if (owner.DeclarationAssembly == null && index.Bases.TryGetValue(owner.Name, out var parents)) next.AddRange(parents);
                     else if (refs.TryReferenceTypeShape(owner, out _, out _, out var baseType, out var interfaces))
                     {
@@ -129,7 +142,7 @@ static partial class ExistentialReceiverBinding
                 if (slot.ParamCount != pc || slot.GenericArity != ga || slot.AccessorKind != accessorKind && accessorKind != null)
                     throw new InvalidOperationException($"bir2cir: existential slot '{candidates[0].Owner.Name}.{slot.Name}' "
                         + $"does not have the shape of its selected call '{sourceMethod}'");
-                return new SlotSelection(candidates[0].Owner, slot);
+                return candidates[0];
             }
         }
         bool TryReferenceSlot(TypeNode.Fqn referencedReceiver, out TypeNode.Fqn declaringOwner, out Member slot)
@@ -172,6 +185,8 @@ static partial class ExistentialReceiverBinding
             return false;
         }
 
+        if (selectedId == null && selectedDefinition == null && selectedNativeAccessor == null)
+            throw new InvalidOperationException($"bir2cir: existential receiver call '{receiverType.Name}.{sourceMethod}' has no selected declaration");
         return null;
     }
 

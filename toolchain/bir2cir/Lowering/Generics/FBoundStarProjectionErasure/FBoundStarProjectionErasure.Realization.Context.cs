@@ -14,6 +14,7 @@ static partial class FBoundStarProjectionErasure
         internal BirFunctionDeclaration Slot { get; }
         internal TypeNode[] FrozenSignature { get; }
         internal SourceReferenceContract ReferenceContract { get; set; }
+        internal TypeNode.Fqn PrivateOwner { get; set; }
         internal BirFunctionDeclaration EmittedSlot { get; set; }
         internal BirFunctionDeclaration InterfaceForwarder { get; set; }
 
@@ -65,6 +66,9 @@ static partial class FBoundStarProjectionErasure
 
     internal sealed record InheritedBaseSlot(string DeclaringOwner, BirFunctionDeclaration Source, BirFunctionDeclaration Emitted);
 
+    internal sealed record PrivateAccessSlot(string Carrier, TypeNode.Fqn AccessOwner, string SourceId,
+        MethodDefinitionIdentity SourceDefinition);
+
     internal sealed class SourceCarrierDeclarations
     {
         internal Dictionary<string, (string Owner, string Member, TypeNode[] Parameters)> ConstructedDispatch { get; } = new(StringComparer.Ordinal);
@@ -75,6 +79,7 @@ static partial class FBoundStarProjectionErasure
         readonly Dictionary<(Owner Carrier, string Declaration), InheritedBaseSlot> inherited = new();
         internal Dictionary<string, string> PhysicalDeclarationSources { get; } = new(StringComparer.Ordinal);
         internal Dictionary<MethodDefinitionIdentity, ReferenceMetadataIndex.MetadataMethodSlot[]> NativeAccessorSlots { get; } = new();
+        internal Dictionary<MethodDefinitionIdentity, PrivateAccessSlot> PrivateAccessSlots { get; } = new();
 
         internal IReadOnlyDictionary<DeclarationBinding, SourceSlot> Slots(Owner owner) =>
             MutableSlots(owner);
@@ -130,6 +135,7 @@ static partial class FBoundStarProjectionErasure
         internal IReadOnlyDictionary<string, DeclarationBinding> SourceDefinitions => Bindings.SourceDefinitions;
         internal IReadOnlyDictionary<string, string> Aliases { get; }
         internal SourceCarrierDeclarations Declarations { get; } = new();
+        internal PublishedCallableShapes Overloads { get; init; } = new();
         internal SupertypeGraph.NullableEdgeProjections SupertypeProjections { get; } = new();
         internal List<ProjectedStorageOwner> ProjectedStorage { get; } = new();
         internal Dictionary<(Owner Host, object Field, ProtectedStorageOperation Operation), ProtectedStorageSlot> ProtectedStorage { get; } = new();

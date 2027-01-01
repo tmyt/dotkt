@@ -2,6 +2,7 @@
 """Assert exact referenced existential result projection, including star-dependent nested carriers."""
 
 import json
+import re
 import sys
 from carrier_inspection import slot_payloads
 from projected_array_inspection import storage_accesses
@@ -17,13 +18,15 @@ def objects(node):
             yield from objects(value)
 
 
-if len(sys.argv) != 4:
-    raise SystemExit("usage: assert-existential-return-cir.py <CrossModuleMetadataTests.bir.json> <CrossModuleMetadataTests.cir.json> <metadata-inspector.dll>")
+if len(sys.argv) != 5:
+    raise SystemExit("usage: assert-existential-return-cir.py <CrossModuleMetadataTests.bir.json> <CrossModuleMetadataTests.cir.json> <metadata-inspector.dll> <Starprojection.cir.json>")
 
 with open(sys.argv[1], encoding="utf-8") as stream:
     source = json.load(stream)
 with open(sys.argv[2], encoding="utf-8") as stream:
     root = json.load(stream)
+with open(sys.argv[4], encoding="utf-8") as stream:
+    producer = json.load(stream)
 
 decoded_types = slot_payloads(((node, "retAttrs", "Return") for node in objects(root)
                                if "retAttrs" in node), sys.argv[3], documents=[root])
@@ -83,24 +86,28 @@ methods = [
 if len(methods) != 1:
     raise SystemExit(f"found {len(methods)} fuseReferencedExistential methods, expected 1")
 
+fuse_owner = imported_type("starprojection.ReferencedExistentialFusibleFlow$star")
+fuse_carrier, = [owner for owner in producer["types"] if owner.get("name") == fuse_owner["name"]]
+fuse_slot, = [method for method in fuse_carrier["methods"]
+              if re.fullmatch(r"\$star\$fuse\$[0-9A-F]{32}", method["name"])]
 calls = [
     node
     for node in objects(methods[0].get("body", []))
     if node.get("k") == "callInstance"
-    and node.get("ownerType", {}).get("name")
-    == "starprojection.ReferencedExistentialFusibleFlow$star"
+    and node.get("ownerType") == fuse_owner
 ]
 if len(calls) != 1:
     raise SystemExit(f"found {len(calls)} referenced existential fuse calls, expected 1: {calls!r}")
 
 call = calls[0]
 physical = imported_type("starprojection.ReferencedExistentialFlow$star")
-if call.get("method") != "$star$fuse$0" or call.get("ret") != physical:
+if call.get("method") != fuse_slot["name"] or call.get("ret") != physical:
     raise SystemExit(f"referenced call does not state the physical slot result: {call!r}")
 member_ref = call.get("memberRef", {})
 if (
     call.get("virtual") is not True
-    or link_owner(member_ref) != call.get("ownerType")
+    or link_owner(member_ref) != fuse_owner
+    or member_ref.get("name") != fuse_slot["name"]
     or member_ref.get("returnType") != physical
 ):
     raise SystemExit(f"referenced call/memberRef disagree with the physical slot: {call!r}")
