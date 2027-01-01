@@ -84,6 +84,24 @@ static partial class DeclarationSignatureIdentity
             });
         }
         foreach (var root in roots) Walk(root);
+        // A managed-reference invoker is a static view of its selected slot,
+        // not an independent overload. Complete the pair together, including
+        // any pending callback discriminator, before either graph is named.
+        foreach (var owner in roots.SelectMany(file => file.Types.OrEmpty()).OfType<BirInterfaceDefinition>())
+        {
+            if (owner.ManagedReferenceContract.OrDefault() is not { } contract) continue;
+            var invoker = owner.Methods.Value.Single(method =>
+                method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == contract.InvokerId.Value);
+            var slot = owner.Methods.Value.Single(method =>
+                (method.DeclarationId.OrDefault() ?? method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault()) == contract.SlotId.Value);
+            for (var i = 0; i < slot.Params.Value.Length; i++)
+            {
+                var input = slot.Params.Value[i];
+                var forwarded = invoker.Params.Value[i + 1]; // receiver precedes the slot parameters
+                forwarded.Type = BirGraphValue.CopyType(FunctionSignatureIdentity.SignatureType(input));
+                forwarded.FunctionSignatureType = default;
+            }
+        }
         // Finalize already selected MethodImpl signatures before allocating
         // names, on both the collision graph and the actual graph. Inherited
         // adapters may have a MethodDef link but no authored override ID.
