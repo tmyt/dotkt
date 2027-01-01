@@ -764,7 +764,9 @@ sealed partial class ProjectedCallableEntries
                     // A non-overridable source method can implement a carrier
                     // slot directly. Its projected entry implements the matching
                     // projected slot, with the same final virtual dispatch.
-                    m.ClrFinal = copy.ClrFinal = true;
+                    m.ClrFinal = true;
+                    copy.Virtual = m.ExistentialCallable == ExistentialCallableRole.DirectImplementation;
+                    copy.ClrFinal = copy.Virtual;
                 }
             }
             result.Add(copy);
