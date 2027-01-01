@@ -163,8 +163,21 @@ interface RightIndex { operator fun get(index: Int): Int }
 interface JoinedIndex : LeftIndex, RightIndex { override fun get(index: Int): Int }
 class JoinedIndexBody : JoinedIndex { override fun get(index: Int): Int = index + 41 }
 
-class InvariantBox<T>(initial: T) {
-    fun current(): T = value
+open class StarBase {
+    fun <R : Comparable<String>> label(value: R): String = "text"
+    fun <R : Comparable<Int>> label(value: R): String = "number"
+}
+class InvariantBox<T>(initial: T) : StarBase() {
+    private fun readPrivate(): T = value
+    fun readPeer(other: InvariantBox<*>): Any? = other::readPrivate.invoke()
+    fun scale(x: Int, @IntroducedAt("2") y: String = "S"): Int = x + y.length
+    fun scale(x: Int, @IntroducedAt("3") y: Int = 0): Int = x + y
+    inner class Entry {
+        val code: Int
+        constructor(value: Int) { code = value }
+        constructor(value: String) { code = value.length }
+    }
+    @kotlin.clr.ClrName("ReadCurrent") fun current(): T = value
     fun echo(item: T, count: Int?): T = item
     fun <U> choose(first: T, other: U): T = first
     fun <U> second(first: T, other: U): U = other
@@ -315,6 +328,8 @@ import refprobe.replaceCell
 import refprobe.supplied
 import refprobe.via
 
+private data class PeerValue<T>(private val payload: T)
+
 fun result(): Int {
     val value = Bound(41)
     check(refprobe.echo(value) === value && refprobe.echo(42) == 42 && refprobe.echo<Int?>(null) == null)
@@ -368,6 +383,8 @@ private fun <E> checkErasedBox(values: Array<Any?>) {
     val star: InvariantBox<*> = box
     check(star === box && star.value === values && star.accesses == 1)
     check(star.current() === values && star.accesses == 2)
+    check(star.label("text") == "text" && star.label(42) == "number")
+    check(star.Entry(17).code == 17 && star.Entry("ab").code == 2)
     check(box.echo(values, null) === values && box.choose(values, 42) === values && box.second(values, 42) == 42)
 }
 
@@ -385,6 +402,10 @@ fun main() {
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
+    check(InvariantBox("different T").readPeer(InvariantBox(42)) == 42)
+    // Generated equality reads a private getter through a projected peer.
+    val peer: Any = PeerValue("same")
+    check(peer == PeerValue("same") && peer == PeerValue<Any>("same") && peer != PeerValue(42))
     check(refprobe.previous(42) == 42)
     check(refprobe.Colliding("a", listOf<Int?>(null)).code == 1)
     check(refprobe.Colliding("a", listOf<Long?>(null)).code == 2)
@@ -509,7 +530,7 @@ if (typeof(InvariantBox<string>).GetMethod("set_value", new[] { typeof(object) }
     throw new Exception("An erased Kotlin setter must not bypass the typed property.");
 string text = constructed.value;
 // !0 and !!0 must not be interchanged or leak the erased Kotlin body.
-string currentText = constructed.current();
+string currentText = constructed.ReadCurrent();
 string echoed = constructed.echo("typed", null);
 if (new DispatchCollision<string>().f(42) != 1) throw new Exception("Lost virtual projection.");
 string first = constructed.choose(echoed, 42);
@@ -930,6 +951,17 @@ cp "$impl" "$ws/replacement.dll"
 # must not change the public owner frame or add a second obligation.
 sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
         s/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
+# The replacement needs its own private access path on a peer with a
+# different T. Neither add an obligation to the public interface nor
+# renumber the published star.current() call in the existing consumer.
+sed -i '/^    private fun readPrivate(): T = value$/d;
+        s/other::readPrivate.invoke()/other.value/' "$lib/Api.kt"
+# The same old client also calls both overloads on the projected receiver.
+# Reverse the two inner constructor rows in the original relative to the replacement.
+sed -i '/^        constructor(value: Int) { code = value }$/{h;d;};
+        /^        constructor(value: String) { code = value.length }$/G' "$lib/Api.kt"
+# Reverse the selected base declarations as well as the nested factories.
+sed -i '/Comparable<String>> label/{h;d;}; /Comparable<Int>> label/G' "$lib/Api.kt"
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; /^    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"

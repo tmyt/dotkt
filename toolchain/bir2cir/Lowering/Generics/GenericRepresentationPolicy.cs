@@ -271,9 +271,9 @@ sealed partial class GenericRepresentationPolicy
         if (rows.Any(row => row.Erased)) parameter.ErasedInnerConstraints = rows.Where(row => row.Erased).Select(row => row.Bound).ToArray();
     }
 
-    // Inferred storage evidence is part of the callable ABI. It must be usable
-    // both here and in another DLL forwarding its own open storage parameter.
-    bool CanReferenceStorageProof(TypeNode proof)
+    // Published compiler-derived contracts must be usable by clients in
+    // another assembly, including the arguments of a constructed type.
+    internal bool CanReferenceStorageProof(TypeNode proof)
     {
         var accessible = true;
         BirGraphNameFields.VisitTypeNodes(proof, node => {
