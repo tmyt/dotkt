@@ -529,7 +529,7 @@ static partial class FBoundStarProjectionErasure
     };
 
 
-    static TypeNode StripSourceNullability(TypeNode type) => type switch
+    internal static TypeNode StripSourceNullability(TypeNode type) => type switch
     {
         TypeNode.Nullable nullable => StripSourceNullability(nullable.Of),
         TypeNode.Oblivious oblivious => StripSourceNullability(oblivious.Of),

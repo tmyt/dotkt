@@ -476,11 +476,33 @@ constraint rows; their order is not a contract. This does not add a source const
 A projected generic method carries a `method` invocation plan in the same key on its physical MethodDef.
 Its `facets` array identifies the primary CLR method parameter for each appended interface
 witness, in projected-entry order. Next, `nativeArguments` lists the primary parameter indices whose
-actual CLR type arguments must be preserved inside native generic containers. Their slots carry the
-constraints of those CLR constructions, including dependencies between their arguments, rather than
-the primary Kotlin class witness. Finally, location slots are identified by `addresses`,
+actual CLR type arguments must be preserved inside native generic containers. A selected native
+construction can require a dependency between its CLR arguments without imposing that relation on
+all other uses of those Kotlin parameters. The optional `relatedArguments` vector follows the native
+slots and links each such independent slot to its primary CLR method parameter. The vector may repeat
+a primary across distinct constructions. Within a single construction, repeated occurrences of
+one participating binder share a slot. No related slots are allocated when the vector is absent.
+The open TypeSpecs on the selected MethodDef identify each
+group and its constraints, not the vector alone. Location slots are identified by `addresses`,
 the zero-based operand indices whose actual managed pointees supply the invariant CLR arguments.
-These slots describe storage, not class or interface proofs. The declaring owner and method keep separate binders. The
+These slots describe storage, not class or interface proofs. Replacing a byref
+pointee with a location variable can hide the only occurrence of a dependent
+construction. Only in that case, `locationUses` links the group to the selected
+exact MethodDef: each triple gives the zero-based operand, the zero-based
+preorder index of a named generic construction in that operand, and the
+projected method parameter indices for its arguments. Neither type names nor
+constraints are copied. An importer follows the exact link rather than
+guessing the value type from the physical location (which may be `object&`).
+Omit the link when the projected signature already exposes the group.
+
+Finally, for a method with `referenceArguments`, append four **blocks**, each in that
+vector's primary-index order: the reference-only choice, then the upper bounds of
+the primary, material and storage arguments respectively. With no vector there
+are no such slots. These are separate proofs even when a particular call supplies
+the same type for all three bounds. Changing a block's order changes the meaning
+of a compiled call even if the CLR arity stays the same.
+
+The declaring owner and method keep separate binders. The
 mapping comes from the selected reference declaration; the constraints come from the shipped
 projected MethodDef. The consumer does not reconstruct extra slots from the exact forwarder.
 

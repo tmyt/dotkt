@@ -162,12 +162,14 @@ sealed partial class ProjectedCallableEntries
             .Concat(plan.Facets.Select(FacetInput)).Concat(plan.NativeIndices.Select(NativeInput)).ToArray();
         var formals = slot.Parameters.Select((t, i) => new BirParameter { Name = target.Params.Value[i].Name, Type = Close(t) }).ToArray();
         var ret = Close(slot.Return);
+        var related = plan.RelatedOnSlot(contract, i => Position(i), formals.Select(p => p.Type.Value).Append(ret), references);
         TypeNode.Tv Var(int i) => new("method", i);
         TypeNode[] Arguments() => inputs.Select(i => (TypeNode)Var(i))
+            .Concat(related)
             .Concat(plan.AddressOperands.Select(i => ((TypeNode.ByRef)SignatureValueTypes.Of(formals[i].Type.Value)).Of))
             .Concat(plan.ReferenceIndices.Select(i => contract?.ReferencePosition(Position(i)) is >= 0 and var r
                 ? (TypeNode)Var(r) : new TypeNode.Fqn("System.Object")))
-            .Concat(plan.UpperArguments((i, material) => (TypeNode)Var(inputs[material ? ((TypeNode.Tv)plan.NativeArgument(Var(i))).I : i]))).ToArray();
+            .Concat(plan.UpperArguments((i, role) => (TypeNode)Var(inputs[plan.UpperInput(i, role)]))).ToArray();
         var weak = Bridge(selectedOwner, slot, weakRows);
         if (NeedsTaskView(target, ret, Arguments()))
         {
@@ -259,10 +261,10 @@ sealed partial class ProjectedCallableEntries
             {
                 (int Upper, TypeNode Owner)? relation = null;
                 foreach (var i in plan.ReferenceIndices)
-                foreach (bool material in new[] { false, true })
+                foreach (var role in ProjectedMethodPlan.UpperRoles)
                 {
-                    var index = material ? ((TypeNode.Tv)plan.NativeArgument(Var(i))).I : i;
-                    if (inputs[index] != a.Position || contract?.UpperPosition(Position(i), material) is not (>= 0 and var u)) continue;
+                    var index = plan.UpperInput(i, role);
+                    if (inputs[index] != a.Position || contract?.UpperPosition(Position(i), role) is not (>= 0 and var u)) continue;
                     var source = destination.PhysicalSlot(i).SourceIndex;
                     var declared = (selectedEdges?.GetValueOrDefault(source) ?? []).Select(o => layout?.SourcePosition(o) ?? o)
                         .Select(o => physicalOwner.ElementAtOrDefault(o));

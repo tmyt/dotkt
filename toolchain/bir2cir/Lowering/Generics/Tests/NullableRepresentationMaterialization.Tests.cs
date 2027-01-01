@@ -183,7 +183,7 @@ static partial class NullableRepresentationMaterialization
         var ownerBound = TestClass("OwnerBound", (BirTypeParameter)bound.TypeParams.Value[0].DeepClone());
         ownerBound.Base = TestType("Base", TestTv(0, "type"));
         AppendParameters(bound, boundFrame, policy: boundPolicy);
-        AppendParameters(privateBound, boundFrame, policy: boundPolicy);
+        AppendParameters(privateBound, boundFrame, policy: boundPolicy, bodyOnlyStorage: true);
         AppendParameters(erasedBound, boundFrame, policy: boundPolicy);
         AppendParameters(ownerBound, boundFrame, "type", policy: boundPolicy);
         var carrier = TestType("ValueBound", new TypeNode.Star());

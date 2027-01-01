@@ -17,11 +17,11 @@ static partial class NullableRepresentationDemand
             && !View.Function.PayloadLift.OrDefault() && View.Function.Mods.OrDefault()?.Inline.OrDefault() != true;
         internal BirTypeParameter[] TypeParameters => View.Parameters.OrEmpty();
         internal bool OwnsBodyFrame => IsLocal || !View.HasDispatchContract;
-        // Only the nullable companion is a function of the ordinary CLR
-        // argument. In particular the array element is selected by the caller:
-        // a bound or erased value type is not evidence of the actual component.
-        bool Carries(RepresentationRole role) => OwnsBodyFrame
-            && (role != RepresentationRole.Nullable || IsLocal || View.IsImplementationOrInline);
+        // A separately callable entry supplies body-only value storage through
+        // the same private helper as a virtual slot. Array components are still
+        // chosen by the caller, not derived from the erased storage type.
+        bool Carries(RepresentationRole role) => OwnsBodyFrame && (IsLocal || View.IsImplementationOrInline ||
+            role is not (RepresentationRole.Nullable or RepresentationRole.Storage or RepresentationRole.NullableStorage));
         IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
             .Concat(Carries(role) ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
         internal NullableRepresentationFrame Frame => new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
@@ -113,13 +113,13 @@ static partial class NullableRepresentationDemand
         // Share an ordinary argument with its native superinterface, but do not force
         // that representation onto a Kotlin value slot. An empty marker has no such slot.
         if (policy != null)
-            foreach (var owner in declarations.Values.Where(o => o.Declaration is BirInterfaceDefinition && policy.OwnsValueSlots(new TypeNode.Fqn(o.View.Name))))
+            foreach (var owner in declarations.Values.Where(o => policy.OwnsValueSlots(new TypeNode.Fqn(o.View.Name))))
             {
-                var native = owner.View.Interfaces.OfType<TypeNode.Fqn>().Where(policy.UsesNativeSupertypeSlots)
-                    .SelectMany(i => i.Args ?? []).OfType<TypeNode.Tv>().Where(t => t.Scope == "type").Select(t => t.I).ToHashSet();
+                var native = owner.View.Interfaces.OfType<TypeNode.Fqn>()
+                    .SelectMany(policy.NominalSupertypeInputs).ToHashSet();
                 if (native.Count == 0) continue;
                 // An opaque scalar or open T? is an object slot. Only a retained T uses
-                // the interface's own physical storage argument. Inherited slots
+                // the declaration's own physical storage argument. Inherited slots
                 // depend on their declaring interface's frame, not a new local slot.
                 void ValueSlot(TypeNode slot)
                 {
@@ -155,11 +155,11 @@ static partial class NullableRepresentationDemand
         {
             if (method.View.Overrides.Length == 0 && method.View.OwnsValueSlots(policy))
                 for (var index = 0; index < method.TypeParameters.Length; index++)
-                    // A final inherited instance method can fill an interface slot introduced by a subclass.
-                    // Publish the owner-dependent argument in the same shape on both declarations.
-                    if ((method.View.Function?.Static.OrDefault() != true && method.TypeParameters[index].Constraints.OrEmpty().Any(c => c is TypeNode.Tv { Scope: "type" }))
-                        || (method.View.HasDispatchContract && policy.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
-                            method.TypeParameters, index, "method", null, owner.View.Parameters.OrEmpty(), null))))
+                    // A caller can forward a declared proof even when the
+                    // method supplies no value of that type and never calls an override.
+                    if (method.TypeParameters[index].Constraints.OrEmpty().Any(c => c is TypeNode.Tv { Scope: "type" })
+                        || policy.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
+                            method.TypeParameters, index, "method", null, owner.View.Parameters.OrEmpty(), null)))
                         method.Signature.Add(new TypeNode.Tv("method", index), RepresentationRole.Storage);
             if (method.View.Id is string id && declaredMethods?.GetValueOrDefault(id) is { } declared)
             {

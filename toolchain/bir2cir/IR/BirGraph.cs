@@ -8,7 +8,7 @@ using DotKt.Cir;
 
 namespace DotKt.Bir.Lowering;
 
-internal enum ExistentialCallableRole { None, Slot, Forwarder }
+internal enum ExistentialCallableRole { None, Slot, Forwarder, DirectImplementation }
 
 internal sealed record CallbackConversionPlan(TypeNode.Fn Selected, TypeNode.Fn From, TypeNode.Fqn To, bool Export,
     BirMemberReference? WideConstructor = null);
@@ -46,6 +46,9 @@ internal abstract record BirGraphValue
         get => null;
         set => throw new InvalidOperationException("Not a generic call occurrence");
     }
+    // Selected, closed native uses of a call application, before its ordinary
+    // Kotlin slots become opaque. Neither vector belongs to a lexical frame.
+    internal ProjectedMethodPlan.RelatedUse[]? ClosedNativeConstructionViews { get; set; }
     // Occurrence-local selection made by native interop binding. Record clones
     // keep it until final value coercion; it is not source or wire metadata.
     // Compiler-authored runtime operations are not source CLR publication sites.

@@ -11,15 +11,14 @@ sealed partial class ClrGenericScalarFacades
     // to the original slot's material/proof dispatch contract. Do not install
     // an independent scalar dispatch slot just because the bound disappeared.
     static Func<string, bool> MaterialSlots(SelectedMethod[] methods, IEnumerable<BirFileDeclaration> roots,
-        ReferenceMetadataIndex refs)
+        ReferenceMetadataIndex refs, GenericRepresentationPolicy values)
     {
         // A split class/interface constraint already has a dispatch family.
         // Use the same frame decision here as when emitting ConstraintEntry;
         // an importing module sees that decision through the selected link.
         var kinds = ProjectedCallableEntries.LocalKinds(roots);
         bool HasProofFrame(BirFunctionDeclaration method) =>
-            ProjectedClassStorageFrame.Plan(method.TypeParams.Value, (_, bound) =>
-                (bound, ProjectedCallableEntries.BoundKind(bound, kinds, refs))) != null;
+            ProjectedCallableEntries.MethodFrame(method, method.NullableRepresentationFrame.OrDefault(), kinds, refs, values) != null;
         var local = methods.Select(m => m.Method)
             .Where(m => m.TypeParams.OrEmpty().Length > 0 && m.DeclarationId.HasValue)
             .ToDictionary(m => m.DeclarationId.Value, StringComparer.Ordinal);
@@ -283,6 +282,36 @@ sealed partial class ClrGenericScalarFacades
             Ret = body.Ret, CalleeRet = body.Ret, Recv = new BirThis(), Virtual = false,
         };
         return GuardedDispatch(selected.Owner, kotlin, TypedCall(selected, surface), surface, exact, localTypes, refs, declarations);
+    }
+
+    // Reuse the same dispatch test for a late, projected family. An ordinary
+    // CLR override gets its nominal arguments. An inherited Kotlin body must
+    // still receive the original storage and material witnesses.
+    internal static IBirStatement[] ProjectedDispatch(BirFileDeclaration file, IBirTypeDeclaration type,
+        BirFunctionDeclaration projected, BirFunctionDeclaration expected, BirFunctionDeclaration target,
+        TypeNode[] ordinary, BirMethodImpl slot, IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
+        PhysicalDelegateDeclarations declarations)
+    {
+        var owner = new Owner(file, type);
+        var self = owner.Self();
+        var dispatch = slot == null
+            ? TypedDispatch(projected, self, expected.Name.Value,
+                expected.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), expected.Ret.Value,
+                ordinary, RuntimeMethodDefinitions.IdentityOf(expected), default)
+            : TypedDispatch(projected, (TypeNode.Fqn)slot.Owner.Value, slot.Member.Value, slot.Params.Value,
+                slot.Ret.Value, ordinary, slot.LocalMethodDefinition,
+                RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(slot, localTypes, refs));
+        if (target == null) return ReturnTyped(projected, expected, dispatch);
+        var actual = projected.TypeParams.Value.Select((_, i) => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
+        var direct = new BirCallInstance {
+            Target = BirInstanceTarget.Lowered(self), Method = target.Name, Recv = new BirThis(),
+            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target),
+            Sig = target.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+            TypeArgs = actual, CalleeRet = target.Ret, Ret = target.Ret,
+            Args = projected.Params.Value.Select(p => (IBirExpression)new BirLocal { Binding = p.Binding }).ToArray(),
+            Virtual = target.Virtual.OrDefault() && !target.ClrFinal.OrDefault(),
+        };
+        return GuardedDispatch(owner, projected, dispatch, expected, direct, localTypes, refs, declarations);
     }
 
     static IBirStatement[] GuardedDispatch(Owner owner, BirFunctionDeclaration kotlin, BirCallInstance dispatch,

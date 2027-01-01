@@ -32,6 +32,17 @@ sealed class SourceBoundsSnapshot
         return new SourceBoundsSnapshot(facts);
     }
 
+    // The metadata spelling can change at placement (e.g. a nested TypeDef
+    // under a static carrier). CLR entry planning compares the original bound
+    // with the selected declaration in the same lowering graph. Never try to
+    // invert the published spelling or persist this compiler-only view.
+    readonly SourceTypeFacts declaration;
+    SourceBoundsSnapshot(SourceTypeFacts published, SourceTypeFacts declaration)
+        => (facts, this.declaration) = (published, declaration);
+    internal SourceBoundsSnapshot ForPublication(Func<TypeNode, TypeNode> bind)
+        => new(facts.RewriteTypes(bind), facts);
+    internal IReadOnlyDictionary<int, TypeNode[]> DeclarationBounds => (declaration ?? facts).Bounds;
+
     internal string FrozenText => facts.FrozenText;
 
     internal static void Write(Utf8JsonWriter writer, SourceBoundsSnapshot value) => SourceTypeFacts.Write(writer, value.facts);

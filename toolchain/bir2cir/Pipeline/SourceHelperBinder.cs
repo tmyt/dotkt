@@ -50,8 +50,10 @@ sealed class SourceHelperBinder
         {
             var binding = references.AuthoredKotlinHelper(owner, name, arity, parameters, required: required);
             if (binding == null) return null;
+            // An unchanged result has no semantic signature delta. Its type
+            // still comes from the selected compile declaration, not the call.
             return new(new TypeNode.Fqn(owner) { KotlinAssembly = binding.DeclaringReference.AssemblyName },
-                name, binding.DeclarationId, binding.DeclarationSemanticReturn);
+                name, binding.DeclarationId, binding.DeclarationSemanticReturn ?? binding.KotlinReturnType ?? binding.ReturnTypeNode);
         }
         return SelectLocal(owner, name, arity, parameters, null, required);
     }

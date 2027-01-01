@@ -11,7 +11,10 @@ static partial class FBoundStarProjectionErasure
             ExistentialCallable = ExistentialCallableRole.Slot,
             HostedGeneratedOrigin = HostedDefinitionOrigins.SelectedSource(method, method.DeclarationId.OrDefault()) is { } sourceId
                 ? (sourceId, "ExistentialSlot") : null,
-            MaterialFrameOrigin = method.OwnerDependentSourceSlots is { Count: > 0 } ? method.DeclarationId.OrDefault() : null,
+            // A method's storage proof can be split even if it never
+            // mentions an owner variable. The erased slot and its forwarder
+            // must retain the same selected declaration frame.
+            MaterialFrameOrigin = method.TypeParams.OrEmpty().Length != 0 ? method.DeclarationId.OrDefault() : null,
             HasNativeOverrideSlot = method.HasNativeOverrideSlot || method.RequiresClrOverride.OrDefault(),
             Name = replacement ?? method.Name.OrDefault(), Static = false, Override = false,
             Virtual = true, Abstract = true, Vis = "public",
@@ -117,6 +120,7 @@ static partial class FBoundStarProjectionErasure
         var result = BirGraphValue.CopyType(EraseOwnerTv(originalRet, context.Owners, context.References));
         var bridge = new BirFunctionDeclaration {
             ExistentialCallable = ExistentialCallableRole.Forwarder,
+            MaterialFrameOrigin = selectedSlot.MaterialFrameOrigin,
             HostedGeneratedOrigin = HostedDefinitionOrigins.SelectedSource(method, method.DeclarationId.OrDefault()) is { } sourceId
                 ? (sourceId, "ExistentialForwarder") : null,
             HasNativeOverrideSlot = method.HasNativeOverrideSlot || method.RequiresClrOverride.OrDefault(),

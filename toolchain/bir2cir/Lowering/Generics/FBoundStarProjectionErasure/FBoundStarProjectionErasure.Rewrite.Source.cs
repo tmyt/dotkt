@@ -114,6 +114,7 @@ static partial class FBoundStarProjectionErasure
         var writable = false;
         if (!typesOnly)
         {
+            PreserveClosedNativeConstructionViews(node, state);
             var sourceType = SourceCarrierExpressionType(node);
             if (node is IBirExpression && !node.NativeArrayBoundValue &&
                 (node.ErasedValueVariableFact.OrDefault() ?? sourceType) is TypeNode.Tv arrayVariable)
@@ -313,6 +314,44 @@ static partial class FBoundStarProjectionErasure
         if (SourceCallableBody(node).HasValue && SourceCallableHasParameters(node)) NormalizeInnerFactoryLocalsSource(node, state);
     }
 
+    // A named native type can become object in ordinary Kotlin value storage.
+    // Project its selected declaration application while the method's exact
+    // source arguments still distinguish e.g. a constructed class and a
+    // variant carrier. Use the same selection as a CLR construction.
+    static void PreserveClosedNativeConstructionViews(BirGraphValue node, SourceRewriteState state)
+    {
+        if (node is not (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) ||
+            node.ClosedNativeConstructionViews != null || node.DeclarationIdentityFact.OrDefault() is not string id ||
+            node.ApplicationTypeArguments.OrDefault() is not { Length: > 0 } arguments) return;
+        var owner = SourceSelectedOwner(node) as TypeNode.Fqn;
+        var binding = owner?.DeclarationAssembly == null ? state.Demand.NativeProofs.LocalSourceMethodBinding(id) : null;
+        var declaration = binding?.Source as BirFunctionDeclaration;
+        var signature = declaration == null ? state.References.PhysicalDeclarationSignature(id) : default;
+        var types = declaration != null ? ProjectedMethodPlan.MaterialSignature(declaration.Params.OrEmpty(), declaration.Ret.OrDefault())
+            : (signature.Parameters ?? []).Append(signature.Return).Where(t => t != null);
+        var related = false;
+        List<TypeNode.Fqn> uses = null;
+        foreach (var type in types)
+            BirGraphNameFields.VisitTypeNodes(type, t => {
+                if (t is not TypeNode.Fqn { Args.Length: > 1 } application ||
+                    !application.Args.All(a => a is TypeNode.Tv { Scope: "method" } v && (uint)v.I < (uint)arguments.Length) ||
+                    SelectedDependentNativeFormals(application, state.References, requireDistinct: false) is not { } rows) return;
+                related |= RelatedNativeBinders(application, rows).Count != 0;
+                if (uses?.Contains(application) != true) (uses ??= []).Add(application);
+            });
+        if (!related || uses == null) return;
+        var selected = new List<ProjectedMethodPlan.RelatedUse>();
+        foreach (var use in uses)
+        {
+            var closed = SubstituteDeclarationTypeArguments(use, owner?.Args ?? [], arguments);
+            bool open = false;
+            BirGraphNameFields.VisitTypeNodes(closed, n => open |= n is TypeNode.Tv);
+            if (!open && state.Projection.Rewrite(closed, preserveConstructedHead: true) is TypeNode.Fqn physical)
+                selected.Add(new(use, physical));
+        }
+        if (selected.Count != 0) node.ClosedNativeConstructionViews = selected.ToArray();
+    }
+
     static TypeNode RewriteSourceMethodArgument(BirGraphValue call, TypeNode argument, int index,
         SourceRewriteState state, bool bound, bool preserveArray, HashSet<int> closing = null)
     {
@@ -358,11 +397,19 @@ static partial class FBoundStarProjectionErasure
             BirCallStatic value => value._innerFactoryArguments.OrDefault(), _ => false };
         // Nothing has no runtime instances. Its ordinary object representation
         // is not a valid method witness for a constrained existential slot.
-        if (witness && selection.Slot != null && NodeType.IsNothing(argument))
+        if (selection.Slot != null && NodeType.IsNothing(argument))
         {
-            var applicationSlot = state.Projection.SelectPhysicalMethodApplication(selected?.Source as BirFunctionDeclaration,
-                identity, frame, owner, call.ApplicationTypeArguments.Value).Slot(index);
-            if (applicationSlot.Formal?.Constraints.OrEmpty() is [TypeNode.Fqn { Args: null or [] } constraint]
+            var entry = state.Projection.SelectPhysicalMethodApplication(selected?.Source as BirFunctionDeclaration,
+                identity, frame, owner, call.ApplicationTypeArguments.Value);
+            var applicationSlot = entry.Slot(index);
+            // A constrained storage row carries the interface proofs of its
+            // ordinary row. Use the same bottom witness for this pair only;
+            // unconstrained companions keep their own representation.
+            if (role is NullableRepresentationFrame.Role.Storage or NullableRepresentationFrame.Role.NullableStorage
+                && applicationSlot.Formal?.Constraints.OrEmpty().Length > 0)
+                applicationSlot = entry.Slot(frame.SourcePosition(frame.PhysicalSlot(index).SourceIndex));
+            if ((witness || applicationSlot.Index != index)
+                && applicationSlot.Formal?.Constraints.OrEmpty() is [TypeNode.Fqn { Args: null or [] } constraint]
                 && (state.Owners.Values.Any(row => row.ErasedName == constraint.Name)
                     || state.References.IsExistentialPhysicalOwner(constraint)))
                 return constraint;
