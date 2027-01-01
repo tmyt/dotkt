@@ -301,13 +301,7 @@ static partial class BirTypeLowering
     {
         if (LowerPhysicalType(type, context, typeArg: false) is not TypeNode.Fqn { Args: not null })
             return null;
-        if (!context.RefBuild && type.KotlinAssembly != null)
-        {
-            var selected = context.SelectedKotlinType(type);
-            return selected.Alias != null && selected.Frame is { } sourceFrame
-                ? sourceFrame.OrdinaryArguments(type.Args) : type.Args;
-        }
-        if (!context.RefBuild && type.Assembly == null && context.Aliases.ContainsKey(type.Name)
+        if (!context.RefBuild && type.DeclarationAssembly == null && context.Aliases.ContainsKey(type.Name)
             && context.NullableFrames != null && context.NullableFrames.TryGetValue(type.Name, out var frame))
             return frame.OrdinaryArguments(type.Args);
         return type.Args;
@@ -411,8 +405,7 @@ static partial class BirTypeLowering
                             : DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin),
                     };
                 return context.References.BindAliasTarget(
-                    PhysicalHead(selected.Name, representation.Alias, arguments, selectedFrame: representation.Frame,
-                        references: context.References),
+                    PhysicalHead(selected.Name, representation.Alias, arguments, references: context.References),
                     representation.AliasBinding);
             case TypeNode.Fqn f:
                 {

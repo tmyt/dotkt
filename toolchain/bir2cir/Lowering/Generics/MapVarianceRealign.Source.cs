@@ -111,8 +111,8 @@ static partial class MapVarianceRealign
         {
             if (parameters[index] is not { } parameter || InvariantGenericArgs(parameter, refs) is not { } parameterArguments
                 || ActualArgType(values[index], env) is not { } actual || InvariantGenericArgs(actual, refs) is not { } actualArguments) continue;
-            var formal = ArgumentRoles((TypeNode.Fqn)parameter, parameterArguments, typeFrames);
-            var concrete = ArgumentRoles((TypeNode.Fqn)actual, actualArguments, typeFrames);
+            var formal = ArgumentRoles((TypeNode.Fqn)parameter, parameterArguments, typeFrames, refs);
+            var concrete = ArgumentRoles((TypeNode.Fqn)actual, actualArguments, typeFrames, refs);
             foreach (var (role, type) in formal)
                 if (type is TypeNode.Tv { Scope: "method" } variable && concrete.TryGetValue(role, out var argument)
                     && argument is not TypeNode.Tv && variable.I >= 0 && variable.I < arguments.Length)

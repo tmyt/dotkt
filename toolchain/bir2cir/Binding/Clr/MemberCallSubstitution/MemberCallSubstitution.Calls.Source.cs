@@ -87,7 +87,6 @@ static partial class MemberCallSubstitution
                 call.Method.OrDefault(), call.Prop.OrDefault(), out _, out _)) return null;
         var representation = refs.SelectedKotlinType(owner);
         if (representation.Alias == null) return null;
-        var frame = representation.Frame;
         refs.DeclaredClrAlias(owner, out var arity);
         if (refs.DeclaredAliasDefinition(owner.Name, representation.AliasBinding, arity) is not { IsInterface: true }) return null;
         ExactClrMemberBinding selected = null;
@@ -108,8 +107,7 @@ static partial class MemberCallSubstitution
         // The edge owns the binding; the exact classifier of the caller's
         // receiver separately owns its constructed CLR view.
         var receiver = AliasVarianceRepresentation.RequiresErasure(owner, refs) ? owner : refs.BindAliasTarget(
-            BirTypeLowering.PhysicalHead(owner.Name, representation.Alias, owner.Args,
-                selectedFrame: owner.Args?.Length == frame?.PhysicalArity ? frame : null, references: refs), representation.AliasBinding);
+            BirTypeLowering.PhysicalHead(owner.Name, representation.Alias, owner.Args, references: refs), representation.AliasBinding);
         return (receiver, selected);
     }
 
@@ -607,8 +605,7 @@ static partial class MemberCallSubstitution
         if (owner.KotlinAssembly == null) return ClrOwnerType(refs, owner);
         var selected = refs.SelectedKotlinType(owner);
         return selected.Alias == null ? null : refs.BindAliasTarget(
-            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args,
-                selectedFrame: selected.Frame, references: refs), selected.AliasBinding);
+            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, references: refs), selected.AliasBinding);
     }
 
     static BirGraphValue SelectedProperty(SourceCall node, TypeNode owner, string property, int access,

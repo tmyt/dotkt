@@ -109,11 +109,14 @@ static partial class ConstrainedTypeParameterReceiverBinding
     {
         using var refs = ReferenceMetadataIndex.ConstraintAliasTestIndex(out var alias, out var native);
         var first = new TypeNode.Fqn("System.String");
-        var companion = new TypeNode.Fqn("System.Int32");
         var second = new TypeNode.Fqn("System.Int64");
-        var bound = alias with { Args = [first, companion, second] };
+        // Materialize both uses from their source positions. The reference
+        // declaration's permuted nullable slot is not part of either bound.
+        var mapping = new NullableRepresentationTypes(null, null, new Dictionary<string, NullableRepresentationFrame>(),
+            policy: new GenericRepresentationPolicy(refs.Vocabulary.Aliases, refs));
+        var bound = (TypeNode.Fqn)mapping.Slot(alias with { Args = [first, second] });
         var closed = native with { Args = [first, second] };
-        var unrelated = alias with { Args = [second, companion, first] };
+        var unrelated = (TypeNode.Fqn)mapping.Slot(alias with { Args = [second, first] });
         var route = ConstrainedReceiverPolicy.SelectOwner([(unrelated, true), (bound, false)], closed, refs);
         if (route.Bound != bound || route.Erased)
             throw new InvalidOperationException("Constraint matching ignored the selected CLR alias argument frame");

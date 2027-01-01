@@ -104,7 +104,9 @@ sealed partial class ReferenceMetadataIndex
         var second = Publish(new ReferenceDotKtMetadata(), semantic, secondExact, 2);
         var argument = new TypeNode.Fqn("System.String");
         var application = new TypeNode.Fqn(semantic, [new TypeNode.Fqn("System.Object"), argument]);
-        var aliased = application with { KotlinAssembly = "first" };
+        // The declaration in the private mirror has two rows; its alias
+        // application has only the selected target's ordinary argument.
+        var aliased = application with { KotlinAssembly = "first", Args = [argument] };
         var ordinary = application with { KotlinAssembly = "second" };
         ReferenceAssembly[] sources = [new("first.dll", "first", "1", first), new("second.dll", "second", "1", second)];
         foreach (var order in new[] { sources, sources.Reverse().ToArray() })
@@ -124,6 +126,7 @@ sealed partial class ReferenceMetadataIndex
                 }
                 || Project(ordinary) != new TypeNode.Fqn(secondExact, application.Args) { Assembly = "second" }
                 || !ReferenceEquals(producers.OwnerRepresentationFrame(aliased), first.NullableFrames[firstExact])
+                || producers.ScopedApplicationFrame(aliased) != null
                 || producers.OwnerRepresentationFrame(ordinary) != null
                 || annotations == null || !annotations.SequenceEqual(new[] { argument }))
                 throw new InvalidOperationException("An imported Kotlin classifier borrowed a namesake's representation");

@@ -180,7 +180,7 @@ static partial class MemberCallSubstitution
     internal static TypeNode CollectionPreferenceType(TypeNode.Fqn owner, ReferenceMetadataIndex refs, string nativeOwner,
         CollectionOperationPhase phase)
     {
-        var frame = phase == CollectionOperationPhase.Physical ? refs.Vocabulary.NullableFrames.GetOwnerOrDefault(owner) : null;
+        var frame = phase == CollectionOperationPhase.Physical ? refs.AliasOwnerFrame(owner) : null;
         var arguments = CollectionPreferenceArguments(owner.Args, frame, phase);
         if (arguments is not [var element] || HasProjection(element)) return null;
         if (phase == CollectionOperationPhase.Physical)

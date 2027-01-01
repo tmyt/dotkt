@@ -170,7 +170,7 @@ static partial class MemberCallSubstitution
 
     static MapPreferencePlan SelectMapPreference(TypeNode.Fqn owner, ReferenceMetadataIndex refs, CollectionOperationPhase phase)
     {
-        var arguments = CollectionPreferenceArguments(owner.Args, refs?.Vocabulary.NullableFrames.GetOwnerOrDefault(owner), phase);
+        var arguments = CollectionPreferenceArguments(owner.Args, refs?.AliasOwnerFrame(owner), phase);
         if (arguments is not { Length: 2 }) return default;
         MapPreferenceArgument Argument(TypeNode argument, int variance)
         {

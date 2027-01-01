@@ -217,8 +217,7 @@ sealed partial class ReferenceMetadataIndex
 
     internal NullableRepresentationFrame AliasOwnerFrame(TypeNode.Fqn owner)
     {
-        if (owner.Assembly != null || owner.ProducerRelative == true) return null;
-        if (owner.KotlinAssembly != null) return SelectedKotlinType(owner).Frame;
+        if (owner.DeclarationAssembly != null || owner.ProducerRelative == true) return null;
         if (IsLocalEmittedType(owner.Name)) return _compilerSourceAliases?.GetValueOrDefault(owner.Name)?.Frame;
         return OwnerRepresentationFrame(owner);
     }

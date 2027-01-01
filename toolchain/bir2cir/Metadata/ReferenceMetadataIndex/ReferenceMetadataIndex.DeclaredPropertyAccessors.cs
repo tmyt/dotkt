@@ -29,7 +29,7 @@ sealed partial class ReferenceMetadataIndex
             var aliasOwner = mappedDeclaration.Declarer with { Args = mappedDeclaration.AppliedArguments(useOwner.Args) };
             if (DeclaredClrAlias(aliasOwner, out _) is not { } alias) return false;
             physicalOwner = BindAliasTarget(BirTypeLowering.PhysicalHead(aliasOwner.Name, alias.Name, aliasOwner.Args,
-                selectedFrame: OwnerRepresentationFrame(aliasOwner)), alias);
+                selectedFrame: AliasOwnerFrame(aliasOwner)), alias);
             property = mapped;
             return physicalOwner != null;
         }

@@ -150,7 +150,7 @@ static partial class ForeignStarProjectionBinding
             selectedHint = receiverView;
         if (selectedHint is { } view)
         {
-            var arguments = refs.OwnerRepresentationFrame(view)?.OrdinaryArguments(view.Args) ?? view.Args;
+            var arguments = refs.SourceArgumentsOfPhysicalOwner(view);
             // Translate a binding alias's ordinary source arguments before naming its physical declaring owner.
             // Once that native head exists, its arguments are exact CLR witnesses and cannot recover this role.
             // Native views keep their authored witnesses; alias arguments retain the same array role as inheritance.
