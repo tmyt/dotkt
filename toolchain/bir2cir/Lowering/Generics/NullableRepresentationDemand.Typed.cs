@@ -113,13 +113,13 @@ static partial class NullableRepresentationDemand
         // Share an ordinary argument with its native superinterface, but do not force
         // that representation onto a Kotlin value slot. An empty marker has no such slot.
         if (policy != null)
-            foreach (var owner in declarations.Values.Where(o => o.Declaration is BirInterfaceDefinition && policy.OwnsValueSlots(new TypeNode.Fqn(o.View.Name))))
+            foreach (var owner in declarations.Values.Where(o => policy.OwnsValueSlots(new TypeNode.Fqn(o.View.Name))))
             {
                 var native = owner.View.Interfaces.OfType<TypeNode.Fqn>().Where(policy.UsesNativeSupertypeSlots)
                     .SelectMany(i => i.Args ?? []).OfType<TypeNode.Tv>().Where(t => t.Scope == "type").Select(t => t.I).ToHashSet();
                 if (native.Count == 0) continue;
                 // An opaque scalar or open T? is an object slot. Only a retained T uses
-                // the interface's own physical storage argument. Inherited slots
+                // the declaration's own physical storage argument. Inherited slots
                 // depend on their declaring interface's frame, not a new local slot.
                 void ValueSlot(TypeNode slot)
                 {
