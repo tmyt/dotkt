@@ -1,13 +1,13 @@
-# Scalar T? storage and ordinary Kotlin function slots erase to object. Array values
-# use System.Array and their own nullable element witness; the function signature
-# uses a non-generic marker TypeDef. The ordinary Kotlin generic class uses its $star carrier.
+# Scalar T? storage and components of ordinary Kotlin function slots erase to object.
+# Array values use System.Array and their own nullable element witness; the ordinary
+# Kotlin generic class uses its $star carrier. Signature discriminators identify the
+# open declaration through non-generic local TypeDefs, not through type arguments.
 -{"t":"nullable","of":{"t":"tv"
 +"name":"pick"
 +"typeParams":[{"name":"T","constraints":[{"t":"tv","scope":"method","i":1}]},{"name":"$nullable0"},{"name":"$nullableelement0"}]
-?any(.[] | .methods[] | select(.name == "pick"); (.params[0] | ir_matches({"name":"x","type":{"t":"mod","req":false,"m":{"t":"fqn"},"of":{"t":"fqn","name":"object"}}})) and (.params[2] | ir_matches({"name":"holder","type":{"t":"mod","req":false,"m":{"t":"fqn","args":[{"t":"tv","scope":"method","i":0}]},"of":{"t":"fqn","name":"NullableTvProbeBox$star"}}})))
+?def marked($defs; $name; $slot): ir_matches({"name":$name,"type":{"t":"mod","req":false,"m":{"t":"fqn"},"of":$slot}}) and (.type.m | .args == null and .assembly == null and (.name as $id | $defs | index($id) != null)); [.[] | .types[]? | select(.generated == true and (.typeParams // []) == []) | .name] as $defs | {"t":"fqn","name":"object"} as $object | any(.[] | .methods[] | select(.name == "pick"); (.params[0] | marked($defs; "x"; $object)) and (.params[2] | marked($defs; "holder"; {"t":"fqn","name":"NullableTvProbeBox$star"})) and (.params[3] | marked($defs; "map"; {"t":"fqn","name":"System.Func`2","assembly":"System.Runtime","args":[$object,$object]})))
 +"name":"slot","type":{"t":"fqn","name":"object"}
 +"name":"cells","type":{"t":"fqn","name":"System.Array","assembly":"System.Runtime"}
-?[.[] | .types[]? | select((.typeParams // []) == []) | .name] as $defs | any(.[] | .methods[]? | select(.name == "pick") | .params[]?; .name == "map" and (.type | ir_matches({"t":"mod","req":false,"m":{"t":"fqn"},"of":{"t":"fqn","name":"System.Func`2","assembly":"System.Runtime","args":[{"t":"fqn","name":"object"},{"t":"fqn","name":"object"}]}}) and .m.args == null and (.m.name as $id | $defs | index($id) != null)))
 # The actual store consumes the null-initialized object local through the selected nullable element witness.
 ?any(.[] | .methods[] | select(.name=="pick"); .body[0] as $acc | ($acc | ir_matches({"k":"var","type":{"t":"fqn","name":"object"},"init":{"k":"const","type":{"t":"fqn","name":"object"},"value":{"a":"null"}}})) and any(.body | .. | objects; ir_matches({"method":"writeProjectedArray","args":[ir_arg(1),{"k":"const","value":{"a":"i32","value":0}},{"k":"cast","type":{"t":"fqn","name":"System.Object"}}]}) and any(.args[2] | .. | objects; ir_matches({"method":"kotlinEnumBox","args":[{},{"k":"classRef","type":{"t":"tv","scope":"method","i":2}}]}) and any(.args[0] | .. | objects; ir_matches({"k":"cast","type":{"t":"tv","scope":"method","i":2},"e":{"method":"kotlinGenericSlot","args":[{"e":ir_local($acc.slot)},{"k":"classRef","type":{"t":"tv","scope":"method","i":2}}]}})))))
 -"k":"arraySet"
