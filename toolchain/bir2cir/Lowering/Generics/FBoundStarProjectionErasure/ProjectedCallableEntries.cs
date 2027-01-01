@@ -761,11 +761,10 @@ sealed partial class ProjectedCallableEntries
                 }
                 else if (m.Virtual.OrDefault())
                 {
-                    // The exact method implements a compiler-generated carrier
-                    // slot, but the source member has no override point.
-                    m.ClrFinal = true;
-                    copy.Virtual = false;
-                    copy.ClrFinal = default;
+                    // A non-overridable source method can implement a carrier
+                    // slot directly. Its projected entry implements the matching
+                    // projected slot, with the same final virtual dispatch.
+                    m.ClrFinal = copy.ClrFinal = true;
                 }
             }
             result.Add(copy);
