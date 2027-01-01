@@ -115,11 +115,7 @@ sealed partial class Emitter
             var ctor = Bcl(AssemblyAbiProfile.AttributeName).GetConstructor(parameters);
             void Metadata(string key, string value) => SetAttribute(ab.SetCustomAttribute, ctor, parameters, key, value);
             if (_stdlibAssembly)
-            {
-                Metadata(AssemblyAbiProfile.OriginKey, AssemblyAbiProfile.OriginValue);
-                Metadata(AssemblyAbiProfile.ProfileKey, AssemblyAbiProfile.V1);
                 Metadata("DotKt.LibraryKind", "stdlib");
-            }
             if (_assemblyMetadata != null)
                 foreach (var (key, value) in _assemblyMetadata.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 {
