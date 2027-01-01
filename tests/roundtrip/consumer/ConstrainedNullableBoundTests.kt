@@ -14,6 +14,7 @@ import roundtrip.constrainedbound.RelatedItemSlot
 import roundtrip.constrainedbound.MarkedItemSlot
 import roundtrip.constrainedbound.MarkedSelector
 import roundtrip.constrainedbound.NativeChoice
+import roundtrip.constrainedbound.NativeRelationSelection
 import roundtrip.constrainedbound.LastNativeChoice
 import roundtrip.constrainedbound.localNativeChoice
 import roundtrip.constrainedbound.localBoundedNativeChoice
@@ -31,6 +32,7 @@ import roundtrip.constrainedbound.keepNativeOwner
 import roundtrip.constrainedbound.keepNativeRelation
 import roundtrip.constrainedbound.relayNativeRelation
 import RoundtripDependentNative.IMarker
+import RoundtripDependentNative.NullableListSink as Sink
 import GenericValueInterop.GenericFrameApi
 import roundtrip.constrainedbound.CapturedBoundOwner
 import RoundtripDependentNative.Base
@@ -84,6 +86,7 @@ import GenericValueInterop.TwoMarkedTags
 import GenericValueInterop.ForeignFirstChoice
 import GenericValueInterop.ReimplementedChoice
 import GenericValueInterop.ForeignFirstSelector
+import GenericValueInterop.ForeignRelationSelector
 import GenericValueInterop.InheritedChoice
 import kotlin.clr.byref
 import kotlin.clr.ClrRef
@@ -185,6 +188,7 @@ class ConstrainedNullableBoundTests {
     }
     private class ClientItem<T>(val payload: T) : PendingItems.Item(), Mark
     private class Cell(@kotlin.clr.ClrField var item: ClientItem<*>)
+    private class SinkCell(@kotlin.clr.ClrField var item: Sink<ResultItem<*>, Tagged<*>>)
     private fun <A> swapLocations(a: ClrRef<A>, b: ClrRef<A>) where A : PendingItems.Item, A : Mark =
         roundtrip.clrrefparameters.swapReferenced(a, b)
     private class ClientWriter : MarkedWriter() {
@@ -193,6 +197,11 @@ class ConstrainedNullableBoundTests {
             where A : PendingItems.Item, A : Mark {
             calls++
             return super.write(left, right, value, fail)
+        }
+        override fun <A, B : A> swapSinks(left: ClrRef<Sink<B, A>>, right: ClrRef<Sink<B, A>>)
+            where A : PendingItems.Item, A : Mark {
+            calls++
+            super.swapSinks<A, B>(left, right)
         }
     }
 
@@ -221,6 +230,12 @@ class ConstrainedNullableBoundTests {
         val other = Cell(first)
         swapLocations<ClientItem<*>>(byref(cell.item), byref(other.item))
         check(cell.item === first && other.item === second)
+        val firstSink = Sink<ResultItem<*>, Tagged<*>>()
+        val secondSink = Sink<ResultItem<*>, Tagged<*>>()
+        val left = SinkCell(firstSink)
+        val right = SinkCell(secondSink)
+        writer.swapSinks<Tagged<*>, ResultItem<*>>(byref(left.item), byref(right.item))
+        check(left.item === secondSink && right.item === firstSink && client.calls == 4)
         val before = ReferenceBox<ClientItem<*>>(first)
         val after = ReferenceBox<ClientItem<*>>(second)
         var nested = before
@@ -643,6 +658,19 @@ class ConstrainedNullableBoundTests {
         check(chooser.visitOther(other, a) && chooser.Visits == 0 && other.Visits == 1)
         val derived = NestedChoice()
         check(chooser.visitOther(derived, a) && derived.visitedByOverride && derived.Visits == 1)
+
+        val localRelation = LastNativeChoice()
+        val projectedRelation: NativeRelationSelection = localRelation
+        val repeated = Sink<NativeChoice<*>, NativeChoice<*>>()
+        val related = Sink<NativeChoice<*>, NativeChoice<*>>()
+        check(projectedRelation.SelectRelation<NativeChoice<*>, NativeChoice<*>>(repeated, related) === related)
+        check(localRelation.relationCalls == 1)
+
+        val foreignRelation = ForeignRelationSelector()
+        val exactRelation: NativeRelationSelection = foreignRelation
+        val exact = Sink<NativeChoice<String>, NativeChoice<String>>()
+        check(exactRelation.SelectRelation<NativeChoice<String>, NativeChoice<String>>(exact, exact) === exact)
+        check(foreignRelation.Hits == 1 && foreignRelation.relationCalls == 0)
     }
 
     @TestAttribute
