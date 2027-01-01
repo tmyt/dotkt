@@ -1816,11 +1816,17 @@ sealed class Pipeline
         // Implementing obligations are module-wide: an external slot may be
         // reached through a Kotlin interface in another input file.
         ForeignNullableGenericCrossing.CheckImplementedSlots(physicalRoots, refs);
+        // The Kotlin producer owns the profile, independently of body stripping
+        // or how the resulting CIR is packaged. Stdlib also has no-FIR builds.
+        var assemblyMetadataOwner = _options.StdlibMode == BuildStdlibMode.App
+            ? physicalDocuments.FirstOrDefault(root => root.KotlinMetadata.HasValue)
+            : physicalDocuments.FirstOrDefault();
+        if (assemblyMetadataOwner != null)
+            RoundtripMetadata.PublishAssemblyProfile(assemblyMetadataOwner);
         // Consume CLR attribute origin and select each external constructor from
         // its declaration, retaining the shared foreign-parameter validation.
         foreach (var (root, file) in physicalRoots)
         {
-            RoundtripMetadata.PublishAssemblyOrigin(root);
             TypedAttributeBinding.Apply(emittedLocalTypes, root, refs, file);
             EntryPointApartment.Bind(root, refs);
         }

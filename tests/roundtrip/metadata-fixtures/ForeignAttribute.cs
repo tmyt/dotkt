@@ -42,6 +42,8 @@ var interfaceImpl = md.AddInterfaceImplementation(implementation, iface);
 
 md.AddCustomAttribute(MetadataTokens.EntityHandle(TableIndex.Assembly, 1), assemblyMetadataCtor,
     Attr(blob => { SerString(blob, "DotKt.Compiler"); SerString(blob, "metadata-v1"); }));
+md.AddCustomAttribute(MetadataTokens.EntityHandle(TableIndex.Assembly, 1), assemblyMetadataCtor,
+    Attr(blob => { SerString(blob, "DotKt.Abi"); SerString(blob, "1"); }));
 md.AddCustomAttribute(fileAttr, noArgCtor, Attr(_ => { }));
 md.AddCustomAttribute(interfaceImpl, carrierCtor, Attr(blob => {
     SerString(blob, "dotkt-abi/1");
