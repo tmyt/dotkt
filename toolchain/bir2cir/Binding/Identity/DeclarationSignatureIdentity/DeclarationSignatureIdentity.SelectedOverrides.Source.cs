@@ -34,6 +34,24 @@ static partial class DeclarationSignatureIdentity
             // private-final bridge; the authored DIM stays overridable.
             var interfaceBody = owner.Kind.OrDefault() == "interface";
             if (interfaceBody && method.Abstract.OrDefault()) return;
+            // A conversion bridge may already own this exact constructed
+            // MethodImpl. Propagate the selected signature to its entry,
+            // keeping its existing forwarding body and value conversions.
+            foreach (var body in owner.Methods.OrEmpty())
+            {
+                if (!body.PhysicalSlotBridge.OrDefault() || ReferenceEquals(body, method)) continue;
+                var slots = isInterface ? body.ClrInterfaceImpls : body.ClrBaseImpls;
+                foreach (var edge in slots.OrEmpty())
+                {
+                    if (!ClrMemberResolution.SameSelectedMethodImplDeclaration(edge, descriptor, refs,
+                            id => declarations.TryGetValue(id, out var row) ? row.Method.LocalMethodDefinition : null)
+                        || !BirTypeLowering.SamePhysicalSlotType(edge.Owner.Value, descriptor.Owner.Value,
+                            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), returnPosition: false,
+                            compareSlotOwners: true)) continue;
+                    edge.Member = descriptor.Member;
+                    return;
+                }
+            }
             var descriptors = isInterface ? method.ClrInterfaceImpls.OrEmpty() : method.ClrBaseImpls.OrEmpty();
             // Retarget only this selected relation, regardless of its old
             // signature: a body cannot retain the obsolete plain-slot mapping.
@@ -107,7 +125,7 @@ static partial class DeclarationSignatureIdentity
                     }
                     // The source identity may designate a nonvirtual forwarding entry.
                     // A nonvirtual or final facade is not the overridable MethodDef.
-                    else if (refs?.TryDeclarationSignatureSlot(id, out referenced, requireOverridable: true) == true)
+                    else if (TryPublishedOverride(refs, id, out referenced))
                     {
                         selectedOwnerName = referenced.Owner; selectedInterface = referenced.IsInterface;
                         name = referenced.Name; arity = referenced.Arity; openParameters = referenced.Parameters;
@@ -118,13 +136,11 @@ static partial class DeclarationSignatureIdentity
                         && plan.Parameters.ContainsKey(implementationId);
                     if (!bodyAllocated && !plan.Parameters.ContainsKey(id) && !referencedAllocation)
                     {
-                        // A projected Kotlin alias is not a second CLR slot. Native mappings
-                        // below use the selected physical descriptor. A published Kotlin slot can
+                        // A published Kotlin slot can
                         // have a different spelling even when neither local declaration was moved.
                         if (referenced != null)
                         {
                             if ((!Renamed(method) && !referenced.HasPublishedKotlinName)
-                                || refs.TryResolveClrOwner(refs.DeclarationOwner(id), out _, out _)
                                 || (method.DeclarationId.OrDefault() is {} bodyId
                                     ? physicalNames?.GetValueOrDefault(bodyId) ?? method.Name.OrDefault()
                                     : method.Name.OrDefault()) == name) continue;

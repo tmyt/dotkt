@@ -361,9 +361,9 @@ one row when they coincide. Otherwise:
 2. In `bir2cir`, project the .NET surface recursively, including types reached
    through properties, delegates, events, bases, arrays and tasks. Preserve
    fixed imported CLR slots. Allocate the public name (including `@ClrName`)
-   and the C# overload key first: no overload by return type, nullable
-   annotation, generic constraints or modopts alone. Give a distinct compiler
-   entry a separate generated identity, not an extra competing overload.
+   and the C# overload key first: return type, nullable annotations, generic
+   constraints and custom modifiers are not C# overload keys. Give a distinct
+   compiler entry a separate generated identity, not an extra competing overload.
 3. Emit adapters against selected definitions and explicit substitutions.
    Neither look up a method by name nor reconstruct meaning by undoing a
    mangling rule. Give reference and implementation images the same contracts.
@@ -787,6 +787,21 @@ must reject displacement. Do not globally mangle ordinary lossless methods.
 Treat physical facade/namespace moves (including moving a declaration to a
 different file facade) as changes requiring preserved old owners/forwarders.
 File order, absolute paths and unrelated private siblings cannot be inputs.
+
+Two *authored* Kotlin overloads can have the same C# key. Keep the binary
+entry of each existing declaration even when new C# source would be
+ambiguous. An erased generic argument list or a bound on an argument's
+method variable gets its discriminator in the open declaration, independent
+of sibling order. A selected CLR override inherits the slot instead. The
+discriminator never asks the caller for an extra argument. On nonvirtual
+scalar projections, distinct CLR constraints can filter applicability: a
+caller satisfying only one bound can still call that ordinary generic
+method. Do not use modifier counts to break a tie between applicable views.
+If a call matches both, or two erased inputs expose the same CLR value
+type, use distinct `@ClrName`s on methods to offer both operations by name.
+For constructors use named factories when both must be source-callable.
+The ability to recompile an unchanged call after adding an ambiguous
+overload is not a binary compatibility guarantee.
 
 Eliminate references from consumer IL to numbered capture cells and access
 relays. Make self-contained splice-local helpers consumer-owned; when lexical

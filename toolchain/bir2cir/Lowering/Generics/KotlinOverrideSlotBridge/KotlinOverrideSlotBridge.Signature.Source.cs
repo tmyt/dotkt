@@ -11,6 +11,10 @@ static partial class KotlinOverrideSlotBridge
         // Only the value view of the header changes. The source body and every
         // registered descendant stay owned by the original declaration.
         var header = SelectedMethodHeader.FromSource(implementation);
+        // Signature allocation runs after suspend lowering. This forwards
+        // directly to the selected Task or continuation entry; it is not a
+        // new Kotlin suspension point. Keep the source declaration intact.
+        header.Mods = default;
         var declarationSignature = implementation.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         header.Params = header.Params.Value.Select(parameter => {
             var value = parameter.Copy();

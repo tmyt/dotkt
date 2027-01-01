@@ -5,10 +5,12 @@ using DotKt.Cir;
 static partial class DeclarationSignatureIdentity
 {
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, SignatureAllocationPlan plan,
-        Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> retireTypes)
+        Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> retireTypes, ReferenceMetadataIndex refs = null)
     {
         ArgumentNullException.ThrowIfNull(retireTypes);
         var usedMarkers = new HashSet<string>(StringComparer.Ordinal);
+        var localSlots = new Dictionary<MethodDefinitionIdentity, TypeNode[]>();
+        var adapters = new List<BirFunctionDeclaration>();
         void Parameters(BirParameter[] parameters, TypeNode[] selected)
         {
             if (parameters.Length != selected.Length)
@@ -32,11 +34,18 @@ static partial class DeclarationSignatureIdentity
                     parameter.Type = BirGraphValue.CopyType(WithIdentityModifiers(targetTypes[index], parameter.Type.OrDefault()));
                 }
             }
-            if (node is BirFunctionDeclaration method) method.UnsafeSignatureTargetDeclarationId = default;
+            if (node is BirFunctionDeclaration method)
+            {
+                method.UnsafeSignatureTargetDeclarationId = default;
+                if ((method.PhysicalSlotBridge.OrDefault() || !method.DeclarationId.HasValue)
+                    && (method.ClrInterfaceImpls.HasValue || method.ClrBaseImpls.HasValue))
+                    adapters.Add(method);
+            }
             if (node.DeclarationIdentityFact.OrDefault() is string id && plan.Parameters.TryGetValue(id, out var types))
                 switch (node)
                 {
                     case BirFunctionDeclaration declaration when declaration.Params.HasValue:
+                        if (declaration.LocalMethodDefinition is { } local) localSlots.Add(local, types);
                         declaration.DeclarationSignatureAllocation = true; Parameters(declaration.Params.Value, types); break;
                     case BirConstructor declaration when declaration.Params.HasValue:
                         Parameters(declaration.Params.Value, types); break;
@@ -70,6 +79,23 @@ static partial class DeclarationSignatureIdentity
             });
         }
         foreach (var root in roots) Walk(root);
+        // Finalize already selected MethodImpl signatures before allocating
+        // names, on both the collision graph and the actual graph. Inherited
+        // adapters may have a MethodDef link but no authored override ID.
+        foreach (var body in adapters)
+        foreach (var edge in body.ClrInterfaceImpls.OrEmpty().Concat(body.ClrBaseImpls.OrEmpty()))
+        {
+            var signature = edge.LocalMethodDefinition is { } local ? localSlots.GetValueOrDefault(local)
+                : edge.LocalOverrideTarget is { } id ? plan.Parameters.GetValueOrDefault(id)
+                : edge.SelectedReferenceMethod is { } selected
+                    && refs?.TryDeclarationSignatureSlot(null, out var slot, selectedMethod: selected) == true
+                    && slot.SignatureAllocated ? ImportSignature(slot) : null;
+            if (signature == null) continue;
+            var arguments = ((TypeNode.Fqn)edge.Owner.Value).Args ?? [];
+            var closed = signature.Select(t => SupertypeGraph.SubstOwnerTvs(t, arguments)).ToArray();
+            Parameters(body.Params.OrEmpty(), closed);
+            edge.Params = CopyTypes(closed);
+        }
         foreach (var type in plan.Parameters.Values.SelectMany(value => value))
             BirGraphNameFields.VisitTypeStrings(type, name => { if (Markers.ContainsKey(name)) usedMarkers.Add(name); });
         foreach (var root in roots)

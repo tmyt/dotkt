@@ -27,9 +27,13 @@ static partial class KotlinOverrideSlotBridge
             var shape = IdentityName + "`" + Implementation.Arity + "("
                 + string.Join(",", (Signature ?? Parameters).Select(physical)) + ")->" + physical(Return);
             if (nativeFrame != null) shape += "[native-frame:" + nativeFrame + "]";
-            if (interfaceOwner) shape += "[slot:" + SupertypeGraph.TypeKey(DescriptorSpec) + "::" + DescriptorMember + "]";
+            // Local slots can acquire distinct custom modifiers when their open
+            // declarations are sealed. Do not merge different applications on
+            // the basis of their pre-allocation value signature.
+            bool separate = interfaceOwner || (SelectedLocal != null && Parameters.Length != 0);
+            if (separate) shape += "[slot:" + SupertypeGraph.TypeKey(DescriptorSpec) + "::" + DescriptorMember + "]";
             if (UnitValueReturn) shape += "[value-return]";
-            return new(Implementation, shape, PropertyAccessor, interfaceOwner ? SelectedLocal : null,
+            return new(Implementation, shape, PropertyAccessor, separate ? SelectedLocal : null,
                 interfaceOwner ? ReferenceMethod : null, taskOnly);
         }
 

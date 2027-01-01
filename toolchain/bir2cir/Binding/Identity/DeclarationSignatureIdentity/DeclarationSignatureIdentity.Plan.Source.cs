@@ -14,7 +14,7 @@ static partial class DeclarationSignatureIdentity
                 pair => pair.Value.Select(BirGraphValue.CopyType).ToArray(), StringComparer.Ordinal);
     }
 
-    sealed record SignatureParameter(TypeNode Type, TypeNode[] Bounds, TypeNode Nominal);
+    sealed record SignatureParameter(TypeNode Type, TypeNode[] Bounds, TypeNode Nominal, TypeNode Source);
     sealed record SignatureDeclaration(string Owner, string Name, string Identity, bool Eligible,
         bool GeneratedNameCanMove, int Arity, TypeNode Return, SignatureParameter[] Parameters, string[] Overrides,
         IReadOnlyList<(string Id, TypeNode.Fqn Owner)> Constructions = null, bool Private = false);
@@ -26,18 +26,23 @@ static partial class DeclarationSignatureIdentity
         void Collect(string owner, BirFunctionDeclaration[] methods, BirConstructor[] constructors,
             IBirTypeDeclaration[] types)
         {
+            // Alias declarations describe a selected foreign TypeDef. They
+            // don't publish a second Kotlin slot on the metadata-only owner.
+            bool alias = owner != null && refs?.TryGetLocalTypeAlias(new TypeNode.Fqn(owner),
+                out var target, out _) == true && target != null;
             foreach (var method in methods)
             {
                 var id = method.DeclarationId.OrDefault();
                 var generated = method.Generated.OrDefault();
                 rows.Add(new(owner, id == null ? method.Name.OrDefault() : names.PreferredNames[id],
-                    id, names.Authored(method), generated && method.GeneratedNameCanMove && id != null && !method.ExplicitClrName.HasValue,
+                    id, names.Authored(method) && !alias && !method.HasNativeOverrideSlot
+                        && !method.RequiresClrOverride.OrDefault(), generated && method.GeneratedNameCanMove && id != null && !method.ExplicitClrName.HasValue,
                     method.TypeParams.OrEmpty().Length,
                     method.Ret.OrDefault(), ReadParameters(method.Params.OrEmpty()), method.SignatureOverrideDeclarations.OrEmpty(),
                     method.ConstructedOverrideOwners, names.Private(method)));
             }
             foreach (var constructor in constructors)
-                rows.Add(new(owner, ".ctor", constructor.DeclarationId.OrDefault(), constructor.DeclarationId.HasValue, false, 0, null,
+                rows.Add(new(owner, ".ctor", constructor.DeclarationId.OrDefault(), constructor.DeclarationId.HasValue && !alias, false, 0, null,
                     ReadParameters(constructor.Params.OrEmpty()), Array.Empty<string>(),
                     Private: (constructor.RoundtripCallableVisibility.OrDefault() ?? constructor.Vis.OrDefault()) == "private"));
             foreach (var type in types)
@@ -48,9 +53,29 @@ static partial class DeclarationSignatureIdentity
         return new(PlanCore(rows, SupertypeGraph.CollectSource(roots), refs));
     }
 
+    // Aliases describe a Kotlin view, not another MethodDef on the
+    // constructed CLR hierarchy. Its native slot has already been selected.
+    static bool TryPublishedOverride(ReferenceMetadataIndex refs, string id, out ReferencedDeclarationSlot slot)
+    {
+        slot = null;
+        return refs?.TryDeclarationSignatureSlot(id, out slot, requireOverridable: true) == true
+            && !refs.TryResolveClrOwner(refs.DeclarationOwner(id), out _, out _);
+    }
+
+    static TypeNode[] ImportSignature(ReferencedDeclarationSlot slot)
+    {
+        foreach (var parameter in slot.Parameters)
+            for (var type = parameter; type is TypeNode.Mod modifier; type = modifier.Of)
+                if (modifier.M is TypeNode.Fqn marker)
+                    ReferencedModifiers.Add((modifier.Req, marker.Name, marker.Args?.Length ?? 0));
+        return slot.Parameters;
+    }
+
     static SignatureParameter[] ReadParameters(BirParameter[] parameters) => parameters.Select(parameter =>
         new SignatureParameter(parameter.Type.OrDefault(), parameter.GenericParameterSignatureBounds.OrEmpty(),
-            parameter.NominalParameterSignatureIdentity.OrDefault())).ToArray();
+            parameter.NominalParameterSignatureIdentity.OrDefault(),
+            parameter.NominalParameterSignatureIdentity.OrDefault() is TypeNode.Fqn nominal
+                && Markers.TryGetValue(nominal.Name, out var marker) ? marker.Source : null)).ToArray();
 
     static IReadOnlyDictionary<string, TypeNode[]> PlanCore(IReadOnlyList<SignatureDeclaration> methods,
         IReadOnlyDictionary<string, SupertypeGraph.Def> definitions, ReferenceMetadataIndex refs)
@@ -60,9 +85,23 @@ static partial class DeclarationSignatureIdentity
         var result = new Dictionary<string, TypeNode[]>(StringComparer.Ordinal);
         string PhysicalParameters(TypeNode[] parameters) => string.Join(";",
             parameters.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter, refs)));
+        // Losing an application's classifier or its type arguments is an
+        // intrinsic property of this selected declaration. An unrelated
+        // overload must never be needed to trigger its discriminator.
+        foreach (var method in methods)
+        {
+            if (!method.Eligible || method.Private || method.Overrides.Length != 0) continue;
+            if (!method.Parameters.Any(p => NeedsNominal(p.Source, p.Type) || p.Bounds.Length != 0)) continue;
+            result[method.Identity] = Project(method.Parameters, nominal: false, intrinsic: true);
+        }
+
+        IEnumerable<TypeNode> SignatureOf(SignatureDeclaration row) =>
+            row.Identity != null && result.TryGetValue(row.Identity, out var selected)
+                ? selected : row.Parameters.Select(p => p.Type);
+
         foreach (var group in methods.GroupBy(item => (item.Owner, item.Name,
                      Signature: DeclarationIdentityBinding.PhysicalSignature(item.Arity,
-                         item.Parameters.Select(parameter => parameter.Type), item.Return, refs))))
+                         SignatureOf(item), item.Return, refs))))
         {
             // A generated declaration whose name can move does not own this signature family.
             // Leave its signature unchanged; final name allocation still sees the whole group.
@@ -77,7 +116,7 @@ static partial class DeclarationSignatureIdentity
                 var batch = tier.ToArray();
                 var ordinary = PhysicalParameters(batch[0].Parameters.Select(p => p.Type).ToArray());
                 if (batch.Length == 1 && occupied.Add(ordinary)) continue;
-                if (batch.All(m => m.Eligible) && (Allocate(false) || Allocate(true))) continue;
+                if (batch.All(m => m.Eligible && !result.ContainsKey(m.Identity)) && (Allocate(false) || Allocate(true))) continue;
                 // If the names will have to move instead, the unmodified
                 // signature is still occupied by this tier.
                 occupied.Add(ordinary);
@@ -104,13 +143,9 @@ static partial class DeclarationSignatureIdentity
                 string selectedOwnerName;
                 System.Reflection.MethodInfo selectedMethod = null;
                 if (result.TryGetValue(target, out var signature)) selectedOwnerName = sourceMethods[target].Owner;
-                else if (refs?.TryDeclarationSignatureSlot(target, out var referenced) == true && referenced.SignatureAllocated)
+                else if (TryPublishedOverride(refs, target, out var referenced) && referenced.SignatureAllocated)
                 {
-                    signature = referenced.Parameters;
-                    foreach (var parameter in signature)
-                        for (var type = parameter; type is TypeNode.Mod modifier; type = modifier.Of)
-                            if (modifier.M is TypeNode.Fqn marker)
-                                ReferencedModifiers.Add((modifier.Req, marker.Name, marker.Args?.Length ?? 0));
+                    signature = ImportSignature(referenced);
                     selectedOwnerName = referenced.Owner;
                     selectedMethod = referenced.RequireReference();
                 }
@@ -129,12 +164,27 @@ static partial class DeclarationSignatureIdentity
         return result;
     }
 
-    static TypeNode[] Project(SignatureParameter[] parameters, bool nominal = false) => parameters.Select(parameter => {
+    static bool NeedsNominal(TypeNode source, TypeNode physical) => (source, physical) switch {
+        (null or TypeNode.Tv, _) or (_, TypeNode.Mod) => false,
+        (TypeNode.Nullable nullable, _) => NeedsNominal(nullable.Of, physical),
+        (TypeNode.Oblivious oblivious, _) => NeedsNominal(oblivious.Of, physical),
+        (TypeNode.Array array, TypeNode.Array vector) => NeedsNominal(array.Elem, vector.Elem),
+        (TypeNode.ByRef byRef, TypeNode.ByRef location) => NeedsNominal(byRef.Of, location.Of),
+        (TypeNode.Fqn or TypeNode.Fn, TypeNode.Fqn)
+            when FBoundStarProjectionErasure.IsObjectish(physical) =>
+            !FBoundStarProjectionErasure.IsObjectish(source),
+        (TypeNode.Fqn { Args: { } args }, TypeNode.Fqn { Args: { } target }) =>
+            args.Length == target.Length && args.Zip(target, NeedsNominal).Any(value => value),
+        (TypeNode.Fqn { Args: { Length: > 0 } }, TypeNode.Fqn { Args: null }) => true,
+        _ => false,
+    };
+
+    static TypeNode[] Project(SignatureParameter[] parameters, bool nominal = false, bool intrinsic = false) => parameters.Select(parameter => {
         var type = parameter.Type;
         foreach (var bound in parameter.Bounds.Where(bound => bound is not TypeNode.Fqn { Name: "object" or "System.Object" })
-                     .OrderBy(bound => TypeJson.Write(bound).ToJsonString(), StringComparer.Ordinal))
+                     .OrderBy(PublishedCallableShape.SignatureTypeKey, StringComparer.Ordinal))
             type = new TypeNode.Mod(false, bound, type);
-        if (nominal && parameter.Nominal != null) type = new TypeNode.Mod(false, parameter.Nominal, type);
+        if ((nominal || intrinsic && NeedsNominal(parameter.Source, parameter.Type)) && parameter.Nominal != null) type = new TypeNode.Mod(false, parameter.Nominal, type);
         return type;
     }).ToArray();
 }

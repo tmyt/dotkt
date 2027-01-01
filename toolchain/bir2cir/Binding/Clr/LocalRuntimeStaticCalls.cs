@@ -69,6 +69,16 @@ static partial class LocalRuntimeStaticCalls
         return slot;
     }
 
+    // The compiler describes a runtime operation by its value parameters.
+    // Optional declaration discriminators are not operands. Keep them on
+    // the exact selected MethodDef/MemberRef; never drop required modifiers.
+    static TypeNode OperationParameter(TypeNode type, TypeNode contract)
+    {
+        if (contract is TypeNode.Mod) return type;
+        while (type is TypeNode.Mod { Req: false } optional) type = optional.Of;
+        return type;
+    }
+
     internal static void BindReferenceIfExternal(BirCallStatic call, ReferenceMetadataIndex references)
     {
         if (call.RuntimeStaticSlot is not { RequireLocal: false } slot
@@ -79,7 +89,7 @@ static partial class LocalRuntimeStaticCalls
         var selected = ClrMemberResolution.BindGeneratedStatic(references, owner, slot.Name, slot.GenericArity, signature.Params);
         TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(type, references, linkedDefinition: true);
         if (Key(selected.ReturnType.Value) != Key(signature.Ret) ||
-            !selected.ParameterTypes.Value.Select(Key).SequenceEqual(signature.Params.Select(Key)))
+            !selected.ParameterTypes.Value.Select((type, i) => Key(OperationParameter(type, signature.Params[i]))).SequenceEqual(signature.Params.Select(Key)))
             throw new InvalidOperationException($"bir2cir: selected runtime helper '{owner.Name}.{slot.Name}' has a different physical signature");
         call.Target = call.Target.Bound(selected);
         call.RuntimeStaticSlot = null;
@@ -117,7 +127,8 @@ static partial class LocalRuntimeStaticCalls
                 var matches = files[slot.Owner.Name].SelectMany(file => file.Methods.OrEmpty())
                     .Where(method => method.Name.OrDefault() == slot.Name && method.Static.OrDefault()
                         && method.TypeParams.OrEmpty().Length == slot.GenericArity && method.Ret.HasValue && Key(method.Ret.Value) == result
-                        && method.Params.OrEmpty().Select(p => Key(FunctionSignatureIdentity.SignatureType(p)))
+                        && method.Params.OrEmpty().Length == parameters.Length
+                        && method.Params.OrEmpty().Select((p, i) => Key(OperationParameter(FunctionSignatureIdentity.SignatureType(p), binding.Params[i])))
                             .SequenceEqual(parameters)).ToArray();
                 if (matches.Length != 1)
                     throw new InvalidOperationException($"bir2cir: runtime slot '{slot.Owner.Name}.{slot.Name}' resolves to {matches.Length} declarations");

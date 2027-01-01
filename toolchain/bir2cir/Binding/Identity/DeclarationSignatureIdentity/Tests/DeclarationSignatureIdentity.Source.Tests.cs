@@ -120,10 +120,14 @@ static partial class DeclarationSignatureIdentity
         foreach (var constructor in constructors) constructor.Params.Value[0].Type = obj;
         constructors[1].RoundtripCallableVisibility = "private";
         var published = PlanForTest(captured);
-        Require(!published.Parameters.ContainsKey("first-ctor") && published.Parameters["second-ctor"][0] is TypeNode.Mod,
-            "a promoted private constructor changed the public constructor signature");
         constructors[1].RoundtripCallableVisibility = default;
         var plan = PlanForTest(captured);
+        var capturedOwner = (BirClassDefinition)captured.Types.Value[0];
+        capturedOwner.Ctors = new[] { constructors[0] };
+        var alone = PlanForTest(captured).Parameters["first-ctor"][0];
+        capturedOwner.Ctors = constructors;
+        Require(alone == published.Parameters["first-ctor"][0] && alone == plan.Parameters["first-ctor"][0],
+            "adding a private or published constructor changed the original constructor signature");
         Require(plan.Parameters.Count == 4 && plan.Parameters.Values.All(types => types[0] is TypeNode.Mod), "nominal/constructor allocation missing");
         var receiver = new BirLocal { Binding = new BirLocalBinding() };
         var argument = new BirLocal { Binding = left.Params.Value[0].Binding };
@@ -210,13 +214,12 @@ static partial class DeclarationSignatureIdentity
         {
             var slot = Method("implicit-slot", obj, text); slot.Virtual = true; slot.Abstract = true;
             var first = Method("implicit-left", new TypeNode.Fqn("Logical.Left"), text); first.Virtual = true;
-            var second = Method("implicit-right", new TypeNode.Fqn("Logical.Right"), text); second.Virtual = true;
             var contract = new BirInterfaceDefinition { Kind = "interface", Name = "ImplicitSlot", Methods = new[] { slot } };
             var owner = new BirClassDefinition { Kind = "class", Name = "ImplicitBody", Interfaces = new TypeNode[] { new TypeNode.Fqn("ImplicitSlot") },
-                Methods = new[] { first, second } };
+                Methods = new[] { first } };
             var file = Capture(new[] { new BirFileDeclaration { FileClass = "Implicit", Types = new IBirTypeDeclaration[] { contract, owner } } })[0];
             contract = (BirInterfaceDefinition)file.Types.Value[0]; owner = (BirClassDefinition)file.Types.Value[1];
-            first = owner.Methods.Value[0]; second = owner.Methods.Value[1];
+            first = owner.Methods.Value[0];
             RecordSelectedImplementationSlot(first, contract.Methods.Value[0]);
             var previous = new List<BirMethodImpl>();
             if (includeNative)
@@ -231,9 +234,11 @@ static partial class DeclarationSignatureIdentity
                     previous.Add(selected);
                     Require(DescriptorKey(selected) == selected.ToDom().ToJsonString(), "selected metadata leaf hash bytes changed");
                 }
-            first.Params.Value[0].Type = obj; second.Params.Value[0].Type = obj;
-            var selectedPlan = PlanForTest(file);
-            Require(selectedPlan.Parameters.Count == 2 && !selectedPlan.Parameters.ContainsKey("implicit-slot"), "body-only collision setup changed");
+            first.Params.Value[0].Type = obj;
+            // Exercise attachment independently of the overload allocator.
+            var selectedPlan = new SignatureAllocationPlan(new Dictionary<string, TypeNode[]> {
+                [first.DeclarationId.Value] = [new TypeNode.Mod(false, first.Params.Value[0].NominalParameterSignatureIdentity.Value, obj)],
+            });
             ApplyPrivate(file, selectedPlan);
             var appended = new List<BirFunctionDeclaration>(); var admitted = new List<BirMethodImpl>(); var retired = new List<BirMethodImpl>();
             BindSelectedOverridesSource(new[] { file }, selectedPlan, null, _ => false,
@@ -249,14 +254,14 @@ static partial class DeclarationSignatureIdentity
                     Require(first.ClrInterfaceImpls.OrEmpty().Concat(first.ClrBaseImpls.OrEmpty()).Any(value => ReferenceEquals(value, descriptor)),
                         "descriptor retirement followed detach"); retired.Add(descriptor);
                 });
-            Require(owner.Methods.Value.Length == (includeNative ? 5 : 3) && appended.Count == (includeNative ? 3 : 1)
+            Require(owner.Methods.Value.Length == (includeNative ? 4 : 2) && appended.Count == (includeNative ? 3 : 1)
                 && admitted.Count == appended.Count && retired.Count == previous.Count
                 && previous.All(row => retired.Any(value => ReferenceEquals(row, value)))
                 && !first.SignatureOverrideDeclarations.IsPresent && first.Virtual.Value,
                 "selected native/local slot materialization or exact retirement changed");
-            Require(owner.Methods.Value[2].Params.Value[0].Type.Value == obj
-                && owner.Methods.Value[2].ClrInterfaceImpls.Value.Single().Member.Value == "keep"
-                && owner.Methods.Value[2].DeclarationId.IsPresent == false,
+            Require(appended[0].Params.Value[0].Type.Value == obj
+                && appended[0].ClrInterfaceImpls.Value.Single().Member.Value == "keep"
+                && appended[0].DeclarationId.IsPresent == false,
                 "implicit signature bridge changed output signature or invented source identity");
             if (includeNative)
                 Require(first.ClrInterfaceImpls.Value.Length == 0 && first.ClrBaseImpls.Value.Length == 0

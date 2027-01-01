@@ -1481,8 +1481,8 @@ sealed class Pipeline
             NullableGenericOverloadCollision.Check(captured[index], OutputNameFor(inputsWithSources[index].Path));
         var names = new DeclarationIdentityBinding.PhysicalNamePlan(declarationCollisionSources, refs);
         var declarationSignatures = DeclarationSignatureIdentity.Plan(declarationCollisionSources, refs, names);
-        DeclarationSignatureIdentity.ApplyAll(declarationCollisionSources, declarationSignatures, (_, _) => { });
-        DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes);
+        DeclarationSignatureIdentity.ApplyAll(declarationCollisionSources, declarationSignatures, (_, _) => { }, refs);
+        DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes, refs);
         var collisionDisplacements = new Dictionary<string, string>(StringComparer.Ordinal);
         var declarationPhysicalNames = names.Complete(out var declarationSemanticCarrierIds, collisionDisplacements);
         // A hidden Kotlin implementation can share an implicit CLI slot. Inform

@@ -261,6 +261,16 @@ interface Sink<in T> {
 }
 interface Left
 interface Right
+interface ExtraRight
+class OnlyLeft : Left
+fun <T : Left> chooseErased(value: T): Int = 42
+
+fun readErasedRows(keys: Iterable<String>): Int = keys.count()
+class ErasedRows {
+    val code: Int
+    constructor(keys: Iterable<String>) { code = 10 + keys.count() }
+}
+
 interface Factory<K> where K : Bound, K : Left, K : Right { fun <A : K> make(): Any }
 class Cell<R>(var n: Int)
 fun replaceCell(cell: kotlin.clr.ClrRef<Cell<*>>, replacement: Cell<*>): Cell<*> {
@@ -409,6 +419,9 @@ fun main() {
     check(refprobe.previous(42) == 42)
     check(refprobe.Colliding("a", listOf<Int?>(null)).code == 1)
     check(refprobe.Colliding("a", listOf<Long?>(null)).code == 2)
+    val erasedKeys: Iterable<String> = listOf("one", "two")
+    check(refprobe.readErasedRows(erasedKeys) == 2 && refprobe.ErasedRows(erasedKeys).code == 12)
+    check(refprobe.chooseErased(refprobe.OnlyLeft()) == 42)
     check((object : refprobe.Source<String> {}).collect())
     check((object : refprobe.Sink<String> {}).put(System.Collections.Generic.List<String>()))
     check(Box.Named.named() + Box.marker() == 42)
@@ -446,6 +459,11 @@ using System.Reflection.PortableExecutable;
 using System.Threading.Tasks;
 using refprobe;
 using Phase = refprobe.CallbackOwner.Phase;
+
+var erasedKeys = new List<string> { "one", "two" };
+if (ApiKt.readErasedRows(erasedKeys) != 2 || new ErasedRows(erasedKeys).code != 12 ||
+    ApiKt.chooseErased<OnlyLeft>(new OnlyLeft()) != 42)
+    throw new Exception("An added overload changed the selected CLR binary entry");
 
 var derivedIndex = new OverriddenIndex();
 derivedIndex[1] = 41;
@@ -946,6 +964,12 @@ EOF
 # ordinary private members named Item and get_Item with an indexer's signature.
 sed -i '/^open class MemberIndex : MemberRead {$/a\    private val Item = 1\n    private fun get_Item(key: String): Int = key.length * Item\n    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70' "$lib/Api.kt"
 sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key: String): Int = get_Item(key)/' "$lib/Api.kt"
+# The added public overloads can collide under CLR erasure. Only the
+# already-compiled callers are expected to retain their original selection.
+# A different number of bounds must not remove the original CLR facade.
+sed -i '/^fun readErasedRows(keys: Iterable<String>)/i\fun readErasedRows(keys: MutableIterable<String>): Int = 70 + keys.count()
+        /^    constructor(keys: Iterable<String>) { code = 10 + /i\    constructor(keys: MutableIterable<String>) { code = 80 + keys.count() }
+        /^fun <T : Left> chooseErased(/i\fun <T> chooseErased(value: T): Int where T : Right, T : ExtraRight = 84' "$lib/Api.kt"
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
@@ -968,6 +992,10 @@ sed -i '/Comparable<String>> label/{h;d;}; /Comparable<Int>> label/G' "$lib/Api.
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; /^    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"
+# Compile both callers against the original reference, before the overloads exist.
+sed -i '/^fun readErasedRows(keys: MutableIterable<String>)/d;
+        /^    constructor(keys: MutableIterable<String>) { code = 80 + /d;
+        /^fun <T> chooseErased(/d' "$lib/Api.kt"
 # Let the same C# client distinguish the two wide callback bodies after the swap.
 sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'

@@ -12,7 +12,7 @@ using DotKt.Cir;
 // Keep the value/generic frame unchanged; state that distinction in modopt.
 static partial class DeclarationSignatureIdentity
 {
-    static readonly Dictionary<string, BirClassDefinition> Markers = new(StringComparer.Ordinal);
+    static readonly Dictionary<string, (BirClassDefinition Definition, TypeNode Source)> Markers = new(StringComparer.Ordinal);
     static readonly HashSet<(bool Required, string Owner, int Arity)> ReferencedModifiers = new();
     static readonly Dictionary<string, List<(BirMethodImpl Descriptor, bool IsInterface)>> PhysicalSlots = new(StringComparer.Ordinal);
     static string MarkerOwner;
@@ -125,16 +125,36 @@ static partial class DeclarationSignatureIdentity
         }
         var rootList = roots.Select(root => (BirFileDeclaration)Walk(root, root.FileClass.OrDefault())).ToArray();
         if (rootList.Length != 0)
-            rootList[0] = rootList[0] with { Types = rootList[0].Types.OrEmpty().Concat(Markers.Values).ToArray() };
+            rootList[0] = rootList[0] with { Types = rootList[0].Types.OrEmpty().Concat(Markers.Values.Select(marker => marker.Definition)).ToArray() };
         return rootList;
     }
 
     static string[] OverrideIds(BirOverride[] overrides) => overrides.Select(edge => edge.DeclarationId.OrDefault())
         .Where(id => id != null).Distinct(StringComparer.Ordinal).ToArray();
 
-    static TypeNode[] CaptureBounds(TypeNode type, OptionalField<BirTypeParameter[]> variables) => MethodVariables(type)
-        .Distinct().OrderBy(index => index).Where(index => index >= 0 && variables.HasValue && index < variables.Value.Length)
-        .SelectMany(index => variables.Value[index].Constraints.OrEmpty().Select(Encode)).ToArray();
+    // One intersection, one discriminator. In particular a second
+    // constraint must not cost a C# candidate an extra optional modifier.
+    static TypeNode[] CaptureBounds(TypeNode type, OptionalField<BirTypeParameter[]> variables)
+    {
+        if (!variables.HasValue) return [];
+        var keys = new List<string>();
+        var free = new List<TypeNode>();
+        foreach (var index in MethodVariables(type).Distinct().Order())
+        {
+            if (index < 0 || index >= variables.Value.Length) continue;
+            var bounds = variables.Value[index].Constraints.OrEmpty()
+                .GroupBy(PublishedCallableShape.SignatureTypeKey, StringComparer.Ordinal)
+                .OrderBy(group => group.Key, StringComparer.Ordinal);
+            foreach (var bound in bounds)
+            {
+                keys.Add(FormattableString.Invariant($"{index}:{bound.Key}"));
+                BirGraphNameFields.VisitTypeNodes(bound.First(), node => {
+                    if (node is TypeNode.Tv variable && !free.Contains(variable)) free.Add(variable);
+                });
+            }
+        }
+        return keys.Count == 0 ? [] : [Marker("bounds:" + string.Join(";", keys), free.ToArray())];
+    }
 
     static OptionalField<BirParameter[]> CaptureParameters(OptionalField<BirParameter[]> parameters,
         OptionalField<BirTypeParameter[]> variables) => !parameters.HasValue ? parameters
@@ -155,7 +175,7 @@ static partial class DeclarationSignatureIdentity
             return parameter with { NominalParameterSignatureIdentity = nominal,
                 GenericParameterSignatureBounds = bounds.Length == 0 ? parameter.GenericParameterSignatureBounds : bounds };
         }).ToArray();
-    static TypeNode WithIdentityModifiers(TypeNode signature, TypeNode valueType)
+    internal static TypeNode WithIdentityModifiers(TypeNode signature, TypeNode valueType)
     {
         if (signature is not TypeNode.Mod modifier) return valueType;
         if (valueType is TypeNode.Mod existing && existing.Req == modifier.Req && existing.M == modifier.M)
@@ -181,32 +201,26 @@ static partial class DeclarationSignatureIdentity
         _ => Enumerable.Empty<int>(),
     };
 
-    static TypeNode Encode(TypeNode type) => FunctionValueRepresentation.ContainsOrdinaryFunction(type)
-        // Never put a constructed callback TypeSpec on a generic dispatch stub. The
-        // marker describes the open callback independently of the implementing class.
-        ? Marker("function:" + SupertypeGraph.TypeKey(type), Array.Empty<TypeNode>(), "callback")
-        : type switch
+    static TypeNode Encode(TypeNode type)
     {
-        TypeNode.Nullable nullable => Encode(nullable.Of),
-        TypeNode.Oblivious oblivious => Encode(oblivious.Of),
-        TypeNode.Tv variable => Marker("variable", new TypeNode[] { variable }),
-        TypeNode.Fqn named => Marker("nominal:" + named.Name,
-            named.Args?.Select(Encode).ToArray() ?? Array.Empty<TypeNode>()),
-        TypeNode.Projection projection => Marker("projection:" + projection.Variance, new[] { Encode(projection.Of) }),
-        TypeNode.Star => Marker("star", Array.Empty<TypeNode>()),
-        TypeNode.Array array => Marker("array:" + array.Rank + ":" + array.SzArray, new[] { Encode(array.Elem) }),
-        TypeNode.ByRef reference => Marker("byref", new[] { Encode(reference.Of) }),
-        TypeNode.Ptr pointer => Marker("pointer", new[] { Encode(pointer.Of) }),
-        TypeNode.Mod modifier => Marker("modifier:" + modifier.Req, new[] { Encode(modifier.M), Encode(modifier.Of) }),
-        TypeNode.Fn function => Marker("function:" + function.Suspend + ":" + (function.Recv != null)
-            + ":" + (function.Ctx?.Length ?? 0), new[] { Encode(function.Ret) }
-                .Concat(function.Params.Select(Encode))
-                .Concat(function.Recv == null ? Array.Empty<TypeNode>() : new[] { Encode(function.Recv) })
-                .Concat(function.Ctx?.Select(Encode) ?? Enumerable.Empty<TypeNode>()).ToArray()),
-        _ => throw new InvalidOperationException("Unknown logical signature type"),
-    };
+        var key = PublishedCallableShape.SignatureTypeKey(type);
+        // Never put a constructed callback TypeSpec on a generic dispatch
+        // stub. Its open signature alone identifies the callback.
+        if (FunctionValueRepresentation.ContainsOrdinaryFunction(type))
+            return Marker(key, [], type, "callback");
 
-    static TypeNode Marker(string meaning, TypeNode[] arguments, string domain = null)
+        // The marker identifies the selected open declaration. Carry only
+        // free variables as TypeSpec arguments, so an inherited construction
+        // substitutes its exact frame without re-encoding a new signature.
+        var variables = new List<TypeNode>();
+        BirGraphNameFields.VisitTypeNodes(type, node => {
+            if (node is TypeNode.Tv variable && !variables.Contains(variable))
+                variables.Add(variable);
+        });
+        return Marker(key, variables.ToArray(), type);
+    }
+
+    static TypeNode Marker(string meaning, TypeNode[] arguments, TypeNode source = null, string domain = null)
     {
         // These are local TypeDefs, not a shared ABI vocabulary. Their authoritative
         // source owner scopes the naming domain so unrelated libraries do not define
@@ -215,7 +229,7 @@ static partial class DeclarationSignatureIdentity
             (domain ?? MarkerOwner) + "|" + meaning + ":" + arguments.Length)));
         var name = "DotKt.Runtime.CompilerServices.$Signature$" + digest;
         if (!Markers.ContainsKey(name))
-            Markers[name] = new BirClassDefinition {
+            Markers[name] = (new BirClassDefinition {
                 Kind = "class", Name = name, Vis = "private", Generated = true,
                 // A signature marker is never constructible. Without an explicit
                 // static shape Reflection.Emit synthesizes a non-stub .ctor in
@@ -224,7 +238,7 @@ static partial class DeclarationSignatureIdentity
                 TypeParams = Enumerable.Range(0, arguments.Length).Select(index =>
                     new BirTypeParameter { Name = "T" + index, SpecialConstraints = new[] { "allowsRefStruct" } }).ToArray(),
                 Methods = Array.Empty<BirFunctionDeclaration>(), Fields = Array.Empty<BirFieldDeclaration>(),
-            };
+            }, source);
         return new TypeNode.Fqn(name, arguments.Length == 0 ? null : arguments);
     }
 
