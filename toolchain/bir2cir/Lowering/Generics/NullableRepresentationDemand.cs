@@ -23,6 +23,10 @@ static partial class NullableRepresentationDemand
         public int Count => _indices.Values.Sum(indices => indices.Count);
         internal bool OwnerNullableOnly => Count == Type.Count;
 
+        internal IEnumerable<NullableRepresentationFrame.Slot> Missing(string scope, NullableRepresentationFrame frame) =>
+            CompanionRoles.SelectMany(role => For(scope, role).Order()
+                .Select(index => new NullableRepresentationFrame.Slot(index, role))).Except(frame.Companions);
+
         internal void CopyTo(Variables destination)
         {
             foreach (var (key, indices) in _indices) destination._indices[key].UnionWith(indices);

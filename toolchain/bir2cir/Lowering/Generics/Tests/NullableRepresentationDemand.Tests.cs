@@ -245,7 +245,7 @@ static partial class NullableRepresentationDemand
             && arrayDemands.Frame.PhysicalArity == 1,
             "native signatures and declared arrays of owner variables add no method or owner element slots");
 
-        // Static implementation demand propagates through calls without changing a fixed instance/virtual slot.
+        // A body-only allocation needs a private operand, not a caller obligation.
         var freeArray = Method("freeArray", new TypeNode.Fqn("kotlin.Unit"), new BirNewArraySized { Elem = NullableTv("method") });
         freeArray.Static = true;
         var freeCaller = Method("freeCaller", new TypeNode.Fqn("kotlin.Unit"), new BirCallStatic {
@@ -259,19 +259,18 @@ static partial class NullableRepresentationDemand
         fixedCaller.Virtual = true;
         var freeFile = new BirFileDeclaration { FileClass = "FreeFrame", Methods = new[] { fixedCaller, freeCaller, freeArray } };
         var freeDemands = Collect(new[] { freeFile }).Single().Methods;
-        Check(freeDemands.Single(m => ReferenceEquals(m.Declaration, freeArray)).Frame.PhysicalArity == 2,
-            "static body-only demand owns a method frame");
-        Check(freeDemands.Single(m => ReferenceEquals(m.Declaration, freeCaller)).Frame.PhysicalArity == 2,
-            "static body-only call demand reaches a fixed point");
-        var fixedDemand = freeDemands.Single(m => ReferenceEquals(m.Declaration, fixedCaller));
-        Check(fixedDemand.Frame.PhysicalArity == 1
-            && fixedDemand.Body.For("method", NullableRepresentationFrame.Role.NullableElement).SetEquals(new[] { 0 }),
-            "static body-only propagation must not grow an instance dispatch slot");
+        var allocation = freeDemands.Single(m => ReferenceEquals(m.Declaration, freeArray));
+        Check(allocation.Frame.PhysicalArity == 1
+            && allocation.Body.For("method", NullableRepresentationFrame.Role.NullableElement).SetEquals([0]),
+            "only the allocating body requests a nullable array component");
+        Check(freeDemands.Where(m => !ReferenceEquals(m, allocation)).All(m =>
+                m.Frame.PhysicalArity == 1 && m.Body.Count == 0),
+            "the private component is not propagated to a static or virtual caller");
         freeCaller.Static = false;
         var instanceDemand = Collect(new[] { freeFile }).Single().Methods
             .Single(m => ReferenceEquals(m.Declaration, freeCaller));
-        Check(instanceDemand.Frame.PhysicalArity == 2,
-            "independent instance body owns its frame without a private dispatch helper");
+        Check(instanceDemand.Frame.PhysicalArity == 1 && instanceDemand.Body.Count == 0,
+            "a nonvirtual caller sees the same declaration as a static or virtual caller");
 
         var importedUse = Owner("ImportedUse", Applied("ForeignProducer", Tv()));
         var publishedThin = Method("publishedThin", new TypeNode.Fqn("kotlin.Unit"));

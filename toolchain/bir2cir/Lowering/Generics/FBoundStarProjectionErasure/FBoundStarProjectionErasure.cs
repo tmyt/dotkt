@@ -694,6 +694,10 @@ static partial class FBoundStarProjectionErasure
         {
             var (nativeOwner, nativeArguments) = context.NativeArgumentLayout(context.NativeArgumentOwner(application));
             var frame = nativeOwner ? null : context.ClassApplicationLayout(application);
+            // A selected Kotlin declaration without companions has an
+            // implicit ordinary frame. Its exact construction arguments must
+            // not change when a body starts using a private companion.
+            var identityFrame = !nativeOwner && frame == null && context.Values.OwnsValueSlots(application);
             CarrierProjectionContext.PhysicalWitnessApplication? witnessFrame = null;
             CarrierProjectionContext.PhysicalWitnessApplication Selected() =>
                 witnessFrame ??= context.SelectPhysicalClassApplication(application);
@@ -703,7 +707,8 @@ static partial class FBoundStarProjectionErasure
             var physical = application.Args.Select((argument, index) =>
             {
                 var role = frame?.PhysicalSlot(index).Representation;
-                var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NonNull;
+                var ordinary = identityFrame || role is NullableRepresentationFrame.Role.Ordinary
+                    or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NonNull;
                 var element = NullableRepresentationFrame.IsElement(role);
                 if (!boundDeclaration && !sourceOverrideOwner && (!nativeOwner || nativeArguments)
                     && refs.UnsignedView(argument) is { } unsigned

@@ -11,17 +11,16 @@ static partial class NullableRepresentationDemand
     {
         internal BirGraphValue Declaration => View.Node;
         internal BirInheritedImplementation Implementation => View.Implementation;
-        // A declared method can derive a nullable representation from its
+        // A declared method can derive a body-only representation from its
         // enclosing binder when invoked. Its uses do not shape the TypeDef.
         internal bool CanCaptureOwner => !IsLocal && View.Body != null
             && !View.Function.PayloadLift.OrDefault() && View.Function.Mods.OrDefault()?.Inline.OrDefault() != true;
         internal BirTypeParameter[] TypeParameters => View.Parameters.OrEmpty();
         internal bool OwnsBodyFrame => IsLocal || !View.HasDispatchContract;
-        // A separately callable entry supplies body-only value storage through
-        // the same private helper as a virtual slot. Array components are still
-        // chosen by the caller, not derived from the erased storage type.
+        // An actual declared array slot still receives its caller's component
+        // proof. Do not make that proof part of the entry merely for its body.
         bool Carries(RepresentationRole role) => OwnsBodyFrame && (IsLocal || View.IsImplementationOrInline ||
-            role is not (RepresentationRole.Nullable or RepresentationRole.Storage or RepresentationRole.NullableStorage));
+            !BodyDispatchRole(role));
         IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
             .Concat(Carries(role) ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
         internal NullableRepresentationFrame Frame => new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
@@ -29,6 +28,10 @@ static partial class NullableRepresentationDemand
                 elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
                 nonNullElementIndices: Indices(RepresentationRole.NonNullElement), nonNullIndices: Indices(RepresentationRole.NonNull));
     }
+
+    static bool BodyDispatchRole(RepresentationRole role) => role is RepresentationRole.Nullable
+        or RepresentationRole.Storage or RepresentationRole.NullableStorage
+        or RepresentationRole.Element or RepresentationRole.NullableElement;
 
     static bool HasKotlinArraySignature(MethodView method, GenericRepresentationPolicy policy) =>
         method.Function is { } function && !function._physicalDeclarationSignature.OrDefault()
@@ -44,7 +47,7 @@ static partial class NullableRepresentationDemand
             get {
                 var enclosing = CapturedOwner?.Frame;
                 IEnumerable<int> Indices(RepresentationRole role) => Signature.For("type", role).Concat(Body.For("type", role))
-                    .Concat(Methods.SelectMany(method => role == RepresentationRole.Nullable && method.CanCaptureOwner
+                    .Concat(Methods.SelectMany(method => BodyDispatchRole(role) && method.CanCaptureOwner
                         ? method.Signature.For("type", role)
                         : method.Signature.For("type", role).Concat(method.Body.For("type", role))))
                     .Concat(enclosing?.Companions.Where(slot => slot.Representation == role)
