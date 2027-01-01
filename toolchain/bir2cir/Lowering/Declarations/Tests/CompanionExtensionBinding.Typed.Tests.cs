@@ -57,6 +57,8 @@ static partial class CompanionExtensionBinding
             var wrapper = container.Methods.Value.Single(method => method.ExtensionWrapper.OrDefault() && method.TypeParams.Value.Length == 2);
             var group = (BirClassDefinition)root.Types.Value.Single(type => type.NestedIn.OrDefault() == container.Name.Value);
             var marker = (BirClassDefinition)root.Types.Value.Single(type => type.NestedIn.OrDefault() == group.Name.Value);
+            if (group.Ctors.OrDefault() is not [{ Vis.Value: "private", Params.Value: [] }])
+                throw new InvalidOperationException("An extension group must suppress the public default constructor");
             if (!ReferenceEquals(core, implementation) || !ReferenceEquals(core.Params.Value[0], parameter)
                 || !ReferenceEquals(root.Fields.Value.Single(), field) || !ReferenceEquals(field.Init.Value, initializer)
                 || root.Methods.Value.Single() != use || field.Vis.Value != "private"
