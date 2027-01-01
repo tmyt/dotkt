@@ -1,12 +1,12 @@
 # Actual source constructor selection from ReferenceBase(ArrayList(values)). The source
 # The caller's Collection<Int> formal is distinguished on its kotlin.Any
 # value slot. Keep the selected ArrayList constructor's own exact signature
-# and all three owner arguments, not native List's single T.
-?any(.[] | .types[]? | select(.name == "ReferenceDerived") | .ctors[]?; {"t":"fqn","name":"kotlin.Any"} as $any | {"t":"fqn","name":"kotlin.Int"} as $int | {"t":"fqn","name":"kotlin.collections.ArrayList`3","args":[$int,$int,$int]} as $owner | ir_matches({"params":[{"name":"values","type":{"t":"mod","req":false,"m":{"t":"fqn"},"of":$any}}],"baseArgs":[{"k":"new","type":$owner,"args":[ir_arg(0)],"memberRef":{"kind":"ctor","assembly":"DotKt.Private.Stdlib","declaringType":$owner,"name":".ctor","genericArity":0,"returnType":{"t":"fqn","name":"void"},"callingConvention":"instance","parameterTypes":[$any]}}]}))
+# and close both of its owner slots at Int, not native List's single T.
+?any(.[] | .types[]? | select(.name == "ReferenceDerived") | .ctors[]?; {"t":"fqn","name":"kotlin.Any"} as $any | {"t":"fqn","name":"kotlin.Int"} as $int | {"t":"fqn","name":"kotlin.collections.ArrayList`2","args":[$int,$int]} as $owner | ir_matches({"params":[{"name":"values","type":{"t":"mod","req":false,"m":{"t":"fqn"},"of":$any}}],"baseArgs":[{"k":"new","type":$owner,"args":[ir_arg(0)],"memberRef":{"kind":"ctor","assembly":"DotKt.Private.Stdlib","declaringType":$owner,"name":".ctor","genericArity":0,"returnType":{"t":"fqn","name":"void"},"callingConvention":"instance","parameterTypes":[$any]}}]}))
 -"constructorDeclarationId"
 -"delegationDeclarationId"
 -"memberSignature"
 -"name":"System.Collections.Generic.List"
 # A delegation evaluation plan also survives as one actual initialization, with
 # both default/supplied readers reusing that value rather than duplicating it.
-?any(.[] | .types[]? | select(.name == "PlannedDerived") | .ctors[]?; ([.preStmts[]? | select(.k == "var" and .init.k == "new" and .init.memberRef.declaringType.name == "kotlin.collections.ArrayList`3")] | first) as $staged | ($staged != null) and (.baseArgs | ir_matches([ir_local($staged.slot),ir_local($staged.slot)])) and ([.. | objects | select(.k? == "new" and .memberRef.declaringType.name? == "kotlin.collections.ArrayList`3")] | length) == 1)
+?any(.[] | .types[]? | select(.name == "PlannedDerived") | .ctors[]?; ([.preStmts[]? | select(.k == "var" and .init.k == "new" and .init.memberRef.declaringType.name == "kotlin.collections.ArrayList`2")] | first) as $staged | ($staged != null) and (.baseArgs | ir_matches([ir_local($staged.slot),ir_local($staged.slot)])) and ([.. | objects | select(.k? == "new" and .memberRef.declaringType.name? == "kotlin.collections.ArrayList`2")] | length) == 1)

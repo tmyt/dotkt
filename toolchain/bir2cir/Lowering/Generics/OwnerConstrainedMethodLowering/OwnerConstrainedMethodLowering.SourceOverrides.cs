@@ -22,8 +22,10 @@ static partial class OwnerConstrainedMethodLowering
             implementation._ownerConstraintOverrideBounds = OptionalField<OwnerConstraintOverrideBounds>.Of(rows);
     }
 
+    // Captures in a lexical frame keep their original indices. An uncaptured
+    // position contributes no bounds, but still occupies its place in the frame.
     static TypeNode[][] ConstraintVectors(IReadOnlyList<BirTypeParameter> parameters) => parameters?.Select(parameter =>
-        parameter.Constraints.OrEmpty()).ToArray() ?? Array.Empty<TypeNode[]>();
+        parameter?.Constraints.OrEmpty() ?? Array.Empty<TypeNode>()).ToArray() ?? Array.Empty<TypeNode[]>();
 
     // Both owning readers supply the exact current declaration constraints. All
     // source-to-physical frame and consequence decisions live in this one builder.

@@ -17,16 +17,26 @@ def objects(node):
 with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
 
-for name, argument in (
-    ("InArrayRecord", {"t": "fqn", "name": "System.Object"}),
-    ("StarArrayRecord", {"t": "fqn", "name": "System.Object"}),
-    ("GenericArrayRecord", {"t": "tv", "scope": "type", "i": 0}),
-):
+object_type = {"t": "fqn", "name": "System.Object"}
+owner_element = {"t": "tv", "scope": "type", "i": 0}
+for name in ("InArrayRecord", "StarArrayRecord", "GenericArrayRecord"):
     declaration, = [node for node in root["types"] if node.get("name") == name]
     for method, helper in (("ToString", "contentToString"), ("GetHashCode", "contentHashCode")):
         body, = [node["body"] for node in declaration["methods"] if node.get("name") == method]
+        arguments = [object_type, object_type]
+        if name == "GenericArrayRecord":
+            # The fixed CLR override dispatches to one body with the logical element
+            # and either its ordinary or its erased component. Follow the selected slot.
+            calls = [node for node in objects(body) if node.get("k") == "callStatic"
+                     and "localMethodDefinitionSlot" in node]
+            slot, = {node["localMethodDefinitionSlot"] for node in calls}
+            frames = [node["typeArgs"] for node in calls]
+            assert (len(frames) == 2 and [owner_element, owner_element] in frames
+                    and [owner_element, {"t": "fqn", "name": "object"}] in frames), (name, method, frames)
+            body, = [node["body"] for node in declaration["methods"] if node.get("localMethodDefinitionSlot") == slot]
+            arguments = [{"t": "tv", "scope": "method", "i": i} for i in (0, 1)]
         call, = [node for node in objects(body) if node.get("method") == helper]
-        assert call.get("typeArgs") == [argument], (name, method, call.get("typeArgs"))
-        assert call["memberRef"]["genericArity"] == 1, (name, method)
+        assert call.get("typeArgs") == arguments, (name, method, call.get("typeArgs"))
+        assert call["memberRef"]["genericArity"] == 2, (name, method)
 
 print("Generated array content calls preserve readable projection bounds and source generic frames")
