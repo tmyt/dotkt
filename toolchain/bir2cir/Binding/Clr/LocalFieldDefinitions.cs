@@ -184,7 +184,7 @@ static class LocalFieldDefinitions
     // The selected declarations of a shared cell: its constructor, and its storage
     // field, either a FieldDef of this module or the field of a producer's cell,
     // selected by the identity that producer published.
-    internal sealed record SharedCellStorage(FieldDefinitionIdentity Local, string Published, string Constructor)
+    internal sealed record SharedCellStorage(FieldDefinitionIdentity Local, string OperandId, string Constructor)
     {
         internal static SharedCellStorage Of(FieldDefinitionIdentity local, string constructor) => new(local, null, constructor);
 
@@ -192,22 +192,44 @@ static class LocalFieldDefinitions
         {
             var constructor = capture.SharedCellConstructorId.OrDefault()
                 ?? throw new InvalidOperationException("bir2cir: inline capture lacks its selected shared cell constructor");
-            return capture.LocalFieldDefinition is { } local
-                ? new(local, null, constructor)
-                : new(null, capture.SharedCellStorageId.OrDefault()
-                    ?? throw new InvalidOperationException("bir2cir: inline capture lacks its selected shared cell storage"), constructor);
+            var storage = capture.SharedCellStorageId.OrDefault()
+                ?? throw new InvalidOperationException("bir2cir: inline capture lacks its selected shared cell storage");
+            return new(capture.LocalFieldDefinition, storage, constructor);
         }
 
         internal T Select<T>(T operand) where T : BirGraphValue
         {
             if (Local != null) operand.LocalFieldDefinition = Local;
-            else WriteSourceId(operand, Published);
+            // The graph identity selects local storage. A nested expansion
+            // can also be published, so preserve the selected source operand
+            // for the same relocation as an unexpanded capture.
+            if (OperandId != null) WriteSourceId(operand, OperandId);
             return operand;
         }
 
         internal bool Selects(BirGraphValue operand) => Local != null
             ? ReferenceEquals(operand.LocalFieldDefinition, Local)
-            : operand.LocalFieldDefinition == null && SourceId(operand).OrDefault() == Published;
+            : operand.LocalFieldDefinition == null && SourceId(operand).OrDefault() == OperandId;
+    }
+
+    // Newly expanded closures carry their own storage, not a reference
+    // to a FieldDef in the producer. Encode the selected graph edges as
+    // payload-local recipes before the in-memory identities disappear.
+    internal static void PublishCaptures(BirInlinePayload payload)
+    {
+        var slots = new Dictionary<FieldDefinitionIdentity, string>();
+        payload.Visit(node => {
+            if (node is not BirCaptureDescriptor { SourceFieldId.IsPresent: false,
+                    LocalFieldDefinition: { } field } capture) return;
+            if (!slots.TryGetValue(field, out var id))
+                slots.Add(field, id = $"inline-capture:{slots.Count}");
+            capture.SourceFieldId = id;
+        });
+        if (slots.Count == 0) return;
+        payload.Visit(node => {
+            if (node is not BirCaptureDescriptor && node.LocalFieldDefinition is { } field
+                && slots.TryGetValue(field, out var id)) WriteSourceId(node, id);
+        });
     }
 
     // A materialized closure owns fresh FieldDefs. A local recipe can have
