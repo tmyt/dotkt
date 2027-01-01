@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- `String()` now constructs an empty string, including through `::String`,
+  inline functions and default arguments imported from another assembly.
+
 - **Breaking:** rebuild clients of Kotlin generic methods. Declared bounds
   now determine how a method passes a projected type to another generic
   operation. Forwarding a call instead of constructing the value directly

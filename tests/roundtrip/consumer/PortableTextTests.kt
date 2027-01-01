@@ -6,6 +6,7 @@ import roundtrip.portabletext.*
 class PortableTextTests {
     @TestAttribute fun emptyStringConstructionWorksDirectlyAndThroughPublishedInline() {
         check(String() == "")
+        check(emptyDefault() == "")
         val constructor: () -> String = ::String
         check(constructor() == "")
         check(withEmptyText { "[$it]" } == "[]")

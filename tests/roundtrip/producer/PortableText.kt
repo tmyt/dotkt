@@ -14,6 +14,7 @@ fun lowercaseText(value: String): String = value.lowercase()
 fun titlecaseCharacter(value: Char): String = value.titlecase()
 fun savedUppercase(): (String) -> String = String::uppercase
 inline fun inlineLowercase(value: String): String = value.lowercase()
+fun emptyDefault(value: String = String()): String = value
 inline fun withEmptyText(block: (String) -> String): String = block(String())
 fun controlCharacter(value: Char): Boolean = value.isISOControl()
 fun savedReplacement(): (String, String, String, Boolean) -> String = String::replace
