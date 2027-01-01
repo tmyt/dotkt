@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -25,11 +26,25 @@ def core(version):
     return tuple(map(int, version.partition("-")[0].split(".")))
 
 
+def prior_stable(version):
+    # A shallow checkout has no tag history. Ask for refs only; the new
+    # release tag already exists on the release runner and is not a baseline.
+    refs = subprocess.check_output(
+        ["git", "ls-remote", "--refs", "--tags", "origin", "v[0-9]*"], cwd=ROOT, text=True)
+    tags = re.findall(r"refs/tags/v(\d+\.\d+\.\d+)$", refs, re.MULTILINE)
+    return max((t for t in tags if core(FIRST) <= core(t) < core(version)),
+               key=core, default=FIRST)
+
+
 def baselines(version, pins):
     # The first stable writer is permanent. Keep later first writers of
     # additional profiles and the latest cumulative surface alongside it.
     if core(version) > core(FIRST) and FIRST not in pins:
         raise SystemExit(f"Missing the first stable DotKt ABI baseline ({FIRST})")
+    if core(version) > core(FIRST) and os.environ.get("GITHUB_ACTIONS"):
+        latest = prior_stable(version)
+        if latest not in pins:
+            raise SystemExit(f"Missing the latest stable DotKt ABI baseline ({latest})")
     for tag, sha in pins.items():
         if "-" in tag or "+" in tag or core(tag) < core(FIRST):
             raise SystemExit(f"Not a stable DotKt ABI baseline: {tag}")
@@ -79,7 +94,7 @@ def capture(feed, full_version, work):
         "targets": sorted(d.name for d in graph.glob("net*") if d.is_dir()),
         "revision": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        "dotnet": subprocess.check_output(["dotnet", "--version"], text=True).strip(),
+        "dotnet": subprocess.check_output(["dotnet", "--version"], cwd=work, text=True).strip(),
         "packages": {p.name: digest(p) for p in sorted(feed.glob("DotKt.*.nupkg"))},
         "files": {p.relative_to(graph).as_posix(): digest(p)
                   for p in sorted(graph.rglob("*")) if p.is_file()},
@@ -87,7 +102,6 @@ def capture(feed, full_version, work):
     (graph / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     archive = work / asset(version)
     shutil.make_archive(str(archive.with_suffix("")), "zip", graph)
-    print(f"ABI baseline pin: {json.dumps({version: digest(archive)})}")
     return archive
 
 
@@ -109,9 +123,15 @@ def main():
                     *previous], check=True)
     graph = args.work / "current"
     shutil.copyfile(args.feed / f"DotKt.Stdlib.{version}.nupkg", graph / "DotKt.Stdlib.nupkg")
+    if not previous and not args.release:
+        # Exercise the archive paths and directional API check before V1.
+        snapshot = args.work / "previous" / version
+        shutil.unpack_archive(capture(args.feed, args.version, args.work), snapshot)
+        previous.append(snapshot)
     check_packages(version, graph, previous)
     if args.release:
         archive = capture(args.feed, args.version, args.work)
+        print(f"ABI baseline pin: {json.dumps({version: digest(archive)})}")
         if "GITHUB_OUTPUT" in os.environ:
             with open(os.environ["GITHUB_OUTPUT"], "a") as github:
                 print(f"archive={archive.name}", file=github)

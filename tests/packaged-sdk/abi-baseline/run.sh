@@ -13,20 +13,14 @@ mkdir -p "$3"
 work="$(realpath "$3")"
 current="$work/current"
 shift 3
-previous=()
+previous=("$current")
 for snapshot in "$@"; do previous+=("$(realpath "$snapshot")"); done
-(( ${#previous[@]} != 0 )) || previous=("$current")
 mkdir "$current" "$work/reader" "$work/replay" "$work/results" "$work/tmp"
 cp -R "$fixture/fixture" "$work/projects"
 cp "$fixture/nuget.config" "$work/"
 cp "$fixture/fixture/Directory.Build.props" "$work/reader/"
-for i in "${!previous[@]}"; do
-    mkdir "$work/reader/$i" "$work/replay/$i"
-    for kind in ref impl; do
-        mkdir "$work/reader/$i/$kind"
-        cp -R "$fixture/fixture/kotlin" "$work/reader/$i/$kind/"
-    done
-done
+# Keep only source in the snapshot; use the current SDK project and targets.
+cp "$fixture/fixture/kotlin/Client.kt" "$current/"
 jq -n --arg version "$version" '{"msbuild-sdks":{"DotKt.Sdk":$version}}' > "$work/global.json"
 
 export DOTNET_CLI_HOME="$work/dotnet" NUGET_PACKAGES="$work/packages" TMPDIR="$work/tmp"
@@ -66,29 +60,35 @@ for tfm in net8.0 net10.0; do
     cp "$kotlin/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json,DotKt.Stdlib.dll} "$images/"
     cp "$csharp/"{AbiClrClient.dll,AbiClrClient.runtimeconfig.json} "$images/"
     cp "$fixture/expected/"*.txt "$images/expected/"
-    if (( $# != 0 )); then
-        compare_output "$images" AbiKotlinClient "$images/expected/kotlin.txt" current
-        compare_output "$images" AbiClrClient "$images/expected/csharp.txt" current
-    fi
 
     for i in "${!previous[@]}"; do
+        # A newly supported target has no obligations in an earlier cohort.
+        if (( i > 0 )) && [[ -f "${previous[i]}/manifest.json" ]]; then
+            targets="$(jq -er '.targets[]' "${previous[i]}/manifest.json")"
+            grep -Fxq "$tfm" <<< "$targets" || continue
+        fi
         frozen="${previous[i]}/$tfm"
         echo "  snapshot $i: $frozen"
-        # Compile independently from both kinds of frozen image. Copy just
-        # the libraries so resolution cannot pick up the frozen stdlib.
-        for kind in ref impl; do
-            source="$frozen"
-            [[ "$kind" != ref ]] || source="$frozen/ref"
-            reader="$work/reader/$i/$kind"
-            refs="$reader/inputs/$tfm"
-            readrun="$reader/$tfm"
-            mkdir -p "$refs" "$readrun"
-            cp "$source/"{AbiProducer.dll,AbiMiddle.dll} "$refs/"
-            build "$reader/kotlin/AbiKotlinClient.ktproj" -f "$tfm" -p:BaselineRefs="$refs"
-            cp "$reader/kotlin/bin/Release/$tfm/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json} "$readrun/"
-            cp "$images/"{AbiProducer.dll,DotKt.Stdlib.dll} "$readrun/"
-            cp "$frozen/AbiMiddle.dll" "$readrun/"
-            compare_output "$readrun" AbiKotlinClient "$images/expected/kotlin.txt" "reader-$kind-$i"
+        # First admit the producer and middle as originally shipped. Then
+        # swap only the producer at compile time: links carried by the
+        # frozen middle must survive renumbering before it can be spliced.
+        producers=("$frozen")
+        [[ "$frozen" == "$images" ]] || producers+=("$images")
+        for j in "${!producers[@]}"; do
+            for kind in ref impl; do
+                suffix=""
+                [[ "$kind" != ref ]] || suffix="/ref"
+                reader="$work/reader/$i/$j/$kind"
+                refs="$reader/inputs/$tfm"
+                readrun="$reader/$tfm"
+                mkdir -p "$refs" "$readrun" "$reader/kotlin"
+                cp "$fixture/fixture/kotlin/AbiKotlinClient.ktproj" "${previous[i]}/Client.kt" "$reader/kotlin/"
+                cp "${producers[j]}$suffix/AbiProducer.dll" "$frozen$suffix/AbiMiddle.dll" "$refs/"
+                build "$reader/kotlin/AbiKotlinClient.ktproj" -f "$tfm" -p:BaselineRefs="$refs"
+                cp "$reader/kotlin/bin/Release/$tfm/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json} "$readrun/"
+                cp "$images/"{AbiProducer.dll,DotKt.Stdlib.dll} "$frozen/AbiMiddle.dll" "$readrun/"
+                compare_output "$readrun" AbiKotlinClient "$frozen/expected/kotlin.txt" "reader-$kind-$i-$j"
+            done
         done
 
         # Reuse the frozen clients and middle. Start a fresh process for each

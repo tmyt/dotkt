@@ -13,14 +13,17 @@ NuGet packages, including their runtime and reference images. Pass each
 compiler or package cache is used. Without one, the script verifies the
 candidate against its own snapshot.
 
-The reader check compiles a new Kotlin client twice, once against the frozen
-reference DLLs and once against their implementations, without adding the
-frozen stdlib to either compile. Both clients run with the frozen middle and
-candidate producer and stdlib. The non-local return requires importing the
+The reader check uses each snapshot's own `Client.kt` and expected output.
+It compiles against both the original producer and its replacement, each
+time using the frozen middle, with reference DLLs and with implementations.
+All variants run with the frozen middle and candidate producer and stdlib.
+The candidate itself is also checked even when older snapshots are pinned.
+The non-local return requires importing the
 exported inline body, and its default argument calls into the producer.
 
 The replay check runs both frozen clients and the middle with only the stdlib
 replaced, then with the producer also replaced. For a self-check the two
 graphs are identical, so it runs only once. The C# app passes its derived
 class and interface implementer into Kotlin and checks their dispatch as well
-as a normal generic call. Neither check edits or recompiles the frozen inputs.
+as a normal generic call. Neither check rebuilds the frozen libraries or
+replaces the original client binaries.

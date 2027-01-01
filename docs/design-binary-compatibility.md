@@ -1066,7 +1066,9 @@ SHA-256 printed by the release job as a JSON key/value in a reviewed pin
 change. The initial map is empty until 0.10.0. Keep 0.10.0 permanently.
 Advance the cumulative pin only after verification, retaining the first
 writer of each new profile and any otherwise uncovered client obligations.
-Verify checks the downloaded archive against its pin before use. A major or
+Verify checks the downloaded archive against its pin before use. In CI, both
+Verify and release require the first stable writer and the most recent
+preceding stable tag after V1. A major or
 minor number change does not authorize deleting previous obligations.
 
 **Static check.** Use [.NET package validation](https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/package-validation/overview)
