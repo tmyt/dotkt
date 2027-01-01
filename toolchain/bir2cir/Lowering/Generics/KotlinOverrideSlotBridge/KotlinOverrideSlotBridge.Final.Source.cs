@@ -416,6 +416,26 @@ static partial class KotlinOverrideSlotBridge
                 && typeParameters is { Length: > 0 } ? typeParameters : null;
             var nativeMetadata = slot.IsInterface && slot.Referenced
                 && IsNativeSlotOwner(slot.SemanticSpec, defs, refs) ? context.MetadataProjection : null;
+            (OverrideMethod Body, string Shape)? classClaim = null;
+            List<SelectedSlot> classDeclarations = null;
+            if (!slot.IsInterface)
+            {
+                string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)));
+                var shape = slot.DescriptorMember + "`" + implementation.Arity + "("
+                    + string.Join(",",(slot.Signature ?? slot.Parameters).Select(Key)) + ")->" + Key(slot.Return)
+                    + MethodTypeParameterShapeKey(typeParameters,ownArguments,
+                        type => BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)))
+                    + (slot.UnitValueReturn ? "[value-return]" : "");
+                classClaim = (implementation, shape);
+                if (claims.TryGetValue(classClaim.Value, out classDeclarations)
+                    && classDeclarations.Any(previous => ShadowsBaseSlot(previous, slot, defs, refs, context.SourceApplicationOrder, localViewProjection)))
+                {
+                    DeclarationSignatureIdentity.RecordShadowedClassSlot(implementation.Source,
+                        SourceDeclarationId(slot.SelectedReferencedDeclarationId ?? slot.SelectedLocal?.DeclarationId),
+                        context.Physical(slot.DescriptorSpec), slot.ReferenceMethod);
+                    return;
+                }
+            }
             var fit = AssessFit(implementation, ownArguments, slot.Parameters, slot.Return, slot.UnitValueReturn,
                 slot.Signature, slot.IsInterface, slot.Referenced, slot.DescriptorSpec, slot.PropertyAccessor,
                 Phase.PhysicalBridges, selectedBody != null, isValue, refs, context.LocalNames, mapping,
@@ -428,6 +448,11 @@ static partial class KotlinOverrideSlotBridge
                 context.HasClassifier, nativeMetadata, slot.NativeBaseParameterViews,
                 slot.DeclaredParameters, slot.DeclaredReturn);
             if (fit == null) return;
+            if (classClaim is { } claim && slot.SelectedLocal != null)
+            {
+                if (classDeclarations == null) claims[claim] = classDeclarations = new();
+                classDeclarations.Add(slot);
+            }
             ApplyDeclarationEdits(implementation, ownArguments, slot.Parameters, slot.Return, fit,
                 Phase.PhysicalBridges, isValue, context.Annotation, slot.DeclaredReturn);
             var needsSignature = rejectNullQuery || fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
@@ -480,23 +505,6 @@ static partial class KotlinOverrideSlotBridge
                 }
             }
             if (!needsSignature && !needsProperty && !needsInterface && !needsBase) return;
-            if (!slot.IsInterface)
-            {
-                string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)));
-                var shape = slot.DescriptorMember + "`" + implementation.Arity + "("
-                    + string.Join(",",(slot.Signature ?? slot.Parameters).Select(Key)) + ")->" + Key(slot.Return)
-                    + MethodTypeParameterShapeKey(typeParameters,ownArguments,
-                        type => BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)))
-                    + (slot.UnitValueReturn ? "[value-return]" : "");
-                var claim = (implementation,shape);
-                if (claims.TryGetValue(claim,out var declarations)
-                    && declarations.Any(previous => ShadowsBaseSlot(previous, slot, defs, refs, context.SourceApplicationOrder, localViewProjection))) return;
-                if (slot.SelectedLocal != null)
-                {
-                    if (declarations == null) claims[claim] = declarations = new();
-                    declarations.Add(slot);
-                }
-            }
             // An inherited selection is metadata, not a MethodDef here: even an exact slot needs
             // a real forwarding body rather than a descriptor attached to that temporary header.
             if (!needsSignature && definition.Kind != "interface" && selectedBody == null)

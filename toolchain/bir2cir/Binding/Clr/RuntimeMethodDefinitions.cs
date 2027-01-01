@@ -13,6 +13,7 @@ internal sealed class MethodDefinitionIdentity
     internal (MethodRole Role, string Source)? GeneratedFrom { get; set; }
     internal string EventDeclaration { get; set; }
     internal List<(BirMethodImpl Slot, bool IsInterface)> ImplicitDispatchSlots { get; set; }
+    internal List<(string Target, TypeNode Owner, MethodInfo Reference)> ShadowedClassSlots { get; set; }
     internal bool NativeResultEntry { get; set; }
     internal IReadOnlyList<string> HostedClosureCaptures { get; set; }
 }

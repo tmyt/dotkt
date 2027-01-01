@@ -172,6 +172,8 @@ static partial class DeclarationSignatureIdentity
                     foreach (var selectedOwner in SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value], definitions, refs,
                         method.ConstructedOverrideOwners, id, selectedOwnerName, selectedMethod))
                     {
+                        if (!selectedInterface && IsShadowedClassSlot(method.LocalMethodDefinition, id, selectedOwner, selectedMethod, refs))
+                            continue;
                         var arguments = selectedOwner.Args ?? Array.Empty<TypeNode>();
                         var bodySource = KotlinOverrideSlotBridge.SourceDeclarationId(method.DeclarationId.OrDefault());
                         // A forwarding body already performs the required conversion for

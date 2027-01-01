@@ -812,6 +812,12 @@ must not retrofit modifiers to an old family. Inherit exact existing modifiers
 on overrides. For indistinguishable or constrained CLR slots, require explicit
 distinct linkage or retain an explicit forwarding entry; a stable library check
 must reject displacement. Do not globally mangle ordinary lossless methods.
+An overload discriminator identifies its open declaration, including the scope
+and position of generic binders. It need not instantiate another generic type:
+the selected owner and method carry their own arguments and constraints.
+An override inherits the selected slot's modifiers. Where a nearer declaration
+already overrides the same physical class slot, do not separately implement
+the ancestor. Independent interface and new virtual slots remain distinct.
 Treat physical facade/namespace moves (including moving a declaration to a
 different file facade) as changes requiring preserved old owners/forwarders.
 File order, absolute paths and unrelated private siblings cannot be inputs.

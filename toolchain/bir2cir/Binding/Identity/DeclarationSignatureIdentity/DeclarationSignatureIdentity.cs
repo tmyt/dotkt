@@ -38,6 +38,23 @@ static partial class DeclarationSignatureIdentity
             slots.Add(((BirMethodImpl)descriptor.DeepClone(), isInterface));
     }
 
+    // Retain the early selector's decision for signature planning/binding.
+    // Other selected applications of the same declaration are not shadowed.
+    internal static void RecordShadowedClassSlot(BirFunctionDeclaration implementation, string target, TypeNode owner,
+        System.Reflection.MethodInfo reference)
+    {
+        if (implementation == null || target == null) return;
+        var identity = RuntimeMethodDefinitions.IdentityOf(implementation);
+        (identity.ShadowedClassSlots ??= []).Add((target, owner, reference));
+    }
+
+    static bool IsShadowedClassSlot(MethodDefinitionIdentity implementation, string target, TypeNode owner,
+        System.Reflection.MethodInfo reference, ReferenceMetadataIndex refs) =>
+        implementation?.ShadowedClassSlots?.Any(slot => slot.Target == target
+            && Equals(slot.Reference, reference)
+            && BirTypeLowering.SamePhysicalSlotType(slot.Owner, owner,
+                new BirTypeLowering.PhysicalTypeContext(refs), returnPosition: false, compareSlotOwners: true)) == true;
+
     internal static IReadOnlyDictionary<int, int[]> OwnerDependentSlots(BirTypeParameter[] parameters)
     {
         if (parameters.Length == 0) return null;
@@ -144,21 +161,15 @@ static partial class DeclarationSignatureIdentity
     {
         if (!variables.HasValue || variables.Value.Length == 0) return [];
         var keys = new List<string>();
-        var free = new List<TypeNode>();
         for (int index = 0; index < variables.Value.Length; index++)
         {
             var bounds = variables.Value[index].Constraints.OrEmpty()
                 .GroupBy(PublishedCallableShape.SignatureTypeKey, StringComparer.Ordinal)
                 .OrderBy(group => group.Key, StringComparer.Ordinal);
             foreach (var bound in bounds)
-            {
                 keys.Add(FormattableString.Invariant($"{index}:{bound.Key}"));
-                BirGraphNameFields.VisitTypeNodes(bound.First(), node => {
-                    if (node is TypeNode.Tv variable && !free.Contains(variable)) free.Add(variable);
-                });
-            }
         }
-        return [Marker("bounds:" + string.Join(";", keys), free.ToArray())];
+        return [Marker("bounds:" + string.Join(";", keys))];
     }
 
     static OptionalField<BirParameter[]> CaptureParameters(OptionalField<BirParameter[]> parameters,
@@ -220,29 +231,19 @@ static partial class DeclarationSignatureIdentity
     static TypeNode Encode(TypeNode type)
     {
         var key = PublishedCallableShape.SignatureTypeKey(type);
-        // Never put a constructed callback TypeSpec on a generic dispatch
-        // stub. Its open signature alone identifies the callback.
-        if (FunctionValueRepresentation.ContainsOrdinaryFunction(type))
-            return Marker(key, [], type, "callback");
-
-        // The marker identifies the selected open declaration. Carry only
-        // free variables as TypeSpec arguments, so an inherited construction
-        // substitutes its exact frame without re-encoding a new signature.
-        var variables = new List<TypeNode>();
-        BirGraphNameFields.VisitTypeNodes(type, node => {
-            if (node is TypeNode.Tv variable && !variables.Contains(variable))
-                variables.Add(variable);
-        });
-        return Marker(key, variables.ToArray(), type);
+        // The key already includes each binder's scope and position. A
+        // modifier identifies the open declaration, not an instantiation:
+        // the enclosing TypeSpec and MethodSpec supply the actual arguments.
+        return Marker(key, type, FunctionValueRepresentation.ContainsOrdinaryFunction(type) ? "callback" : null);
     }
 
-    static TypeNode Marker(string meaning, TypeNode[] arguments, TypeNode source = null, string domain = null)
+    static TypeNode Marker(string meaning, TypeNode source = null, string domain = null)
     {
         // These are local TypeDefs, not a shared ABI vocabulary. Their authoritative
         // source owner scopes the naming domain so unrelated libraries do not define
         // the same private type name. Every member of one collision family shares it.
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            (domain ?? MarkerOwner) + "|" + meaning + ":" + arguments.Length)));
+            (domain ?? MarkerOwner) + "|" + meaning)));
         var name = "DotKt.Runtime.CompilerServices.$Signature$" + digest;
         if (!Markers.ContainsKey(name))
             Markers[name] = (new BirClassDefinition {
@@ -251,11 +252,10 @@ static partial class DeclarationSignatureIdentity
                 // static shape Reflection.Emit synthesizes a non-stub .ctor in
                 // the reference image, outside the declared method inventory.
                 Base = new TypeNode.Fqn("System.Object"), Abstract = true, Final = true,
-                TypeParams = Enumerable.Range(0, arguments.Length).Select(index =>
-                    new BirTypeParameter { Name = "T" + index, SpecialConstraints = new[] { "allowsRefStruct" } }).ToArray(),
+                TypeParams = Array.Empty<BirTypeParameter>(),
                 Methods = Array.Empty<BirFunctionDeclaration>(), Fields = Array.Empty<BirFieldDeclaration>(),
             }, source);
-        return new TypeNode.Fqn(name, arguments.Length == 0 ? null : arguments);
+        return new TypeNode.Fqn(name);
     }
 
 
@@ -317,8 +317,11 @@ static partial class DeclarationSignatureIdentity
         var ownedType = (BirClassDefinition)captured.Types.Value[0];
         var capturedMethod = ownedType.Methods.Value[0];
         var slot = capturedMethod.Params.Value[0];
-        if (slot.NominalParameterSignatureIdentity.Value is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
-            || slot.GenericParameterSignatureBounds.Value[0] is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }, TypeNode.Tv { Scope: "method", I: 0 }] }
+        if (slot.NominalParameterSignatureIdentity.Value is not TypeNode.Fqn { Args: null }
+            || slot.GenericParameterSignatureBounds.Value[0] is not TypeNode.Fqn { Args: null }
+            || slot.Type.Value != methodFrame
+            || capturedMethod.TypeParams.Value[0].Constraints.Value[0] != ownerFrame
+            || capturedMethod.TypeParams.Value[1].Constraints.Value[0] != methodFrame
             || capturedMethod.OwnerDependentSourceSlots[0] is not [0] || capturedMethod.OwnerDependentSourceSlots[1] is not [0]
             || capturedMethod.OwnerDependentSourceSlots[2] is not []
             || capturedMethod.DeclarationId.Value != "selected"
@@ -342,7 +345,7 @@ static partial class DeclarationSignatureIdentity
             || !((BirOpaqueBytes)slot.Attrs.Value[0].Args.Value[0]).Bytes.Value.SequenceEqual(bytes)
             || captured.Types.Value.Skip(3).OfType<BirClassDefinition>().Any(marker =>
                 marker.Vis.Value != "private" || !marker.Generated.Value || !marker.Abstract.OrDefault() || !marker.Final.OrDefault()
-                || marker.TypeParams.Value.Any(variable => !variable.SpecialConstraints.Value.SequenceEqual(new[] { "allowsRefStruct" }))))
+                || marker.TypeParams.Value.Length != 0))
             throw new InvalidOperationException("Typed signature capture lost a lambda/constructor edge, source ownership or frozen metadata");
         if (!ownedType.InheritedClassMethods.Value[0].SignatureOverrideDeclarations.Value.SequenceEqual(new[] { "first", "second" })
             || !ownedType.InheritedClassMethods.Value[0].Params.Value[0].GenericParameterSignatureBounds.HasValue

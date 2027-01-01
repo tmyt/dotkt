@@ -17,7 +17,8 @@ static partial class DeclarationSignatureIdentity
     sealed record SignatureParameter(TypeNode Type, TypeNode[] Bounds, TypeNode Nominal, TypeNode Source);
     sealed record SignatureDeclaration(string Owner, string Name, string Identity, bool Eligible,
         bool GeneratedNameCanMove, int Arity, TypeNode Return, SignatureParameter[] Parameters, string[] Overrides,
-        IReadOnlyList<(string Id, TypeNode.Fqn Owner)> Constructions = null, bool Private = false);
+        IReadOnlyList<(string Id, TypeNode.Fqn Owner)> Constructions = null, bool Private = false,
+        MethodDefinitionIdentity Definition = null);
 
     internal static SignatureAllocationPlan Plan(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, DeclarationIdentityBinding.PhysicalNamePlan names)
@@ -44,7 +45,7 @@ static partial class DeclarationSignatureIdentity
                     generated && method.GeneratedNameCanMove && id != null && !method.ExplicitClrName.HasValue,
                     method.TypeParams.OrEmpty().Length,
                     method.Ret.OrDefault(), ReadParameters(method.Params.OrEmpty()), method.SignatureOverrideDeclarations.OrEmpty(),
-                    method.ConstructedOverrideOwners, names.Private(method)));
+                    method.ConstructedOverrideOwners, names.Private(method), method.LocalMethodDefinition));
             }
             foreach (var constructor in constructors)
                 rows.Add(new(owner, ".ctor", constructor.DeclarationId.OrDefault(), constructor.DeclarationId.HasValue && !alias, false, 0, null,
@@ -165,8 +166,10 @@ static partial class DeclarationSignatureIdentity
                     ?? definitions[selectedOwnerName].Kind == "interface") continue;
                 var owners = SupertypeGraph.SelectedOverrideOwners(definitions[method.Owner], definitions, refs, method.Constructions,
                     target, selectedOwnerName, selectedMethod);
-                var closed = owners.Select(owner => signature.Select(type => SupertypeGraph.SubstOwnerTvs(type, owner.Args ?? [])).ToArray())
+                var closed = owners.Where(owner => !IsShadowedClassSlot(method.Definition, target, owner, selectedMethod, refs))
+                    .Select(owner => signature.Select(type => SupertypeGraph.SubstOwnerTvs(type, owner.Args ?? [])).ToArray())
                     .DistinctBy(PhysicalParameters).ToArray();
+                if (closed.Length == 0) continue;
                 // If a single authored body covers distinct signatures, the MethodImpl bridges
                 // below retain each one; neither construction supplies the shared body signature.
                 if (closed.Length == 1) result[id] = closed[0];
@@ -182,6 +185,9 @@ static partial class DeclarationSignatureIdentity
         (TypeNode.Nullable nullable, _) => NeedsNominal(nullable.Of, physical),
         (TypeNode.Oblivious oblivious, _) => NeedsNominal(oblivious.Of, physical),
         (TypeNode.Array array, TypeNode.Array vector) => NeedsNominal(array.Elem, vector.Elem),
+        // A nominal array classifier (e.g. IntArray) loses its identity
+        // when projected to the same vector as a structural Array<Int>.
+        (TypeNode.Fqn, TypeNode.Array) => true,
         (TypeNode.ByRef byRef, TypeNode.ByRef location) => NeedsNominal(byRef.Of, location.Of),
         // An open storage variable no longer names the source classifier.
         // Decide this before closing an interface slot over the implementing type.
