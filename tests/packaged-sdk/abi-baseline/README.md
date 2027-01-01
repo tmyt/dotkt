@@ -42,7 +42,9 @@ Both clients pass a nullable string array and a callback across the middle
 and producer. They require the same array back, ordered calls, and visibility
 of the first write during the second callback. The Kotlin client also uses
 a type alias and selects the public overload despite a more specific
-`@PublishedApi internal` overload being callable in CLR metadata.
+`@PublishedApi internal` overload that the C# client calls directly.
+Both clients also suspend inside the producer, then resume across both
+library boundaries, using a Kotlin continuation or an incomplete CLR task.
 
 For each previous snapshot, fresh Kotlin and C# clients build from that
 snapshot's sources using its frozen `AbiMiddle` package. NuGet restores the
@@ -72,7 +74,7 @@ then the producer, then the middle. A self-check runs only the final
 same-family combination because all three graphs are identical. A separate
 replay runs the unchanged .NET 8 clients on .NET 10 using the candidate's
 existing .NET 10 runtime configs: first with the frozen .NET 8 libraries and
-the candidate .NET 10 stdlib, then with both .NET 10 candidate libraries as well.
+the candidate .NET 10 stdlib, then replacing the producer and finally the middle.
 This runs for every .NET 8 cohort, including the candidate's own before V1.
 It checks runtime substitution on the higher family, not NuGet selection of
 .NET 10 assets for a .NET 8 target.
@@ -88,4 +90,5 @@ The packaged SDK compiler shard also runs strict ILVerify once on the two
 reference images, the two implementations and both clients in each family.
 For stable releases starting at 0.10.0, `abi-baseline.py --release` replays the required
 pins and compares the exact tagged pack before capturing its new archive.
-Previews exercise the pins in Verify only; they do not capture an archive.
+Preview tags check that all required pins are present but leave replay to
+Verify. They do not capture an archive.

@@ -20,6 +20,8 @@ fun encode(value: Int, last: Int = 7): Int = 10 * value + last
 
 fun <A, B> second(first: A, second: B): B = second
 
+suspend fun resumeStep(step: suspend () -> Int): Int = step() + 1
+
 typealias NullableTexts = Array<String?>
 
 fun replaceTexts(values: NullableTexts, update: (String?) -> String?): NullableTexts {
