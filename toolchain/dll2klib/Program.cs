@@ -393,7 +393,8 @@ internal static class Program
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
             {
-                Write(zip, "default/manifest", Manifest(uniqueName, hasEncodedStringTables, publicTypeCatalog.DefinesCoreLibrary(md)));
+                Write(zip, "default/manifest", Manifest(uniqueName, hasEncodedStringTables,
+                    publicTypeCatalog.DefinesCoreLibrary(md), source?.Dialect));
                 // The manifest owns the ordinary unique name. KlibMetadataProtoBuf.Header carries Kotlin's Name
                 // spelling instead, and the standard loader requires a special name (`<...>`) for a module.
                 var header = source?.Header ?? new Header { ModuleName = $"<{uniqueName}>" };
@@ -418,12 +419,12 @@ internal static class Program
         return attributeAliases with { IndexedStrings = hasEncodedStringTables };
     }
 
-    private static byte[] Manifest(string uniqueName, bool hasEncodedStringTables, bool definesCoreLibrary) =>
+    private static byte[] Manifest(string uniqueName, bool hasEncodedStringTables, bool definesCoreLibrary, string? sourceDialect) =>
         System.Text.Encoding.UTF8.GetBytes(
             "abi_version=2.5.0\n" +
             "compiler_version=2.5.0\n" +
             "ir_signature_versions=1,2\n" +
-            "metadata_version=2.5.0\n" +
+            $"metadata_version={sourceDialect ?? "2.5.0"}\n" +
             $"unique_name={uniqueName}\n" +
             "dotkt_clr_projection=true\n" +
             (definesCoreLibrary ? "dotkt_core_library=true\n" : "") +

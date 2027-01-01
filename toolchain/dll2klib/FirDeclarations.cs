@@ -7,10 +7,10 @@ using Google.Protobuf.Collections;
 
 internal sealed partial class AssemblyScanner
 {
-    internal (Header Header, IReadOnlyList<Fragment> Parts)? KotlinModule(ISet<Class> nativeClasses)
+    internal (Header Header, IReadOnlyList<Fragment> Parts, string? Dialect)? KotlinModule(ISet<Class> nativeClasses)
     {
         if (!_md.IsAssembly || !_attrs.IsDotKtAssembly || _attrs.IsStandardLibrary) return null;
-        var (header, parts) = _attrs.ReadDeclarations();
+        var (header, parts, dialect) = _attrs.ReadDeclarations();
         var authored = new HashSet<MethodDefinitionHandle>();
         foreach (var (_, fragment) in parts)
         {
@@ -194,6 +194,6 @@ internal sealed partial class AssemblyScanner
             }
             fragment.ClassifierAuthority.Add(names.ClassifierAuthorities);
         }
-        return (header, parts);
+        return (header, parts, dialect);
     }
 }

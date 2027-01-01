@@ -128,7 +128,8 @@ if (args is ["--bind-intrinsic-fixture", var library, var template, var destinat
     var offset = start + (int)resource.Offset;
     var payload = BirCarrier.EncodeMetadata(entries, (ref MessagePack.MessagePackWriter writer, BlobBuilder rows) => {
         writer.WriteArrayHeader(2);
-        writer.WriteArrayHeader(1);
+        writer.WriteArrayHeader(2);
+        writer.Write(MetadataAttributes.DefaultV1FirDialect);
         writer.Write(Array.Empty<byte>());
         writer.Write(rows.ToArray());
     });

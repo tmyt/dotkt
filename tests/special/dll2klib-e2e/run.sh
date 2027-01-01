@@ -487,7 +487,7 @@ cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$OUT/default-il/"
 default_actual="$(dotnet "$OUT/default-il/DefaultInterfaceConsumer.dll")"
 [[ "$default_actual" == "236" ]] \
 	|| die "hidden/default/reabstracted interface program returned '$default_actual', expected '236'"
-"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/explicit-slot-probe.kt" \
+"$KOTC" -language-version 2.4 -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/explicit-slot-probe.kt" \
 	"$fixture/attribute-aliases.kt" \
 	-no-stdlib \
 	-classpath "$consumer_classpath" -d "$OUT/explicit-slot-bir"
@@ -513,6 +513,8 @@ for view in explicit-slot-il explicit-slot-ref; do
 	assembly="$OUT/$view/ExplicitSlotProbe.dll"
 	{ cat "$OUT/consumer-references.rsp"; printf '%s\n' "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$assembly"; } > "$OUT/$view.rsp"
 	dotnet "$DLL2KLIB_DLL" --out "$OUT/consumer-klib" --jobs 8 @"$OUT/$view.rsp"
+	unzip -p "$OUT/consumer-klib/ExplicitSlotProbe.klib" default/manifest | grep -Fxq metadata_version=2.4.0 \
+		|| die "Kotlin projection did not preserve the producer dialect ($view)"
 	dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" --modified-annotation-constructor \
 		"$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib"
 	dotnet "$metadata_inspector" --klib-event-properties "$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib" \

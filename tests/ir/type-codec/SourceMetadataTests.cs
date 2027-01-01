@@ -34,7 +34,13 @@ internal static class SourceMetadataTests
             var fragment = new Klib.PackageFragment {
                 FqName = "sample", Package = new(), Strings = new() { String = { "" } },
             };
-            var module = MessagePack.MessagePackSerializer.Serialize(new[] { header.ToByteArray(), fragment.ToByteArray() });
+            var module = BirCarrier.EncodeMetadata((header, fragment),
+                (ref MessagePack.MessagePackWriter writer, (Klib.Header Header, Klib.PackageFragment Fragment) fir) => {
+                    writer.WriteArrayHeader(3);
+                    writer.Write("2.5.0");
+                    writer.Write(fir.Header.ToByteArray());
+                    writer.Write(fir.Fragment.ToByteArray());
+                });
             // BIR additionally carries token fixups and transformed layouts; neither belongs in the DLL.
             var envelope = MessagePack.MessagePackSerializer.Serialize(
                 (module, new Dictionary<int, string>(), Array.Empty<string>()));

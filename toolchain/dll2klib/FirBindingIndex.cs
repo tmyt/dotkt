@@ -99,7 +99,7 @@ internal sealed partial class MetadataAttributes
 
     // Slot validation can precede the declaration join. Decode the envelope
     // and its original operands once, before dll2klib edits the fragments.
-    internal sealed record FirModule(Header? Header, IReadOnlyList<Fragment> Parts, byte[] Entries)
+    internal sealed record FirModule(Header? Header, IReadOnlyList<Fragment> Parts, byte[] Entries, string? Dialect)
     {
         internal readonly FirCallableTypes.Link[] Links = Parts.SelectMany(part =>
             new FirCallableTypes(part.Message).Links()).ToArray();
@@ -146,18 +146,34 @@ internal sealed partial class MetadataAttributes
 
     private FirModule? _module;
     private FirModule Module => LazyInitializer.EnsureInitialized(ref _module, () =>
-        Resources.TryGetValue(_md, out var bytes) ? DecodeDeclarations(bytes) : new FirModule(null, [], []));
+        Resources.TryGetValue(_md, out var bytes) ? DecodeDeclarations(bytes) : new FirModule(null, [], [], null));
 
     private DeclarationIndex Declarations =>
         LazyInitializer.EnsureInitialized(ref _declarations, () => IndexDeclarations(Module));
 
-    internal (Header Header, IReadOnlyList<Fragment> Parts) ReadDeclarations()
+    internal (Header Header, IReadOnlyList<Fragment> Parts, string? Dialect) ReadDeclarations()
     {
         var module = Module;
         // dll2klib consumes the links while projecting the KLIB. Index the
         // original rows first; bir2cir needs only this index, not the graph.
         LazyInitializer.EnsureInitialized(ref _declarations, () => IndexDeclarations(module));
-        return (module.Header!, module.Parts);
+        return (module.Header!, module.Parts, module.Dialect);
+    }
+
+    internal const string DefaultV1FirDialect = "2.5.0";
+
+    // The Kotlin protobuf Header does not carry a version. Admit the
+    // producer dialect before reading that header or any fragment.
+    internal static (string Dialect, int Fragments) ReadFirModulePrefix(ref MessagePackReader reader)
+    {
+        var count = reader.ReadArrayHeader();
+        if (count < 2) throw new InvalidDataException("Incomplete DotKt FIR module");
+        var dialect = reader.ReadString();
+        // V1 admits the canonical dialects emitted for the stable language
+        // versions supported by its compiler (2.2–2.5), not preview formats.
+        if (dialect is null || dialect.AsSpan() is not ['2', '.', >= '2' and <= '5', '.', '0'])
+            throw new InvalidDataException($"Unsupported DotKt FIR metadata dialect '{dialect}'");
+        return (dialect, count - 2);
     }
 
     // Parse the upstream graph in place. Protobuf retains unrecognized fields, and no
@@ -171,7 +187,7 @@ internal sealed partial class MetadataAttributes
         };
         var reader = new MessagePackReader(content);
         reader.ReadArrayHeader();
-        var count = reader.ReadArrayHeader() - 1;
+        var (dialect, count) = ReadFirModulePrefix(ref reader);
         var header = Header.Parser.ParseFrom(reader.ReadBytes()!.Value.ToArray());
         var parts = new List<Fragment>(count);
         for (var i = 0; i < count; i++)
@@ -180,7 +196,7 @@ internal sealed partial class MetadataAttributes
             KlibStringTables.RestoreIndexedTable(fragment.Strings);
             parts.Add(new Fragment(fragment.FqName, fragment));
         }
-        return new(header, parts, reader.ReadBytes()!.Value.ToArray());
+        return new(header, parts, reader.ReadBytes()!.Value.ToArray(), dialect);
     }
 
     private Dictionary<int, FirMethodTypes>? _firTypes;

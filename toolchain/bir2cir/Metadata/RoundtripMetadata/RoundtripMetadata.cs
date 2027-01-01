@@ -127,9 +127,9 @@ static partial class RoundtripMetadata
                 for (int i = 0; i < references.Count; i++)
                     System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(references[i].Offset), i + 1);
                 var module = new MessagePack.MessagePackReader(payload);
-                var count = module.ReadArrayHeader();
+                var (_, count) = MetadataAttributes.ReadFirModulePrefix(ref module);
                 module.Skip(); // header
-                for (int i = 1; i < count; i++)
+                for (int i = 0; i < count; i++)
                 {
                     var part = DotKt.Klib.Metadata.PackageFragment.Parser.ParseFrom(
                         System.Buffers.BuffersExtensions.ToArray(module.ReadBytes().Value));

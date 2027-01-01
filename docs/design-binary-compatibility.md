@@ -298,7 +298,17 @@ fixed by making the final emitter search harder.
    framing and link roles. Preserve runtime attributes as typed CLR contracts.
    Do not copy FIR types or reconstruct links by reverse lowering. Decode the
    producer's KLIB dialect before emitting a current frontend KLIB; relabeling
-   producer bytes with the current Kotlin version is not conversion. Preserve
+   producer bytes with the current Kotlin version is not conversion. The
+   MessagePack declaration envelope is `[module, supplementalOperands]`.
+   Its inner module array is `[metadataVersion, header, fragment, ...]`:
+   one producer `MetadataVersion.toString()` value as a MessagePack string,
+   then the upstream protobuf header and each fragment as binary values. The
+   protobuf header itself has no version field. V1 admits the canonical
+   `2.2.0` through `2.5.0` dialects emitted under the compiler's supported
+   stable language settings, before parsing those protobuf values. It emits
+   the selected producer value as the projected KLIB's `metadata_version`;
+   experimental dialects are not part of V1. Native projections have no
+   producer FIR dialect and use the current projection version. Preserve
    semantic-only declarations and dependencies such as access restrictions
    from non-public annotations. A supported plugin extension indexing producer
    tables needs those tables or a translation of its indices, not a blind

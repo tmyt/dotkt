@@ -23,7 +23,8 @@ sealed partial class ReferenceMetadataIndex
     {
         var content = BirCarrier.EncodeMetadata(methods, (ref MessagePackWriter writer, int[] entries) => {
             writer.WriteArrayHeader(2);
-            writer.WriteArrayHeader(1);
+            writer.WriteArrayHeader(2);
+            writer.Write(MetadataAttributes.DefaultV1FirDialect);
             writer.Write(Array.Empty<byte>()); // empty KLIB header
             var tokens = new BlobBuilder();
             foreach (var method in entries) tokens.WriteInt32(method);
@@ -45,6 +46,7 @@ sealed partial class ReferenceMetadataIndex
         ScopedMethodImplRows();
         ScopedNativeDefaultAccessorRows();
         AssemblyProfileAdmission();
+        FirMetadataDialectAdmission();
         var semantic = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
         var content = SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return);
         void Scan(string codec, byte[] bytes, bool marked, bool generated, bool reject)
@@ -1435,6 +1437,22 @@ sealed partial class ReferenceMetadataIndex
         var ctor = typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!;
         assembly.SetCustomAttribute(new CustomAttributeBuilder(ctor, [AssemblyAbiProfile.OriginKey, AssemblyAbiProfile.OriginValue]));
         assembly.SetCustomAttribute(new CustomAttributeBuilder(ctor, [AssemblyAbiProfile.ProfileKey, AssemblyAbiProfile.V1]));
+    }
+
+    static void FirMetadataDialectAdmission()
+    {
+        const string future = "2.6.0";
+        var payload = BirCarrier.EncodeMetadata(future, (ref MessagePackWriter writer, string version) => {
+            writer.WriteArrayHeader(2);
+            writer.WriteArrayHeader(2);
+            writer.Write(version);
+            // Not a protobuf header: the unsupported dialect must be rejected before it is parsed.
+            writer.Write(new byte[] { 0 });
+            writer.Write(Array.Empty<byte>());
+        });
+        try { MetadataAttributes.DecodeDeclarations([0, .. payload]); }
+        catch (InvalidDataException error) when (error.Message.Contains(future, StringComparison.Ordinal)) { return; }
+        throw new InvalidOperationException("The FIR reader admitted an unsupported producer dialect");
     }
 
     static void AssemblyProfileAdmission()
