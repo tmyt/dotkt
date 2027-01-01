@@ -207,9 +207,12 @@ Kotlin declaration for a CLR projection. A row belongs to an image, not a
 library version. The [operand writer](../toolchain/bir-common/DeclarationIdentityMetadata.cs)
 and [publication plan](../toolchain/bir2cir/Metadata/PublishedDefinitions.cs)
 use the publishing image's MemberRefs for selected external methods,
-constructors and fields in executable payloads and inherited lineage.
-Only the [importing graph](../toolchain/bir2cir/Metadata/PublishedMemberResolver.cs)
-maps those operands to its own selected definition rows.
+constructors and fields in executable payloads, inherited lineage and
+inherited event selections. The [lowering importer](../toolchain/bir2cir/Metadata/PublishedMemberResolver.cs)
+binds executable and lineage operands to rows in its selected graph.
+For an inherited event, [DLL projection](../toolchain/dll2klib/Program.cs)
+uses the adder reference to select the event and its paired remover in
+the referenced base declaration.
 Use this closed reference vocabulary at publication:
 
 | Reference | Written by the producer | Bound by the consumer |
