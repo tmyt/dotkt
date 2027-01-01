@@ -89,6 +89,13 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                 closure.OuterTypeParamCount = default;
                 closure.OuterTypeParamOffset = default;
             }
+            // Native-location marks belong to this graph's address walk.
+            // A consumer uses the selected field and the address operation
+            // in its own RefreshPhysicalNativeLocations after expansion.
+            if (PublishedBody && node is BirFieldGet field)
+                field._nativeLocation = field._nativeFieldAddress = default;
+            if (PublishedBody && node is BirStaticFieldGet storage)
+                storage._nativeLocation = storage._nativeFieldAddress = default;
             if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
             {
                 attribute.LocalCtorIndex = default;

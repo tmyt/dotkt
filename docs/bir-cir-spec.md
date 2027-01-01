@@ -413,7 +413,9 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   is explicit; the producer's eligibility flag and closure placement are not published.
   Retain the pre-erasure types, bounds and representation frame needed to instantiate
   a generated declaration. In particular a generic application does not replace a suspend
-  lambda's declaration frame.
+  lambda's declaration frame. Array reads and writes may carry an explicit element
+  type. In particular, passing an indexed location by reference preserves the
+  producer's selected storage type, not just the type of a value read from it.
   `lifted` is the transitive closure of executable-body lifts reached by selected,
   producer-local delegate or static call edges from `body`. Every entry carries its declaration ID,
   `generated:true`, `static:true`, `params`, `ret`, and `body`. A separately owned compiler-generated

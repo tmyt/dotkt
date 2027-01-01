@@ -11,7 +11,7 @@
     "tArray": {"t":"=array", "elem":"type"},
     "tByRef": {"t":"=byRef", "of":"type"}
   },
-  "birArrayGet": {"op": "arrayGet", "fields": {"array": "birExpressionNode", "index": "birExpressionNode"}},
+  "birArrayGet": {"op": "arrayGet", "fields": {"array": "birExpressionNode", "index": "birExpressionNode", "elem": "type"}},
   "birArrayLength": {"op": "arrayLen", "fields": {"array": "birExpressionNode"}},
   "birArraySet": {"op": "arraySet", "fields": {"array": "birExpressionNode", "index": "birExpressionNode", "value": "birExpressionNode", "elem": "type"}},
   "birAttribute": {"fields": {"attr": "type", "attrClr": "bool", "argTypes": "[type]", "args": "[loweringAttributeValue]", "namedArgs": "[birAttributeNamedArgument]", "constructorDeclarationId": "definition", "constructorNativeKey": "string"}},

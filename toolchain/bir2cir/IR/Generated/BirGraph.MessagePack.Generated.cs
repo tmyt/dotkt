@@ -3005,7 +3005,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader));
                     break;
-                case "elem" when !PublishedBody:
+                case "elem":
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader));
                     break;
@@ -3029,7 +3029,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         if (PublishedBody)
         {
             if (value._erasedValueVariable.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirArrayGet._erasedValueVariable");
-            if (value.Elem.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirArrayGet.elem");
         }
         writer.WriteMapHeader(1 + (value.Array.IsPresent ? 1 : 0) + (value.Index.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0));
         writer.Write("k");
