@@ -115,8 +115,8 @@ static partial class NullableRepresentationDemand
         if (policy != null)
             foreach (var owner in declarations.Values.Where(o => policy.OwnsValueSlots(new TypeNode.Fqn(o.View.Name))))
             {
-                var native = owner.View.Interfaces.OfType<TypeNode.Fqn>().Where(policy.UsesNativeSupertypeSlots)
-                    .SelectMany(i => i.Args ?? []).OfType<TypeNode.Tv>().Where(t => t.Scope == "type").Select(t => t.I).ToHashSet();
+                var native = owner.View.Interfaces.OfType<TypeNode.Fqn>()
+                    .SelectMany(policy.NominalSupertypeInputs).ToHashSet();
                 if (native.Count == 0) continue;
                 // An opaque scalar or open T? is an object slot. Only a retained T uses
                 // the declaration's own physical storage argument. Inherited slots
