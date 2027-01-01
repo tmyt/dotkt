@@ -62,7 +62,7 @@ internal abstract record MemberSuspendResult
 // accessor supplies both, even for a method with no CLI Property row.
 internal sealed record MemberPropertyAccessor(string? Name = null, string? Kind = null,
     string? Association = null, string? SourceAssociation = null, string? EventAdderId = null, bool Inherited = false,
-    string? InheritedEventAdderKey = null)
+    DefinitionOperand? InheritedEventAdder = null)
 {
     internal MemberPropertyAccessor? Delta(FirMethodTypes? source)
     {
@@ -240,8 +240,8 @@ internal static class MemberMetadataCodec
             (accessor == new MemberPropertyAccessor() || accessor.Kind is not (null or "get" or "set") ||
                 accessor.Name is { Length: 0 } || accessor.Association is { Length: 0 } || accessor.SourceAssociation is { Length: 0 } ||
                 accessor.EventAdderId is { Length: 0 } || ((accessor.EventAdderId is not null || accessor.Inherited) && accessor.Kind == "set") ||
-                (accessor.InheritedEventAdderKey is not null &&
-                    (!accessor.Inherited || accessor.InheritedEventAdderKey.Length == 0 || accessor.EventAdderId is not null))))
+                (accessor.InheritedEventAdder is { } adder &&
+                    (!accessor.Inherited || adder.Identity == "" || accessor.EventAdderId is not null))))
             throw new FormatException("invalid property accessor facts");
         if (value.CompanionExtension is { } extension &&
             (extension.Receiver is not { Args: null } || string.IsNullOrEmpty(extension.Name) || (target switch {
@@ -301,7 +301,7 @@ internal static class MemberMetadataCodec
             writer.Write(Accessor);
             writer.WriteMapHeader((accessor.Name is null ? 0 : 1) + (accessor.Kind is null ? 0 : 1) + (accessor.Association is null ? 0 : 1)
                 + (accessor.SourceAssociation is null ? 0 : 1) + (accessor.EventAdderId is null ? 0 : 1)
-                + (accessor.Inherited ? 1 : 0) + (accessor.InheritedEventAdderKey is null ? 0 : 1));
+                + (accessor.Inherited ? 1 : 0) + (accessor.InheritedEventAdder is null ? 0 : 1));
             // The native Property and the callable have independent defaults.
             // Refer to this row's explicit spelling, never select a member by name.
             if (accessor.Name is { } name && name == value.Callable?.DistinctName)
@@ -319,7 +319,11 @@ internal static class MemberMetadataCodec
                 DefinitionOperands.Write(ref writer, adder, operands);
             }
             if (accessor.Inherited) { writer.Write("inherited"); writer.Write(true); }
-            WriteText(ref writer, "inheritedEventAdderKey", accessor.InheritedEventAdderKey);
+            if (accessor.InheritedEventAdder is { } inheritedAdder)
+            {
+                writer.Write("inheritedEventAdder");
+                DefinitionOperands.WriteSelected(ref writer, inheritedAdder, operands);
+            }
         }
         if (value.LateinitState is { } state)
         {
@@ -360,7 +364,8 @@ internal static class MemberMetadataCodec
     {
         var count = reader.ReadMapHeader();
         if (count is < 1 or > 7) throw new FormatException("invalid accessor field count");
-        string? name = null, kind = null, association = null, source = null, eventAdderId = null, inheritedAdderKey = null;
+        string? name = null, kind = null, association = null, source = null, eventAdderId = null;
+        DefinitionOperand? inheritedAdder = null;
         var inherited = false;
         useOwnName = false;
         for (var i = 0; i < count; i++)
@@ -373,10 +378,10 @@ internal static class MemberMetadataCodec
                 case "sourceAssociation" when source is null: source = IrMessagePack.ReadString(ref reader); break;
                 case "eventAdderId" when eventAdderId is null: eventAdderId = DefinitionOperands.Read(ref reader, module); break;
                 case "inherited" when !inherited && reader.ReadBoolean(): inherited = true; break;
-                case "inheritedEventAdderKey" when inheritedAdderKey is null: inheritedAdderKey = IrMessagePack.ReadString(ref reader); break;
+                case "inheritedEventAdder" when inheritedAdder is null: inheritedAdder = DefinitionOperands.ReadSelected(ref reader, module); break;
                 default: throw new FormatException("unknown or duplicate accessor field");
             }
-        return new(name, kind, association, source, eventAdderId, inherited, inheritedAdderKey);
+        return new(name, kind, association, source, eventAdderId, inherited, inheritedAdder);
     }
 
     private static MemberCompanionExtension ReadCompanionExtension(ref MessagePackReader reader)
