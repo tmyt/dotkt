@@ -16,6 +16,22 @@ candidate against its own snapshot.
 Snapshots retain the Kotlin and C# client sources for future mixed restores,
 and the Kotlin dispatch driver source for future replays.
 
+Compare each new reference image with its implementation by following the
+same FIR operand positions to physical entries in each image. Across writers,
+compare only the old published operations with their replacements in the
+same target family. Resolve each side's links locally before comparing roles,
+generic argument and evidence order, and projected invocation plans. Neither
+FIR order nor PE row numbers are cross-version keys. The higher-family check
+uses package validation and executable substitution, not raw equality of
+framework assembly versions.
+
+An unbound role is not proof of equivalence. For example, a forwarding entry
+can retain a CLR signature without being a new Kotlin overload. When a source
+binder map disappears, the static check stops for evidence of old operand
+replay. Verify both execution of the frozen caller and materialization of the
+frozen middle against the replacement; do not infer the old map from a name,
+a generated flag, or matching generic arity.
+
 Both candidate clients restore only `AbiMiddle` from `WORK/current/packages`.
 They must receive producer reference and runtime assets through that package
 dependency. The plain C# app also receives the stdlib transitively without

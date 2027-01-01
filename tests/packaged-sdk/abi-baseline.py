@@ -85,12 +85,34 @@ def check_packages(version, graph, previous):
                         f"-p:BaselineVersion={snapshot.name}"], check=True)
 
 
-def check_layouts(graph, previous, work):
-    project = HERE / "abi-baseline" / "layout" / "CheckLayouts.csproj"
-    output = work.resolve() / "layout-check"
+def build_inspector(project, work):
+    output = work.resolve() / project.stem
     subprocess.run(["dotnet", "build", project, "-c", "Release", "--nologo", "-v", "quiet",
-                    "--artifacts-path", work.resolve() / "layout-artifacts", "-o", output], check=True)
-    subprocess.run(["dotnet", output / "CheckLayouts.dll", "--ref", graph, *previous], check=True)
+                    "--artifacts-path", output / "artifacts", "-o", output / "bin"], check=True)
+    return output / "bin" / (project.stem + ".dll")
+
+
+def check_layouts(graph, previous, work):
+    inspector = build_inspector(HERE / "abi-baseline/layout/CheckLayouts.csproj", work)
+    subprocess.run(["dotnet", inspector, "--ref", graph, *previous], check=True)
+
+
+def check_roles(graph, previous, work):
+    inspector = build_inspector(
+        ROOT / "tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj", work)
+    for current in sorted(graph.glob("net*")):
+        # Only the fixture's own ref and implementation share a FIR payload.
+        # The public stdlib package supplies a single image per target.
+        for image in ("AbiProducer.dll", "AbiMiddle.dll"):
+            subprocess.run(["dotnet", inspector, "--compare-roles",
+                            current / "ref" / image, current / image], check=True)
+        for snapshot in previous:
+            frozen = snapshot / current.name
+            if not frozen.is_dir():
+                continue
+            for image in ("AbiProducer.dll", "AbiMiddle.dll", "DotKt.Stdlib.dll"):
+                subprocess.run(["dotnet", inspector, "--compare-published-roles",
+                                frozen / image, current / image], check=True)
 
 
 def capture(feed, full_version, work):
@@ -140,6 +162,7 @@ def main():
         previous.append(snapshot)
     check_packages(version, graph, previous)
     check_layouts(graph, previous, args.work)
+    check_roles(graph, previous, args.work)
     if args.release:
         archive = capture(args.feed, args.version, args.work)
         print(f"ABI baseline pin: {json.dumps({version: digest(archive)})}")
