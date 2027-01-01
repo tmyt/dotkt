@@ -1374,12 +1374,23 @@ sealed partial class ReferenceMetadataIndex
         var published = Path.Combine(directory.FullName, "Published.dll");
         File.WriteAllBytes(published, CarrierScanImage("Published", linked,
             marked: true, generated: true, member: new(), insertDecoy: true, linkOffset: lineage.Fixups.Single().Offset));
+        // Use a separate method with no foreign signature or lineage: only reading its inline body needs OrdinaryTarget.
+        var inlineOnly = ExecutableBirCodec.Carrier(ExecutableBirCodec.EncodeInline(new BirInlinePayload {
+            Body = new IBirStatement[] { new BirReturn { Value = Call(foreign, "OrdinarySubject") } },
+        }));
+        ExecutableBirCodec.LinkBodies(new BirFileDeclaration {
+            Methods = new[] { new BirFunctionDeclaration { Attrs = new[] { inlineOnly } } },
+        }, definitions, publication);
+        var inlineBody = ExecutableBirCodec.Content(inlineOnly);
+        var publishedInline = Path.Combine(directory.FullName, "PublishedInline.dll");
+        File.WriteAllBytes(publishedInline, CarrierScanImage("PublishedInline", inlineBody.Bytes.Value,
+            marked: true, generated: true, fields: [], linkOffset: inlineBody.TokenOffsets.Value.Single(), inlineBody: true));
         var changed = Path.Combine(directory.CreateSubdirectory("changed").FullName, "OrdinaryTarget.dll");
         File.WriteAllBytes(changed, CarrierScanImage("OrdinaryTarget", [],
             marked: true, generated: true, subjectName: "OrdinarySubject", fields: [], physicalMethod: ("Other", "other")));
         foreach (var dependency in new[] { ordinary, changed })
         {
-            using var index = Build([typeof(object).Assembly.Location, dependency, published]);
+            using var index = Build([typeof(object).Assembly.Location, dependency, published, publishedInline]);
             var methods = index.ResolveRefTypeIn("CarrierScanSubject", "Published").GetMethods().Where(m => m.Name == "Read");
             if (index.BindingOfMethodDef(methods.Single(m => m.GetParameters().Length == 1)) == null)
                 throw new InvalidOperationException("An unrelated link failure removed a readable overload");
@@ -1389,6 +1400,17 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException("The selected method did not require its own published link");
             }
             catch (InvalidDataException error) when (dependency == changed && error.InnerException is UnavailablePublishedMemberException) { }
+
+            var inlineId = ReadMethodDefinitionId(index.ResolveRefTypeIn("CarrierScanSubject", "PublishedInline").GetMethod("Read"));
+            try
+            {
+                if (index.InlineValueByDeclarationIdentity(inlineId)?.Body.OrDefault() is not
+                    [BirReturn { Value.Value: BirCallStatic call }] || call.DeclarationId.Value != replacement || dependency == changed)
+                    throw new InvalidOperationException("The selected inline method did not require its own foreign operand");
+            }
+            catch (InvalidDataException error) when (dependency == changed &&
+                error.InnerException is UnavailablePublishedMemberException &&
+                error.Message.Contains("Selected MethodDef 'PublishedInline!CarrierScanSubject:", StringComparison.Ordinal)) { }
         }
     }
 
@@ -1666,7 +1688,7 @@ sealed partial class ReferenceMetadataIndex
         string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null,
         string physicalParameterType = null, bool constructedSelfReturn = false,
         GenericParameterAttributes? virtualInterfaceConstraint = null, bool physicalColdEntry = false, string linkedPath = null,
-        bool insertDecoy = false, int? linkOffset = null, string[] profiles = null)
+        bool insertDecoy = false, int? linkOffset = null, string[] profiles = null, bool inlineBody = false)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1928,7 +1950,17 @@ sealed partial class ReferenceMetadataIndex
                 Signature(signature), AttributeConstructor(), MetadataTokens.ParameterHandle(3));
         }
         BlobBuilder resources = null;
-        if (authoredVirtualMethod && name == "DotKt.Private.Stdlib")
+        if (inlineBody)
+        {
+            var bodyCtor = MarkerAttribute("KotlinBodyAttribute", metadata.GetRowCount(TableIndex.MethodDef) + 1,
+                0x20, 2, 1, 0x08, 0x1d, 0x05);
+            metadata.AddCustomAttribute(read, bodyCtor, AttributeBody(blob => {
+                blob.WriteInt32(ExecutableBirCodec.DeclarationBody);
+                blob.WriteInt32(payload.Length + 1); blob.WriteByte(0); blob.WriteBytes(payload);
+            }));
+            resources = AddKotlinEntries(metadata, MetadataTokens.GetToken(read));
+        }
+        else if (authoredVirtualMethod && name == "DotKt.Private.Stdlib")
             metadata.AddCustomAttribute(read, MarkerAttribute("KotlinStdlibCallableAttribute", 3, 0x20, 0, 1), generatedBody);
         else if (foreignMarker || (authoredVirtualMethod && name != "DotKt.Stdlib"))
         {
