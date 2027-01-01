@@ -128,7 +128,7 @@ static class RuntimeMethodDefinitionProbe
                 return node;
             }
             JsonObject BoxOwner() => new() { ["t"] = "fqn", ["name"] = "LinkBox`1", ["args"] = new JsonArray(Variable("type")) };
-            JsonObject Link(string key, JsonObject reference) => new() { ["key"] = key, ["memberRef"] = reference };
+            JsonObject Link(string key, JsonObject reference) => new() { ["definitionKey"] = key, ["memberRef"] = reference };
             if (part == "A")
             {
                 document["types"] = new JsonArray(new JsonObject {
