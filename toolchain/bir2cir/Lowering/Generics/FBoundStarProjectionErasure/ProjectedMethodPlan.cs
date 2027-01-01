@@ -318,7 +318,11 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
                     FBoundStarProjectionErasure.SelectedDependentNativeFormals(application, references) is not { } rows) return;
                 var originals = application.Args.Cast<TypeNode.Tv>().ToArray();
                 var related = FBoundStarProjectionErasure.RelatedNativeBinders(application, rows);
-                if (originals.Any(v => related.Contains(v.I) && Material(v) == null)) return;
+                // A dependency belongs to the native construction as a whole.
+                // When one of its operands splits, even a direct operand (e.g.
+                // the nullable row in B : N(A)) participates in that closing.
+                // Do not impose the native edge on B's nominal proof instead.
+                if (!related.Any(native.Contains)) return;
                 var slots = new Dictionary<int, TypeNode>();
                 var arguments = originals.Select(v => {
                     if (!related.Contains(v.I)) return Material(v) ?? v;
