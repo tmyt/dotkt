@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
 from carrier_inspection import fixture_contracts, type_payloads
+from cir_operands import signature_value_type
 
 
 def objects(node):
@@ -90,7 +91,7 @@ owner = helper_declarations[0]["name"]
 joined = fixture_contracts(sys.argv[1], "DotKt.Tests.Coroutines.dll", owner, inspector=sys.argv[2])
 if joined[owner][".ctor"].get("parameters") != {"1": semantic_collector}:
     raise SystemExit("DLL: helper constructor metadata lost caller method#1 to carrier type#0 renumbering")
-collector_slot = parameters[0]["type"]
+collector_slot = signature_value_type(parameters[0]["type"])
 if collector_slot.get("t") != "fqn" or collector_slot.get("args"):
     raise SystemExit("CIR: helper constructor collector slot must be a non-generic carrier")
 collector_carriers = [item for item in root.get("types", []) if item.get("name") == collector_slot.get("name")]

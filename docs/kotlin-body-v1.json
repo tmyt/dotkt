@@ -9,7 +9,8 @@
     "tNullable": {"t":"=nullable", "of":"type"},
     "tOblivious": {"t":"=oblivious", "of":"type"},
     "tArray": {"t":"=array", "elem":"type"},
-    "tByRef": {"t":"=byRef", "of":"type"}
+    "tByRef": {"t":"=byRef", "of":"type"},
+    "tMod": {"t":"=mod", "req":"bool", "m":"type", "of":"type"}
   },
   "birArrayGet": {"op": "arrayGet", "fields": {"array": "birExpressionNode", "index": "birExpressionNode", "elem": "type"}},
   "birArrayLength": {"op": "arrayLen", "fields": {"array": "birExpressionNode"}},

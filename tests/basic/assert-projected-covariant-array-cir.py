@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
 from carrier_inspection import fixture_contracts
+from cir_operands import signature_value_type
 from projected_array_inspection import storage_accesses
 
 
@@ -45,6 +46,27 @@ def type_def(name):
     if len(matches) != 1:
         raise SystemExit(f"found {len(matches)} {name} types, expected 1")
     return matches[0]
+
+
+def check_static_parameter(declaration, expected):
+    signature = [param["type"] for param in declaration.get("params", [])]
+    if declaration.get("static") is not True or list(map(signature_value_type, signature)) != [expected]:
+        raise SystemExit(f"{declaration['name']} has incorrect parameter storage: {signature!r}")
+    calls = [node for node in objects(root) if node.get("k") == "callStatic" and node.get("method") == declaration["name"]]
+    if not calls or any(call["localMethodDefinitionSlot"] != declaration["localMethodDefinitionSlot"]
+                        or call.get("calleeParams", call["sig"]) != signature or call["sig"] != [expected]
+                        for call in calls):
+        raise SystemExit(f"{declaration['name']} call lost its selected declaration or operand shape")
+
+
+def constructor_storage(holder):
+    constructor, = holder["ctors"]
+    signature = [param["type"] for param in constructor["params"]]
+    creations = [node for node in objects(root) if node.get("k") == "new" and node.get("type") == fqn(holder["name"])]
+    if not creations or any(creation["localCtorIndex"] != 0 or creation["argTypes"] != signature
+                            for creation in creations):
+        raise SystemExit(f"{holder['name']} construction lost its selected constructor signature")
+    return list(map(signature_value_type, signature))
 
 
 def array(element):
@@ -100,12 +122,7 @@ if len(loops) != 1 or loop_ops != ["writeProjectedArray"] or accesses != [
     raise SystemExit(f"initializer loop did not write to projected Producer$star[]: {loop_ops!r}, {accesses!r}")
 
 writable_parameter = method("writeProjectedProducerParameter")
-if writable_parameter.get("static") is not True or [
-    param.get("type") for param in writable_parameter.get("params", [])
-] != [array(producer_carrier)]:
-    raise SystemExit(
-        f"expected one static Producer$star[] parameter: {writable_parameter.get('params')!r}"
-    )
+check_static_parameter(writable_parameter, array(producer_carrier))
 parameter_writes = [(vector, receiver) for op, vector, receiver in storage_accesses(writable_parameter, objects)
                     if op == "writeProjectedArray"]
 parameter_operand = {"k": "local", "operand": {"kind": "argument", "index": 0}}
@@ -141,7 +158,7 @@ if len(holders) != 1:
 holder = holders[0]
 holder_slots = [field.get("type") for field in holder.get("fields", [])]
 holder_slots += [prop.get("type") for prop in holder.get("properties", [])]
-holder_slots += [param.get("type") for ctor in holder.get("ctors", []) for param in ctor.get("params", [])]
+holder_slots += constructor_storage(holder)
 if not holder_slots or any(slot != array(producer_carrier) for slot in holder_slots):
     raise SystemExit(f"projected array holder slots did not use Producer$star[]: {holder_slots!r}")
 
@@ -220,17 +237,12 @@ if len(holder_types) != 1:
 holder_type = holder_types[0]
 holder_value_slots = [field.get("type") for field in holder_type.get("fields", [])]
 holder_value_slots += [prop.get("type") for prop in holder_type.get("properties", [])]
-holder_value_slots += [param.get("type") for ctor in holder_type.get("ctors", []) for param in ctor.get("params", [])]
+holder_value_slots += constructor_storage(holder_type)
 if not holder_value_slots or any(slot != covariant_carrier for slot in holder_value_slots):
     raise SystemExit(f"variant class declaration slots did not use CovariantValue$star: {holder_value_slots!r}")
 
 user_named_lexical = method("userNamedLexicalVariance")
-user_named_parameter_types = [parameter.get("type") for parameter in user_named_lexical.get("params", [])]
-if user_named_parameter_types != [covariant_carrier]:
-    raise SystemExit(
-        "user declarations named like generated lexical receivers were incorrectly kept exact: "
-        f"{user_named_parameter_types!r}"
-    )
+check_static_parameter(user_named_lexical, covariant_carrier)
 
 # A declaration-site variant class is existential only in value slots. Lexical receivers, hidden inner-class outer
 # slots, and suspend-lambda storage retain the exact constructed owner; all producer-only role markers are gone by CIR.

@@ -21,6 +21,7 @@ static partial class SuspendColdLowering
     {
         var variable = new TypeNode.Tv("type", 0);
         var root = new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
+        var continuation = module.ContinuationOf(variable);
         var tcs = CoreTaskCompletionSourceType(module.References, variable);
         var resultValue = module.References.CompilerRuntimeInstanceSlot("kotlin.Result", "value", 0, getter: true, ownerArity: 1);
         var resultException = module.References.CompilerRuntimeInstanceSlot("kotlin.Result", "exceptionOrNull", 0, ownerArity: 1);
@@ -71,10 +72,24 @@ static partial class SuspendColdLowering
                 new BirLabel { Id = done },
             } },
         };
+        // The root is a compiler-generated implementation, so no frontend
+        // override edge will carry the selected Continuation MethodDef.
+        BirFunctionDeclaration BindContinuationSlot(BirFunctionDeclaration method, string member, bool getter = false)
+        {
+            var slot = module.References.CompilerRuntimeInstanceSlot(ContinuationFqn, member,
+                method.Params.Value.Length, getter: getter, ownerArity: 1);
+            method.ClrInterfaceImpls = new[] { (slot with { Owner = (TypeNode.Fqn)BirGraphValue.CopyType(continuation) })
+                .Bind(new BirMethodImpl {
+                    Member = slot.Reference is { } selected ? module.References.EmittedMethodOf(selected).Name : slot.Member,
+                    Arity = 0, Params = method.Params.Value.Select(parameter => BirGraphValue.CopyType(parameter.Type.Value)).ToArray(),
+                    Ret = BirGraphValue.CopyType(method.Ret.Value),
+                }) };
+            return method;
+        }
         return new BirClassDefinition {
             Name = root.Name, Kind = "class", Abstract = false, Vis = "internal",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Base = OptionalField<TypeNode>.Null,
-            Interfaces = new TypeNode[] { module.ContinuationOf(variable) },
+            Interfaces = new TypeNode[] { continuation },
             Fields = new[] { sink },
             Ctors = new[] { new BirConstructor { DeclarationId = RootConstructorIdentity(root),
                 Params = new[] { sinkParameter },
@@ -83,16 +98,16 @@ static partial class SuspendColdLowering
                     OwnerType = root, Recv = new BirThis(), Name = fieldName, Value = Local(sinkParameter.Binding.Value),
                 }, sink) } } },
             Methods = new[] {
-                new BirFunctionDeclaration { Name = "resumeWith", Static = false, Override = false, Virtual = true,
+                BindContinuationSlot(new BirFunctionDeclaration { Name = "resumeWith", Static = false, Override = false, Virtual = true,
                     Abstract = false, Vis = "public",
                     Params = new[] { resumeResult },
-                    Ret = VoidTn, Body = resumeBody, Attrs = Array.Empty<BirAttribute>() },
-                new BirFunctionDeclaration { Name = "context", PropertyName = "context", PropertyAccessor = "get", PropertyAssociation = "continuation-context",
+                    Ret = VoidTn, Body = resumeBody, Attrs = Array.Empty<BirAttribute>() }, "resumeWith"),
+                BindContinuationSlot(new BirFunctionDeclaration { Name = "context", PropertyName = "context", PropertyAccessor = "get", PropertyAssociation = "continuation-context",
                     Static = false, Override = false, Virtual = true, Abstract = false, Vis = "public",
                     Params = Array.Empty<BirParameter>(), Ret = context,
                     Body = new IBirStatement[] { new BirReturn {
                         Value = ClrMemberResolution.RequestStdlibSingleton("kotlin.coroutines.EmptyCoroutineContext") } },
-                    Attrs = Array.Empty<BirAttribute>() },
+                    Attrs = Array.Empty<BirAttribute>() }, "context", getter: true),
             },
             Properties = new[] { new BirPropertyDeclaration { Name = "context", Type = context,
                 KotlinAccessors = new[] { "get" }, PropertyAssociation = "continuation-context" } },

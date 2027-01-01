@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Pin selected source-default identities and their exact inherited native MethodImpl obligations."""
-from carrier_inspection import member_payloads
+from carrier_inspection import fixture_member_ref, member_payloads
+from cir_operands import signature_value_type
 import json
+from pathlib import Path
 import sys
 
 
@@ -59,29 +61,44 @@ imported_obligation = {**obligations[0], "owner": {**imported_spec, "assembly": 
 exact_owner_spec = {"t": "fqn", "name": owner + "`1", "args": [
     {"t": "fqn", "name": "System.Object"}]}
 exact_owner = {**exact_owner_spec, "assembly": "RoundtripProducer"}
+body_parameter, = (parameter["type"] for parameter in body["params"])
+assert signature_value_type(body_parameter) == carrier
+assert body_parameter["t"] == "mod" and body_parameter["req"] is False
+body_parameter = {**body_parameter, "m": {**body_parameter["m"], "assembly": "RoundtripProducer"},
+                  "of": imported_carrier}
 body_ref = {**native_ref, "assembly": "RoundtripProducer",
-            "declaringType": exact_owner_spec, "name": body["name"], "parameterTypes": [imported_carrier]}
-source_obligation = {**imported_obligation, "owner": exact_owner, "member": body["name"], "memberRef": body_ref}
+            "declaringType": exact_owner_spec, "name": body["name"], "parameterTypes": [body_parameter]}
 assert physical_type["typeParams"] == [{"name": "T"}]
 for name in ("ImportedGenericDefaultCollision", "ImportedIndirectGenericDefaultCollision"):
     implementation = next(item for item in consumer["types"] if item["name"] == name)
+    base, = (item for item in consumer["types"] if item["name"] == implementation["base"]["name"])
+    collision, = (method for method in base["methods"] if method["name"] == body["name"]
+                  and [signature_value_type(p["type"]) for p in method["params"]] == [imported_carrier])
+    collision_parameter, = (parameter["type"] for parameter in collision["params"])
+    # The same-named class method still has the same value signature, but
+    # its different declaration modifier leaves the default slot unshadowed.
+    assert collision_parameter["t"] == "mod" and collision_parameter["req"] is False
+    assert collision_parameter["m"]["name"] != body_parameter["m"]["name"]
     bindings = [(method, slot) for method in implementation["methods"]
                 for slot in method.get("clrInterfaceImpls", []) if slot["member"] == "CompareTo"]
-    # The selected name now also collides on the imported interface's own slot.
-    # That slot calls the default nonvirtually, avoiding the colliding class
-    # member; the independent native slot uses dispatch on the selected slot.
-    assert len(bindings) == 2, name
-    for expected, virtual in ((source_obligation, False), (imported_obligation, True)):
-        matching = [method for method, slot in bindings if slot == expected]
-        assert len(matching) == 1, (name, expected["owner"])
-        bridge = matching[0]
-        calls = [node for node in objects(bridge["body"]) if node.get("k") == "callInstance"]
-        assert len(calls) == 1 and calls[0]["ownerType"] == exact_owner, name
-        assert calls[0]["method"] == body["name"] and calls[0].get("virtual") is virtual, name
-        # Dispatch changes the opcode, not the declaration or its parameter types.
-        assert calls[0]["sig"] == calls[0]["calleeParams"] == [imported_carrier], name
-        assert calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}, name
-        assert calls[0]["memberRef"] == body_ref, name
+    (bridge, binding), = bindings
+    assert binding == imported_obligation, name
+    call, = (node for node in objects(bridge["body"]) if node.get("k") == "callInstance")
+    assert call["ownerType"] == exact_owner and call["method"] == body["name"] and call["virtual"] is True, name
+    assert call["sig"] == [imported_carrier] and call["calleeParams"] == [body_parameter], name
+    assert call["ret"] == {"t": "fqn", "name": "System.Int32"} and call["memberRef"] == body_ref, name
+
+carrier_type, = (item for item in producer["types"] if item["name"] == carrier["name"])
+carrier_members = member_payloads(carrier_type)
+imported_slot, = (method for method in carrier_type["methods"]
+                  if carrier_members.get(id(method), {}).get("projection") == selected["declarationId"])
+imported_slot_ref = fixture_member_ref(Path(sys.argv[2]).parent.parent / "RoundtripProducer.dll",
+                                      carrier_type["name"], imported_slot["name"])
+imported_calls = [node for node in objects(consumer) if node.get("k") == "callInstance"
+                  and node.get("ownerType") == imported_carrier and node.get("method") == imported_slot["name"]]
+assert len(imported_calls) == 2
+for call in imported_calls:
+    assert call["virtual"] is True and call["memberRef"] == imported_slot_ref
 source_carrier = {"t": "fqn", "name": "NativeDefaultListSource$star"}
 exact_view = {**native, "args": [source_carrier]}
 source_interface = next(item for item in consumer["types"] if item["name"] == "NativeDefaultListSource")
@@ -104,7 +121,7 @@ direct_calls = [node for node in objects(consumer) if node.get("k") == "callInst
 assert len(direct_calls) == 1 and direct_calls[0]["method"] == source_slots[0]["name"]
 assert direct_calls[0]["localMethodDefinitionSlot"] == source_slots[0]["localMethodDefinitionSlot"]
 assert direct_calls[0]["sig"] == [source_carrier]
-assert direct_calls[0]["calleeParams"] == [source_carrier]
+assert direct_calls[0]["calleeParams"] == [parameter["type"] for parameter in source_slots[0]["params"]]
 assert direct_calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}
 assert direct_calls[0].get("virtual") is True
 native_calls = [node for node in objects(consumer) if node.get("memberRef", {}).get("name") == "CompareTo"

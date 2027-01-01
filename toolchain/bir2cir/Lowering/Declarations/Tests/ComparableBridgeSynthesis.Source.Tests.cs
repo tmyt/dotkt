@@ -24,10 +24,12 @@ static partial class ComparableBridgeSynthesis
         BirFileDeclaration File(params IBirTypeDeclaration[] types) => new() { Types = types };
         bool Selects(BirOverride edge) => edge.DeclarationId.OrDefault() == "stdlib-compareTo";
         var erasedOwner = new TypeNode.Fqn("System.IComparable") { Assembly = "System.Runtime" };
+        var erasedMethod = typeof(IComparable).GetMethod(nameof(IComparable.CompareTo));
         bool IsKotlinComparable(TypeNode.Fqn owner) => owner.Equals(Face());
         bool IsComparable(TypeNode.Fqn owner) => IsKotlinComparable(owner) || owner.Equals(erasedOwner);
         BirMethodImpl Erased() => new() { Owner = erasedOwner, Member = "CompareTo", Arity = 0,
-            Params = new TypeNode[] { new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) }, Ret = new TypeNode.Fqn("kotlin.Int") };
+            Params = new TypeNode[] { new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) }, Ret = new TypeNode.Fqn("kotlin.Int"),
+            SelectedReferenceMethod = erasedMethod };
         BirCallInstance Forward(BirFunctionDeclaration method)
         {
             var calls = new List<BirCallInstance>();
@@ -112,7 +114,9 @@ static partial class ComparableBridgeSynthesis
         catch (InvalidOperationException) { rejected = true; }
         Require(rejected, "two selected Comparable implementations must fail rather than pick one");
         ambiguous = Owner(Target());
-        var collapsed = Owner(Target());
+        var collapsedTarget = Target();
+        collapsedTarget.DeclarationId = "comparable-collapsed-target";
+        var collapsed = Owner(collapsedTarget);
         var inheritedOnly = Owner();
         inheritedOnly.Methods = default;
         var contract = new BirInterfaceDefinition { Kind = "interface", Name = "Comparable.Contract",
@@ -124,8 +128,16 @@ static partial class ComparableBridgeSynthesis
             && contract.Methods.Value.Length == 1, "class-only or empty-method presence policy changed");
         ApplyAll(new[] { File(collapsed) }, _ => new TypeNode.Fqn("kotlin.Any"), IsComparable, IsKotlinComparable, Selects, Erased,
             (_, _, _) => throw new InvalidOperationException("Collapsing Comparable face was synthesized"));
-        Require(collapsed.Methods.Value.Length == 1 && collapsed.Interfaces.Value.Length == 2,
-            "physical Comparable collapse must suppress the additional face");
+        Require(collapsed.Methods.Value.Length == 1 && collapsed.Interfaces.Value.Length == 2
+            && DeclarationSignatureIdentity.SelectedInterfaceSlots(collapsedTarget).Single().SelectedReferenceMethod == erasedMethod,
+            "physical Comparable collapse must retain its selected slot without adding a face or bridge");
+        var mappedTarget = Target();
+        mappedTarget.DeclarationId = "comparable-collapsed-mapped-target";
+        var mapped = Owner(mappedTarget, new BirFunctionDeclaration { ClrInterfaceImpls = new[] { Erased() } });
+        ApplyAll(new[] { File(mapped) }, _ => new TypeNode.Fqn("kotlin.Any"), IsComparable, IsKotlinComparable, Selects, Erased,
+            (_, _, _) => throw new InvalidOperationException("Existing Comparable mapping was synthesized again"));
+        Require(!DeclarationSignatureIdentity.SelectedInterfaceSlots(mappedTarget).Any(),
+            "an exact existing erased MethodImpl must not register another mapping");
         Console.WriteLine("[source Comparable bridge] self-test OK (selected target, owning appends, Nothing, idempotence)");
     }
 }

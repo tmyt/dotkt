@@ -429,6 +429,26 @@ static partial class KotlinOverrideSlotBridge
                 && typeParameters is { Length: > 0 } ? typeParameters : null;
             var nativeMetadata = slot.IsInterface && slot.Referenced
                 && IsNativeSlotOwner(slot.SemanticSpec, defs, refs) ? context.MetadataProjection : null;
+            (OverrideMethod Body, string Shape)? classClaim = null;
+            List<SelectedSlot> classDeclarations = null;
+            if (!slot.IsInterface)
+            {
+                string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)));
+                var shape = slot.DescriptorMember + "`" + implementation.Arity + "("
+                    + string.Join(",",(slot.Signature ?? slot.Parameters).Select(Key)) + ")->" + Key(slot.Return)
+                    + MethodTypeParameterShapeKey(typeParameters,ownArguments,
+                        type => BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)))
+                    + (slot.UnitValueReturn ? "[value-return]" : "");
+                classClaim = (implementation, shape);
+                if (claims.TryGetValue(classClaim.Value, out classDeclarations)
+                    && classDeclarations.Any(previous => ShadowsBaseSlot(previous, slot, defs, refs, context.SourceApplicationOrder, localViewProjection)))
+                {
+                    DeclarationSignatureIdentity.RecordShadowedClassSlot(implementation.Source,
+                        SourceDeclarationId(slot.SelectedReferencedDeclarationId ?? slot.SelectedLocal?.DeclarationId),
+                        context.Physical(slot.DescriptorSpec), slot.ReferenceMethod);
+                    return;
+                }
+            }
             var fit = AssessFit(implementation, ownArguments, slot.Parameters, slot.Return, slot.UnitValueReturn,
                 slot.Signature, slot.IsInterface, slot.Referenced, slot.DescriptorSpec, slot.PropertyAccessor,
                 Phase.PhysicalBridges, selectedBody != null, isValue, refs, context.LocalNames, mapping,
@@ -441,6 +461,11 @@ static partial class KotlinOverrideSlotBridge
                 context.HasClassifier, nativeMetadata, slot.NativeBaseParameterViews,
                 slot.DeclaredParameters, slot.DeclaredReturn);
             if (fit == null) return;
+            if (classClaim is { } claim && slot.SelectedLocal != null)
+            {
+                if (classDeclarations == null) claims[claim] = classDeclarations = new();
+                classDeclarations.Add(slot);
+            }
             ApplyDeclarationEdits(implementation, ownArguments, slot.Parameters, slot.Return, fit,
                 Phase.PhysicalBridges, isValue, context.Annotation, slot.DeclaredReturn);
             var needsSignature = rejectNullQuery || fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
@@ -476,38 +501,23 @@ static partial class KotlinOverrideSlotBridge
             if (!needsSignature && definition.Kind == "class" && selectedBody == null && implementation.Source is { } body)
             {
                 var native = IsNativeSlotOwner(slot.DescriptorSpec, defs, refs);
+                // Name/signature reuse can cease after allocation. Keep the
+                // actual local MethodDef even for an inherited interface slot
+                // or a Kotlin alias emitted only in the reference image.
                 var implicitDispatch = !needsProperty && !needsInterface && !needsBase
-                    && (slot.ReferenceMethod != null || !slot.IsInterface && slot.SelectedLocal != null);
+                    && (slot.ReferenceMethod != null || slot.SelectedLocal != null);
                 if (native || implicitDispatch)
                 {
                     var descriptor = Descriptor();
                     descriptor.RewriteOwnTypeFieldsInPlace((_, _, type) => context.Physical(type));
                     if (native) DeclarationSignatureIdentity.RecordSelectedPhysicalSlot(body, descriptor, slot.IsInterface);
                     // Signature allocation uses the source ID before publication.
-                    // Dispatch needs the same slot on the surviving MethodDef,
-                    // and also records reuse of selected Kotlin class slots.
+                    // Dispatch needs the same slot on the surviving MethodDef.
                     if (implicitDispatch)
                         (RuntimeMethodDefinitions.IdentityOf(body).ImplicitDispatchSlots ??= []).Add((descriptor, slot.IsInterface));
                 }
             }
             if (!needsSignature && !needsProperty && !needsInterface && !needsBase) return;
-            if (!slot.IsInterface)
-            {
-                string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)));
-                var shape = slot.DescriptorMember + "`" + implementation.Arity + "("
-                    + string.Join(",",(slot.Signature ?? slot.Parameters).Select(Key)) + ")->" + Key(slot.Return)
-                    + MethodTypeParameterShapeKey(typeParameters,ownArguments,
-                        type => BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)))
-                    + (slot.UnitValueReturn ? "[value-return]" : "");
-                var claim = (implementation,shape);
-                if (claims.TryGetValue(claim,out var declarations)
-                    && declarations.Any(previous => ShadowsBaseSlot(previous, slot, defs, refs, context.SourceApplicationOrder, localViewProjection))) return;
-                if (slot.SelectedLocal != null)
-                {
-                    if (declarations == null) claims[claim] = declarations = new();
-                    declarations.Add(slot);
-                }
-            }
             // An inherited selection is metadata, not a MethodDef here: even an exact slot needs
             // a real forwarding body rather than a descriptor attached to that temporary header.
             if (!needsSignature && definition.Kind != "interface" && selectedBody == null)
@@ -602,7 +612,8 @@ static partial class KotlinOverrideSlotBridge
                         KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge,slot.IdentityName,slot.PropertyAccessor,
                             selectedBody.Method.Source?.PropertyAssociation.OrDefault() ?? selectedBody.DeclarationId
                                 ?? "inherited-default:" + SupertypeGraph.TypeKey(selectedBody.Owner) + ":" + bridgeKey.Shape);
-                    else if (definition.Kind == "interface")
+                    else if (definition.Kind == "interface" || slot.IsInterface && (fit.Return != Fit.Bridge ||
+                        slot.SelectedLocal?.Source?.ExistentialCallable == ExistentialCallableRole.Slot))
                         KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge,slot.IdentityName,slot.PropertyAccessor,association);
                     else KotlinPropertyAccessors.AssociateBridgeProperty(declaration,bridge,slot.IdentityName,
                         slot.PropertyAccessor,association,slot.Parameters,slot.Return);

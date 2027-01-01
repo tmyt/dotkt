@@ -12,7 +12,7 @@ using DotKt.Cir;
 // Keep the value/generic frame unchanged; state that distinction in modopt.
 static partial class DeclarationSignatureIdentity
 {
-    static readonly Dictionary<string, BirClassDefinition> Markers = new(StringComparer.Ordinal);
+    static readonly Dictionary<string, (BirClassDefinition Definition, TypeNode Source)> Markers = new(StringComparer.Ordinal);
     static readonly HashSet<(bool Required, string Owner, int Arity)> ReferencedModifiers = new();
     static readonly Dictionary<string, List<(BirMethodImpl Descriptor, bool IsInterface)>> PhysicalSlots = new(StringComparer.Ordinal);
     static string MarkerOwner;
@@ -37,6 +37,23 @@ static partial class DeclarationSignatureIdentity
         if (!slots.Any(slot => slot.IsInterface == isInterface && KotlinOverrideSlotBridge.SameSourceImpl(slot.Descriptor, descriptor)))
             slots.Add(((BirMethodImpl)descriptor.DeepClone(), isInterface));
     }
+
+    // Retain the early selector's decision for signature planning/binding.
+    // Other selected applications of the same declaration are not shadowed.
+    internal static void RecordShadowedClassSlot(BirFunctionDeclaration implementation, string target, TypeNode owner,
+        System.Reflection.MethodInfo reference)
+    {
+        if (implementation == null || target == null) return;
+        var identity = RuntimeMethodDefinitions.IdentityOf(implementation);
+        (identity.ShadowedClassSlots ??= []).Add((target, owner, reference));
+    }
+
+    static bool IsShadowedClassSlot(MethodDefinitionIdentity implementation, string target, TypeNode owner,
+        System.Reflection.MethodInfo reference, ReferenceMetadataIndex refs) =>
+        implementation?.ShadowedClassSlots?.Any(slot => slot.Target == target
+            && Equals(slot.Reference, reference)
+            && BirTypeLowering.SamePhysicalSlotType(slot.Owner, owner,
+                new BirTypeLowering.PhysicalTypeContext(refs), returnPosition: false, compareSlotOwners: true)) == true;
 
     internal static IReadOnlyDictionary<int, int[]> OwnerDependentSlots(BirTypeParameter[] parameters)
     {
@@ -82,7 +99,7 @@ static partial class DeclarationSignatureIdentity
     public static BirFileDeclaration[] Capture(IEnumerable<BirFileDeclaration> roots)
     {
         ResetModule();
-        BirGraphValue Walk(BirGraphValue node, string owner)
+        BirGraphValue Walk(BirGraphValue node, string owner, bool annotationConstructor = false)
         {
             owner = node switch
             {
@@ -95,14 +112,19 @@ static partial class DeclarationSignatureIdentity
             node = node switch
             {
                 BirFunctionDeclaration method => method with {
-                    Params = CaptureParameters(method.Params, method.TypeParams),
+                    Params = CaptureParameters(method.Params, method.TypeParams, setter: method.PropertyAccessor.OrDefault() == "set"),
                     HasNativeOverrideSlot = method.Overrides.OrEmpty().Any(edge => edge.NativeMethodKey.HasValue),
                     SourceCallableVirtual = method.Virtual.OrDefault() || method.Override.OrDefault() || method.Abstract.OrDefault(),
                     OwnerDependentSourceSlots = OwnerDependentSlots(method.TypeParams.OrEmpty()),
                     SignatureOverrideDeclarations = method.Params.HasValue && method.Overrides.HasValue
                         ? OverrideIds(method.Overrides.Value) : method.SignatureOverrideDeclarations,
                 },
-                BirConstructor constructor => constructor with { Params = CaptureParameters(constructor.Params, default) },
+                // Annotation arguments are serialized by CustomAttribute
+                // readers using the constructor's element types. There is one
+                // primary constructor, not a Kotlin overload family. Keep its
+                // signature free of declaration discriminators.
+                BirConstructor constructor when !annotationConstructor =>
+                    constructor with { Params = CaptureParameters(constructor.Params, default) },
                 BirInheritedClassMethod method => method with {
                     Params = CaptureParameters(method.Params, method.TypeParams),
                     SignatureOverrideDeclarations = method.Params.HasValue && method.Overrides.HasValue
@@ -121,46 +143,74 @@ static partial class DeclarationSignatureIdentity
                 BirInlineLambda lambda => lambda with { Params = CaptureParameters(lambda.Params, default) },
                 _ => node,
             };
-            return node.RewriteChildren(child => Walk(child, owner));
+            var annotation = node is IBirTypeDeclaration typeOwner && typeOwner.Mods.OrDefault()?.Annotation.OrDefault() == true;
+            return node.RewriteChildren(child => Walk(child, owner, annotation && child is BirConstructor));
         }
         var rootList = roots.Select(root => (BirFileDeclaration)Walk(root, root.FileClass.OrDefault())).ToArray();
         if (rootList.Length != 0)
-            rootList[0] = rootList[0] with { Types = rootList[0].Types.OrEmpty().Concat(Markers.Values).ToArray() };
+            rootList[0] = rootList[0] with { Types = rootList[0].Types.OrEmpty().Concat(Markers.Values.Select(marker => marker.Definition)).ToArray() };
         return rootList;
     }
 
-    static string[] OverrideIds(BirOverride[] overrides) => overrides.Select(edge => edge.DeclarationId.OrDefault())
+    internal static string[] OverrideIds(IEnumerable<BirOverride> overrides) => overrides.Select(edge => edge.DeclarationId.OrDefault())
         .Where(id => id != null).Distinct(StringComparer.Ordinal).ToArray();
 
-    static TypeNode[] CaptureBounds(TypeNode type, OptionalField<BirTypeParameter[]> variables) => MethodVariables(type)
-        .Distinct().OrderBy(index => index).Where(index => index >= 0 && variables.HasValue && index < variables.Value.Length)
-        .SelectMany(index => variables.Value[index].Constraints.OrEmpty().Select(Encode)).ToArray();
+    // A single discriminator describes the whole method's bound vector.
+    // C# counts modifiers across all parameters when breaking a tie.
+    static TypeNode[] CaptureBounds(OptionalField<BirTypeParameter[]> variables)
+    {
+        if (!variables.HasValue || variables.Value.Length == 0) return [];
+        var keys = new List<string>();
+        for (int index = 0; index < variables.Value.Length; index++)
+        {
+            var bounds = variables.Value[index].Constraints.OrEmpty()
+                .GroupBy(PublishedCallableShape.SignatureTypeKey, StringComparer.Ordinal)
+                .OrderBy(group => group.Key, StringComparer.Ordinal);
+            foreach (var bound in bounds)
+                keys.Add(FormattableString.Invariant($"{index}:{bound.Key}"));
+        }
+        return [Marker("bounds:" + string.Join(";", keys))];
+    }
 
     static OptionalField<BirParameter[]> CaptureParameters(OptionalField<BirParameter[]> parameters,
-        OptionalField<BirTypeParameter[]> variables) => !parameters.HasValue ? parameters
-        : parameters.Value.Select(parameter => {
-            if (!parameter.Type.HasValue) return parameter;
+        OptionalField<BirTypeParameter[]> variables, bool setter = false)
+    {
+        if (!parameters.HasValue) return parameters;
+        var slots = parameters.Value;
+        var position = Array.FindIndex(slots, p => MethodVariables(p.Type.OrDefault()).Any());
+        // Even the empty vector has the same weight as a constrained sibling.
+        // Include indirect bounds through variables not in the value parameters.
+        var bounds = position < 0 ? [] : CaptureBounds(variables);
+        return slots.Select((parameter, index) => {
+            // Only index/receiver parameters discriminate a property. The
+            // assigned value has the property type, just like the getter's
+            // return; a setter-only modifier would split the CLR property.
+            if (!parameter.Type.HasValue || setter && index == slots.Length - 1) return parameter;
             var nominal = Encode(parameter.Type.Value);
-            var bounds = CaptureBounds(parameter.Type.Value, variables);
             return parameter with { NominalParameterSignatureIdentity = nominal,
-                GenericParameterSignatureBounds = bounds.Length == 0 ? parameter.GenericParameterSignatureBounds : bounds };
+                GenericParameterSignatureBounds = index == position && bounds.Length != 0 ? bounds : parameter.GenericParameterSignatureBounds };
         }).ToArray();
+    }
 
     static OptionalField<BirLambdaParameter[]> CaptureParameters(OptionalField<BirLambdaParameter[]> parameters,
         OptionalField<BirTypeParameter[]> variables) => !parameters.HasValue ? parameters
         : parameters.Value.Select(parameter => {
             if (!parameter.Type.HasValue) return parameter;
             var nominal = Encode(parameter.Type.Value);
-            var bounds = CaptureBounds(parameter.Type.Value, variables);
+            var bounds = MethodVariables(parameter.Type.Value).Any() ? CaptureBounds(variables) : [];
             return parameter with { NominalParameterSignatureIdentity = nominal,
                 GenericParameterSignatureBounds = bounds.Length == 0 ? parameter.GenericParameterSignatureBounds : bounds };
         }).ToArray();
-    static TypeNode WithIdentityModifiers(TypeNode signature, TypeNode valueType)
+    internal static TypeNode WithIdentityModifiers(TypeNode signature, TypeNode valueType, TypeNode pendingCallback = null)
     {
         if (signature is not TypeNode.Mod modifier) return valueType;
+        // The planning graph has completed its function signatures. On the
+        // live declaration that same modifier still belongs to completion.
+        if (!modifier.Req && pendingCallback != null && modifier.M == FunctionSignatureIdentity.DeclarationType(pendingCallback))
+            return WithIdentityModifiers(modifier.Of, valueType);
         if (valueType is TypeNode.Mod existing && existing.Req == modifier.Req && existing.M == modifier.M)
-            return new TypeNode.Mod(existing.Req, existing.M, WithIdentityModifiers(modifier.Of, existing.Of));
-        var underlying = WithIdentityModifiers(modifier.Of, valueType);
+            return new TypeNode.Mod(existing.Req, existing.M, WithIdentityModifiers(modifier.Of, existing.Of, pendingCallback));
+        var underlying = WithIdentityModifiers(modifier.Of, valueType, pendingCallback);
         return modifier.M is TypeNode.Fqn marker && (Markers.ContainsKey(marker.Name)
                 || ReferencedModifiers.Contains((modifier.Req, marker.Name, marker.Args?.Length ?? 0)))
             ? new TypeNode.Mod(modifier.Req, modifier.M, underlying) : underlying;
@@ -181,51 +231,37 @@ static partial class DeclarationSignatureIdentity
         _ => Enumerable.Empty<int>(),
     };
 
-    static TypeNode Encode(TypeNode type) => FunctionValueRepresentation.ContainsOrdinaryFunction(type)
-        // Never put a constructed callback TypeSpec on a generic dispatch stub. The
-        // marker describes the open callback independently of the implementing class.
-        ? Marker("function:" + SupertypeGraph.TypeKey(type), Array.Empty<TypeNode>(), "callback")
-        : type switch
+    static TypeNode Encode(TypeNode type)
     {
-        TypeNode.Nullable nullable => Encode(nullable.Of),
-        TypeNode.Oblivious oblivious => Encode(oblivious.Of),
-        TypeNode.Tv variable => Marker("variable", new TypeNode[] { variable }),
-        TypeNode.Fqn named => Marker("nominal:" + named.Name,
-            named.Args?.Select(Encode).ToArray() ?? Array.Empty<TypeNode>()),
-        TypeNode.Projection projection => Marker("projection:" + projection.Variance, new[] { Encode(projection.Of) }),
-        TypeNode.Star => Marker("star", Array.Empty<TypeNode>()),
-        TypeNode.Array array => Marker("array:" + array.Rank + ":" + array.SzArray, new[] { Encode(array.Elem) }),
-        TypeNode.ByRef reference => Marker("byref", new[] { Encode(reference.Of) }),
-        TypeNode.Ptr pointer => Marker("pointer", new[] { Encode(pointer.Of) }),
-        TypeNode.Mod modifier => Marker("modifier:" + modifier.Req, new[] { Encode(modifier.M), Encode(modifier.Of) }),
-        TypeNode.Fn function => Marker("function:" + function.Suspend + ":" + (function.Recv != null)
-            + ":" + (function.Ctx?.Length ?? 0), new[] { Encode(function.Ret) }
-                .Concat(function.Params.Select(Encode))
-                .Concat(function.Recv == null ? Array.Empty<TypeNode>() : new[] { Encode(function.Recv) })
-                .Concat(function.Ctx?.Select(Encode) ?? Enumerable.Empty<TypeNode>()).ToArray()),
-        _ => throw new InvalidOperationException("Unknown logical signature type"),
-    };
+        var key = PublishedCallableShape.SignatureTypeKey(type);
+        // The key already includes each binder's scope and position. A
+        // modifier identifies the open declaration, not an instantiation:
+        // the enclosing TypeSpec and MethodSpec supply the actual arguments.
+        return Marker(key, type, FunctionValueRepresentation.ContainsOrdinaryFunction(type) ? "callback" : null);
+    }
 
-    static TypeNode Marker(string meaning, TypeNode[] arguments, string domain = null)
+    static TypeNode Marker(string meaning, TypeNode source = null, string domain = null)
     {
         // These are local TypeDefs, not a shared ABI vocabulary. Their authoritative
         // source owner scopes the naming domain so unrelated libraries do not define
         // the same private type name. Every member of one collision family shares it.
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            (domain ?? MarkerOwner) + "|" + meaning + ":" + arguments.Length)));
+            (domain ?? MarkerOwner) + "|" + meaning)));
         var name = "DotKt.Runtime.CompilerServices.$Signature$" + digest;
         if (!Markers.ContainsKey(name))
-            Markers[name] = new BirClassDefinition {
+            Markers[name] = (new BirClassDefinition {
                 Kind = "class", Name = name, Vis = "private", Generated = true,
+                // A selected custom modifier is a TypeDef operand too. Give both
+                // stdlib images the same definition key at the point of allocation.
+                DefinitionKey = DeclarationIdentityBinding.PhysicalOnlyId(digest, "signature-marker"),
                 // A signature marker is never constructible. Without an explicit
                 // static shape Reflection.Emit synthesizes a non-stub .ctor in
                 // the reference image, outside the declared method inventory.
                 Base = new TypeNode.Fqn("System.Object"), Abstract = true, Final = true,
-                TypeParams = Enumerable.Range(0, arguments.Length).Select(index =>
-                    new BirTypeParameter { Name = "T" + index, SpecialConstraints = new[] { "allowsRefStruct" } }).ToArray(),
+                TypeParams = Array.Empty<BirTypeParameter>(),
                 Methods = Array.Empty<BirFunctionDeclaration>(), Fields = Array.Empty<BirFieldDeclaration>(),
-            };
-        return new TypeNode.Fqn(name, arguments.Length == 0 ? null : arguments);
+            }, source);
+        return new TypeNode.Fqn(name);
     }
 
 
@@ -287,8 +323,11 @@ static partial class DeclarationSignatureIdentity
         var ownedType = (BirClassDefinition)captured.Types.Value[0];
         var capturedMethod = ownedType.Methods.Value[0];
         var slot = capturedMethod.Params.Value[0];
-        if (slot.NominalParameterSignatureIdentity.Value is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
-            || slot.GenericParameterSignatureBounds.Value[0] is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] }
+        if (slot.NominalParameterSignatureIdentity.Value is not TypeNode.Fqn { Args: null }
+            || slot.GenericParameterSignatureBounds.Value[0] is not TypeNode.Fqn { Args: null }
+            || slot.Type.Value != methodFrame
+            || capturedMethod.TypeParams.Value[0].Constraints.Value[0] != ownerFrame
+            || capturedMethod.TypeParams.Value[1].Constraints.Value[0] != methodFrame
             || capturedMethod.OwnerDependentSourceSlots[0] is not [0] || capturedMethod.OwnerDependentSourceSlots[1] is not [0]
             || capturedMethod.OwnerDependentSourceSlots[2] is not []
             || capturedMethod.DeclarationId.Value != "selected"
@@ -312,7 +351,7 @@ static partial class DeclarationSignatureIdentity
             || !((BirOpaqueBytes)slot.Attrs.Value[0].Args.Value[0]).Bytes.Value.SequenceEqual(bytes)
             || captured.Types.Value.Skip(3).OfType<BirClassDefinition>().Any(marker =>
                 marker.Vis.Value != "private" || !marker.Generated.Value || !marker.Abstract.OrDefault() || !marker.Final.OrDefault()
-                || marker.TypeParams.Value.Any(variable => !variable.SpecialConstraints.Value.SequenceEqual(new[] { "allowsRefStruct" }))))
+                || marker.TypeParams.Value.Length != 0))
             throw new InvalidOperationException("Typed signature capture lost a lambda/constructor edge, source ownership or frozen metadata");
         if (!ownedType.InheritedClassMethods.Value[0].SignatureOverrideDeclarations.Value.SequenceEqual(new[] { "first", "second" })
             || !ownedType.InheritedClassMethods.Value[0].Params.Value[0].GenericParameterSignatureBounds.HasValue
