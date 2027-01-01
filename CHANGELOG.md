@@ -44,6 +44,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   `get` and `set` operators. Their original methods and override slots remain
   callable.
 
+- The executable bodies of inline functions and default arguments have a
+  separate DLL format contract. Changes to compiler-only bookkeeping no
+  longer automatically become changes to the published format.
+
 - Hot Reload can switch between an expression body and a block containing
   a single explicit return when the declaration and returned code still
   correspond, including retained callbacks.

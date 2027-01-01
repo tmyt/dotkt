@@ -31,6 +31,13 @@ static class DefaultBirCarrier
         return ExecutableBirCodec.Carrier(ExecutableBirCodec.EncodeExpression((IBirExpression)body), index);
     }
 
+    // An inline formal is not a CLR parameter. Its nested default travels as
+    // an expression in the enclosing operand stream, not as an attribute blob.
+    internal static BirDefaultBody Unpack(BirAttribute attribute) => new() {
+        Index = (int)((BirLiteral.IntegerLiteral)((BirConstant)attribute.Args.Value[0]).Value.Value).Value,
+        Body = OptionalField<IBirExpression>.Of(Decode(attribute)),
+    };
+
     internal static IBirExpression Decode(BirAttribute attribute) =>
         ExecutableBirCodec.ReadExpression(ExecutableBirCodec.Content(attribute).Bytes.Value);
 

@@ -26,7 +26,7 @@ static class ExecutableBirCodec
                 BirGraphValue body = constructor ? ConstructorAdapterCarrier.Decode(content)
                     : DefaultBirCarrier.IsDefault(attribute) ? (BirGraphValue)ReadExpression(content)
                     : ReadInline(content);
-                new EmbeddedBirMessagePack(definitions, publication).Publish(bytes, body);
+                new EmbeddedBirMessagePack(definitions, publication, privateAdapter: constructor).Publish(bytes, body);
             }
         }
         var types = file.Types.OrEmpty();

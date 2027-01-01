@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
+using MessagePack;
 
 // Method bounds have no base/interface edges. Share leaf encoding and merging
 // with owner facts, without exposing owner-only facts in a method's typed API.
@@ -19,6 +20,11 @@ sealed class SourceBoundsSnapshot
         => FromFacts(SourceTypeFacts.Read(ref reader));
 
     internal static SourceBoundsSnapshot ReadFrozenText(string text) => FromFacts(SourceTypeFacts.ReadFrozenText(text));
+
+    internal static SourceBoundsSnapshot ReadBody(ref MessagePackReader reader) => FromFacts(SourceTypeFacts.ReadBody(ref reader));
+
+    internal static void WriteBody(ref MessagePackWriter writer, SourceBoundsSnapshot value, int depth) =>
+        SourceTypeFacts.WriteBody(ref writer, value.facts, depth);
 
     static SourceBoundsSnapshot FromFacts(SourceTypeFacts facts)
     {
