@@ -11,6 +11,10 @@ inline fun transform(
     return encode(advance(inputs[inputs.size - 1]), 3)
 }
 
+inline fun inspectReplayTargets(step: ReplayStep, complete: (Int, Int, Int) -> Unit) {
+    complete(step.publishedValue, step.inheritedValue(3), replayValue(7))
+}
+
 fun route(step: Step, combine: Combine, value: Int): Int =
     dispatch(step, combine, value)
 

@@ -1707,7 +1707,7 @@ shard_sdk() {
 }
 
 case_abi_baseline() {
-	local work="$WS/abi-baseline" family images
+	local work="$WS/abi-baseline" family images control
 	python3 -I "$ROOT/tests/packaged-sdk/abi-baseline.py" "$FEED" "$VER" "$work" || return 1
 	# Verify each generated image once. Each ref pair resolves against its
 	# own reference images plus the public stdlib, not its implementations.
@@ -1718,6 +1718,11 @@ case_abi_baseline() {
 			"$images/"{ref/,}{AbiProducer,AbiMiddle}.dll \
 			"$images/"{AbiKotlinClient,AbiClrClient}.dll || return 1
 	done
+	# Resolve each replacement reader against the middle it actually used.
+	control="$work/reader/selected-targets"
+	DOTKT_ILVERIFY_RUNTIME_VERSION=10.0 bash "$ROOT/tests/run-ilverify.sh" --strict \
+		"$control/0/refs/AbiProducer.dll" "$control/0/run/AbiProducer.dll" \
+		"$control"/*/run/AbiKotlinClient.dll || return 1
 }
 
 shard_compiler() {
