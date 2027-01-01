@@ -643,6 +643,15 @@ Kotlin module imported the same CLR type under a different spelling. Derive
 their display from the selected declaration. Never use that display as an
 identifier or coalesce source classifiers that share a CLR storage type.
 
+For a `T & Any` value parameter, reject null at entry without rewriting the
+caller's closed CLR argument. Thus `qualified<int?>(42)` returning
+`arrayOf(value)` produces an `int?[]`, whereas
+`qualified<int>(42)` produces an `int[]`. Kotlin's own expansion at
+`T = Int?` selects the non-null element `Int`. CLR aliases can still store
+null. A Kotlin read through the definitely-not-null element view must
+reject that value, even if it was written after the entry returned.
+The rule belongs to the read, not to the vector or its physical component.
+
 Use the strongest truthful CLR bound. For example, `T : Any` means C#
 `notnull` (nullable analysis, not `class`), and the CLR-enum projection of
 `E : Enum<E>` admits `struct, Enum`; class-based rich enums still have their

@@ -236,7 +236,7 @@ sealed partial class ClrGenericScalarFacades
                 && signature.Parameters.Any(NominalInput) && signature.Parameters.All(slot => Scalar(slot) || NominalInput(slot))
                 && Scalar(signature.Return) ? signature.Parameters : null;
             var nativeSignature = !VirtualSlot(method) && !method.CompanionReceiver.HasValue
-                && slots.Any(ExternalConstruction) ? signature : null;
+                && slots.Any(slot => ExternalConstruction(slot) || VectorParameter(slot) != null) ? signature : null;
             if (reified.Length == 0 && nominalInputs == null && nativeSignature == null
                 && (!slots.All(Scalar) || VirtualSlot(method) && !slots.Any(slot => slot is TypeNode.Tv))) continue;
             sources.Add(id, new(parameters.Length, signature.Parameters.Select(VariableSlot).ToArray(),
@@ -246,6 +246,12 @@ sealed partial class ClrGenericScalarFacades
     }
 
     static TypeNode.Tv VariableSlot(TypeNode type) => type as TypeNode.Tv;
+
+    static TypeNode.Tv VectorParameter(TypeNode type) => WithoutNominalNullability(type) switch {
+        TypeNode.Array { Elem: TypeNode.Tv { Scope: "method" } element } => element,
+        TypeNode.Array { Elem: TypeNode.Projection { Variance: "out", Of: TypeNode.Tv { Scope: "method" } element } } => element,
+        _ => null,
+    };
 
     static bool Scalar(TypeNode type) =>
         type is TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } || ConcreteScalar(type);
@@ -496,11 +502,15 @@ sealed partial class ClrGenericScalarFacades
         var sourceBounds = exactSplitCall ? target.RoundtripMethodBounds : target.MethodTypeParameterBoundsPre;
         var originalParameters = target.Params.OrEmpty();
         var targetRows = target.TypeParams.OrEmpty();
+        var vectors = source.SurfaceSignature is { } contract && !VirtualSlot(target)
+            ? contract.Parameters.Append(contract.Return).Select(VectorParameter).OfType<TypeNode.Tv>().Select(t => t.I).ToHashSet()
+            : [];
         if ((!source.Inherited && !Eligible(owner, target, ownerScalar: ownerProof != null))
             || !witnesses.OrEmpty().SequenceEqual(source.Reified)
             || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
             || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage
-                && !(slot.Representation is NullableRepresentationFrame.Role.NonNull or NullableRepresentationFrame.Role.Element && source.Reified.Contains(slot.SourceIndex)))
+                && !(slot.Representation is NullableRepresentationFrame.Role.NonNull or NullableRepresentationFrame.Role.Element
+                    or NullableRepresentationFrame.Role.NonNullElement && (source.Reified.Contains(slot.SourceIndex) || vectors.Contains(slot.SourceIndex))))
             || originalParameters.Length != source.Parameters.Length + source.Reified.Length || !target.Ret.HasValue) return null;
         if (!frame.Companions.Any() && source.NominalInputs == null && source.Reified.Length == 0
             && source.Return == null && source.Parameters.All(slot => slot == null)) return null;
@@ -610,19 +620,25 @@ sealed partial class ClrGenericScalarFacades
         // frame. Only the selected MethodDef owns the uninstantiated rows.
         var targetReturn = InFacade(target.Ret.Value);
         var targetSignature = originalParameters.Select(p => InFacade(FunctionSignatureIdentity.SignatureType(p))).ToArray();
-        var callbacks = new SurfaceSlot[source.Parameters.Length];
-        SurfaceSlot callbackResult = null;
-        if (source.Reified.Length != 0 && source.SurfaceSignature is { } signature && !VirtualSlot(target))
+        var projected = new SurfaceSlot[source.Parameters.Length];
+        SurfaceSlot projectedResult = null;
+        if (source.SurfaceSignature is { } signature && !VirtualSlot(target))
         {
-            // Only closed callback slots cross this facade. The method's CLR
-            // type arguments supply its evidence, not a new delegate frame.
-            SurfaceSlot Slot(TypeNode logical, TypeNode physical, bool export) =>
-                ClrMemberResolution.FunctionTypeOf(logical) is { } function
+            SurfaceSlot Slot(TypeNode logical, TypeNode physical, bool export)
+            {
+                // A direct vector shares its element binder with the caller,
+                // including Nullable<V>. The core keeps the original vector.
+                if (VectorParameter(logical) is { } element && refs.IsArrayStorageType(SignatureValueTypes.Of(physical)))
+                    return new SurfaceSlot(new TypeNode.Array(Variable(element.I)));
+                // Only closed callback slots cross this facade. The method's CLR
+                // type arguments supply its evidence, not a new delegate frame.
+                return source.Reified.Length != 0 && ClrMemberResolution.FunctionTypeOf(logical) is { } function
                     && function.DelegateParams.Append(function.Ret).All(ConcreteScalar)
                     ? ProjectCallback(logical, physical, surfaceTypes, export) : null;
-            for (var i = 0; i < callbacks.Length; i++)
-                callbacks[i] = Slot(signature.Parameters[i], targetSignature[i], false);
-            callbackResult = Slot(signature.Return, targetReturn, true);
+            }
+            for (var i = 0; i < projected.Length; i++)
+                projected[i] = Slot(signature.Parameters[i], targetSignature[i], false);
+            projectedResult = Slot(signature.Return, targetReturn, true);
         }
         var nominal = new TypeNode[source.Parameters.Length];
         if (source.NominalInputs is { } inputs)
@@ -634,8 +650,8 @@ sealed partial class ClrGenericScalarFacades
                     return null;
         }
         var native = VirtualSlot(target) ? null : source.SurfaceSignature;
-        if (callbackResult == null && !Adaptable(source.Return, targetReturn, native?.Return)
-            || source.Parameters.Where((slot, i) => callbacks[i] == null && nominal[i] == null
+        if (projectedResult == null && !Adaptable(source.Return, targetReturn, native?.Return)
+            || source.Parameters.Where((slot, i) => projected[i] == null && nominal[i] == null
                 && !Adaptable(slot, targetSignature[i], native?.Parameters[i])).Any()) return null;
         bool Adaptable(TypeNode.Tv slot, TypeNode physical, TypeNode logical) => slot != null
             ? SignatureValueTypes.Of(physical) is TypeNode.Fqn { Name: "object" or "System.Object" } erased
@@ -647,7 +663,7 @@ sealed partial class ClrGenericScalarFacades
                     && SignatureValueTypes.Of(physical) is TypeNode.Fqn or TypeNode.Fn;
 
         var parameters = originalParameters.Take(source.Parameters.Length).Select((p, i) =>
-            SurfaceParameter(p, callbacks[i]?.Type ?? nominal[i] ?? (source.Parameters[i] is { } slot
+            SurfaceParameter(p, projected[i]?.Type ?? nominal[i] ?? (source.Parameters[i] is { } slot
                 ? SurfaceVariable(slot) : SignatureValueTypes.Of(targetSignature[i])))).ToArray();
         for (var i = 0; i < parameters.Length; i++)
         {
@@ -662,16 +678,16 @@ sealed partial class ClrGenericScalarFacades
                     parameters[i].NullableFlags = NominalInputFlags(logicalInputs[i], surfaceTypes);
         if (source.SurfaceSignature is { } logical)
             for (var i = 0; i < parameters.Length; i++)
-                if (callbacks[i] is { } callback)
-                    parameters[i].NullableFlags = CallbackFlags(logical.Parameters[i], callback, surfaceTypes);
-        var result = callbackResult?.Type
+                if (projected[i] is { } slot)
+                    parameters[i].NullableFlags = SurfaceFlags(logical.Parameters[i], slot, surfaceTypes);
+        var result = projectedResult?.Type
             ?? (source.Return is { } resultSlot ? SurfaceVariable(resultSlot) : BirGraphValue.CopyType(targetReturn));
         var draft = Forward(owner, target, refs, referenceBuild, rows, arguments, targetSignature, targetReturn,
-            parameters, result, checks, source.Parameters.Select((slot, i) => slot != null || nominal[i] != null || callbacks[i] != null).ToArray(),
-            source.Return != null || callbackResult != null,
-            source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType())), callbacks, callbackResult);
-        if (callbackResult != null)
-            draft.Method.RetNullableFlags = CallbackFlags(source.SurfaceSignature.Return, callbackResult, surfaceTypes);
+            parameters, result, checks, source.Parameters.Select((slot, i) => slot != null || nominal[i] != null || projected[i] != null).ToArray(),
+            source.Return != null || projectedResult != null,
+            source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType())), projected, projectedResult);
+        if (projectedResult != null)
+            draft.Method.RetNullableFlags = SurfaceFlags(source.SurfaceSignature.Return, projectedResult, surfaceTypes);
         return draft;
     }
 
@@ -689,7 +705,7 @@ sealed partial class ClrGenericScalarFacades
     sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null, CallbackAdapter Adapter = null,
         PhysicalDelegateDeclarations.WideBinding Wide = null);
 
-    static OptionalField<int[]> CallbackFlags(TypeNode source, SurfaceSlot slot, BirTypeLowering.PhysicalTypeContext context) =>
+    static OptionalField<int[]> SurfaceFlags(TypeNode source, SurfaceSlot slot, BirTypeLowering.PhysicalTypeContext context) =>
         NullableFlags.ComputeValues(slot.Adapter?.Annotated(source) ?? source, context.IsValue,
             NullableFlags.Convention.ClrSignature) is { } flags ? OptionalField<int[]>.Of(flags) : default;
 
@@ -772,12 +788,12 @@ sealed partial class ClrGenericScalarFacades
         for (int i = 0; i < parameters.Length; ++i)
             if (projected[i] is { } slot)
                 parameters[i].NullableFlags = slot is { Conversion: not null } or { Adapter: not null }
-                    ? CallbackFlags(signature.Parameters[i], slot, context) : NominalInputFlags(signature.Parameters[i], context);
+                    ? SurfaceFlags(signature.Parameters[i], slot, context) : NominalInputFlags(signature.Parameters[i], context);
         var draft = Forward(selected.Owner, target, context.References, context.RefBuild, [], [], slots, target.Ret.Value,
             parameters, result?.Type ?? target.Ret.Value, [], projected.Select(slot => slot != null).ToArray(),
             result != null, [], projected, result);
         if (result is { Conversion: not null } or { Adapter: not null })
-            draft.Method.RetNullableFlags = CallbackFlags(signature.Return, result, context);
+            draft.Method.RetNullableFlags = SurfaceFlags(signature.Return, result, context);
         return draft with { WideAdapters = projected.Append(result).Where(slot => slot?.Wide != null).ToArray() };
     }
 

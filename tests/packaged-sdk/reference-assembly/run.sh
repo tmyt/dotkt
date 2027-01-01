@@ -313,7 +313,16 @@ interface Tagged : IntSlot
 // native generic. Its CLR wrapper still declares a single method binder.
 class CopyBox<E> { fun copy(a: Array<E>) { a[0] = a[1] } }
 inline fun <reified T> passQueue(q: System.Collections.Generic.Queue<CopyBox<T>>) = q
-inline fun <reified T> qualified(value: T & Any): Any = arrayOf(value)
+inline fun <reified T> qualified(value: T & Any) = arrayOf(value)
+fun <T> readQualified(values: Array<T & Any>): Any? = values[0]
+fun <T> readPlain(values: Array<T>): Any? = values[0]
+// The nullable result must not hide a missing element check behind a return guard.
+inline fun <reified T> readAfterEdit(value: T & Any, noinline edit: (Any) -> Unit): Any? {
+    val values = arrayOf(value)
+    edit(values)
+    return values[0]
+}
+fun readUnknown(values: Array<*>): Any? = values[0]
 inline fun <reified T> typed(noinline callback: ((Int) -> String)?): ((Int) -> String)? = callback
 inline fun supplied(get: () -> Int): Int = get() + 1
 inline fun via(block: () -> Unit): String {
@@ -582,6 +591,20 @@ if (!ApiKt.matches<int?>(null) || !ApiKt.matches<int?>((object)42) ||
     throw new Exception("CLR reified runtime tests lost nullability or closed type identity.");
 if (ApiKt.qualified<int>(42) is not int[] { Length: 1 } qualified || qualified[0] != 42)
     throw new Exception("A non-null value did not reach the Kotlin body.");
+int?[] nullableValues = ApiKt.qualified<int?>(42);
+if (nullableValues.Length != 1 || !Equals(ApiKt.readQualified(nullableValues), 42))
+    throw new Exception("The CLR entry changed the caller's chosen type argument.");
+nullableValues[0] = null;
+if (ApiKt.readUnknown(nullableValues) != null || ApiKt.readPlain(nullableValues) != null)
+    throw new Exception("A nullable element read lost a legitimate null.");
+try {
+    ApiKt.readQualified(nullableValues);
+    throw new Exception("A null written after publication escaped through a T & Any read.");
+} catch (NullReferenceException) { }
+try {
+    ApiKt.readAfterEdit<int?>(42, xs => ((int?[])xs)[0] = null);
+    throw new Exception("A null written by a CLR alias escaped through a T & Any read.");
+} catch (NullReferenceException) { }
 try {
     ApiKt.qualified<string>(null!);
     throw new Exception("The CLR entry accepted null in a T & Any parameter.");

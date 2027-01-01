@@ -781,6 +781,10 @@ are invariant. Do not infer Kotlin collection mutability, projections or
 compiler-owned type arguments from a CLR construction. Kotlin calls continue
 to use the original evidence even when a CLR entry also exists.
 
+The CLR reified convention
+keeps the supplied CLR type argument even at a definitely-not-null use.
+The use constrains the value; it does not introduce a second CLR type parameter.
+
 ### Inline calls across modules
 
 The Kotlin `inline` modifier belongs to the linked FIR declaration. It allows
