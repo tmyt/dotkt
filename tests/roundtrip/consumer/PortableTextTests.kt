@@ -4,6 +4,13 @@ import NUnit.Framework.TestAttribute
 import roundtrip.portabletext.*
 
 class PortableTextTests {
+    @TestAttribute fun emptyStringConstructionWorksDirectlyAndThroughPublishedInline() {
+        check(String() == "")
+        val constructor: () -> String = ::String
+        check(constructor() == "")
+        check(withEmptyText { "[$it]" } == "[]")
+    }
+
     @TestAttribute fun importedBodiesAndSavedReferencesPreserveTextOperations() {
         check(replaceText("ab", "", "_", false) == "_a_b_")
         check(replaceText("oneONE", "one", "x", true) == "xx")
