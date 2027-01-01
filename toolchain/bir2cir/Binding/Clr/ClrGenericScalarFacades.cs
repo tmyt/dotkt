@@ -8,7 +8,7 @@ sealed partial class ClrGenericScalarFacades
 {
     sealed record SourceSlots(int Arity, TypeNode.Tv[] Parameters, TypeNode.Tv Return, int[] Reified,
         bool CompanionExtension, bool Inherited = false, SlotDeclarationOrigin OwnerProof = null,
-        IReadOnlyList<TypeNode> NominalInputs = null);
+        IReadOnlyList<TypeNode> NominalInputs = null, SourceDeclarationSignature NativeSignature = null);
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder,
         SurfaceSlot[] WideAdapters = null);
@@ -235,10 +235,13 @@ sealed partial class ClrGenericScalarFacades
                 && parameters.Any(row => row.Constraints.OrEmpty().Length != 0 || row.SpecialConstraints.OrEmpty().Length != 0)
                 && signature.Parameters.Any(NominalInput) && signature.Parameters.All(slot => Scalar(slot) || NominalInput(slot))
                 && Scalar(signature.Return) ? signature.Parameters : null;
-            if (reified.Length == 0 && nominalInputs == null
+            var nativeSignature = !VirtualSlot(method) && !method.CompanionReceiver.HasValue
+                && slots.Any(ExternalConstruction) ? signature : null;
+            if (reified.Length == 0 && nominalInputs == null && nativeSignature == null
                 && (!slots.All(Scalar) || VirtualSlot(method) && !slots.Any(slot => slot is TypeNode.Tv))) continue;
             sources.Add(id, new(parameters.Length, signature.Parameters.Select(VariableSlot).ToArray(),
-                VariableSlot(signature.Return), reified, method.CompanionReceiver.HasValue, NominalInputs: nominalInputs));
+                VariableSlot(signature.Return), reified, method.CompanionReceiver.HasValue, NominalInputs: nominalInputs,
+                NativeSignature: nativeSignature));
         }
     }
 
@@ -558,8 +561,10 @@ sealed partial class ClrGenericScalarFacades
                         .Except(ordinary.Constraints.OrEmpty().Select(InFacade).Select(BoundKey)).Any()) return null;
             }
 
-        var targetReturn = target.Ret.Value;
-        var targetSignature = originalParameters.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+        // The selected MethodDef keeps its open signature. The facade and its
+        // forwarding call both use the signature instantiated in this frame.
+        var targetReturn = InFacade(target.Ret.Value);
+        var targetSignature = originalParameters.Select(p => InFacade(FunctionSignatureIdentity.SignatureType(p))).ToArray();
         var nominal = new TypeNode[source.Parameters.Length];
         if (source.NominalInputs is { } inputs)
         {
@@ -569,13 +574,16 @@ sealed partial class ClrGenericScalarFacades
                 if (NominalInput(inputs[i]) && (nominal[i] = projectNominal(inputs[i], targetSignature[i], true)) == null)
                     return null;
         }
-        if (!Adaptable(source.Return, targetReturn)
-            || source.Parameters.Where((slot, i) => nominal[i] == null && !Adaptable(slot, targetSignature[i])).Any()) return null;
-        bool Adaptable(TypeNode.Tv slot, TypeNode physical) => slot != null
+        var native = VirtualSlot(target) ? null : source.NativeSignature;
+        if (!Adaptable(source.Return, targetReturn, native?.Return)
+            || source.Parameters.Where((slot, i) => nominal[i] == null
+                && !Adaptable(slot, targetSignature[i], native?.Parameters[i])).Any()) return null;
+        bool Adaptable(TypeNode.Tv slot, TypeNode physical, TypeNode logical) => slot != null
             ? SignatureValueTypes.Of(physical) is TypeNode.Fqn { Name: "object" or "System.Object" } erased
                 && (ownerProof == null || erased is { LocalDefinition: not true, ProducerRelative: not true }
                     && FBoundStarProjectionErasure.IsReferenceRoot(erased, refs, physicalTypes: true))
             : ConcreteScalar(SignatureValueTypes.Of(physical))
+                || ExactExternalConstruction(logical, physical, refs)
                 || source.Reified.Length != 0 && !frame.RequiresMetadata
                     && SignatureValueTypes.Of(physical) is TypeNode.Fqn or TypeNode.Fn;
 
@@ -591,6 +599,17 @@ sealed partial class ClrGenericScalarFacades
             parameters, result, checks, source.Parameters.Select((slot, i) => slot != null || nominal[i] != null).ToArray(), source.Return != null,
             source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType())));
     }
+
+    static bool ExternalConstruction(TypeNode type) => WithoutNominalNullability(type) is TypeNode.Fqn {
+        Assembly: not null, KotlinAssembly: null, ProducerRelative: not true, LocalDefinition: not true, Args.Length: > 0,
+    };
+
+    // A native construction can cross the facade unchanged only if its
+    // selected CLR declaration and every binder agree after instantiation.
+    static bool ExactExternalConstruction(TypeNode source, TypeNode physical, ReferenceMetadataIndex refs) =>
+        ExternalConstruction(source) && WithoutNominalNullability(source) is TypeNode.Fqn named
+        && refs.FindSelectedType(named) is { IsVisible: true, IsGenericTypeDefinition: true }
+        && MatchesSourceBound(named, WithoutNominalNullability(SignatureValueTypes.Of(physical)), refs);
 
     sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null, CallbackAdapter Adapter = null,
         PhysicalDelegateDeclarations.WideBinding Wide = null);

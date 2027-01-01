@@ -283,6 +283,11 @@ interface Sink<in T> {
 interface Left
 interface Right
 open class Material
+fun <T : Material> nativeQueue(values: System.Collections.Generic.Queue<T>): System.Collections.Generic.Queue<T> = values
+inline fun <reified T : Material> reifiedNativeQueue(values: System.Collections.Generic.Queue<T>): System.Collections.Generic.Queue<T> {
+    check(T::class == values.Peek()::class)
+    return values
+}
 class Widget<V> : Material()
 interface Builder<K : Material> { fun <T : K> build(): Any }
 class FixedBuilder : Builder<Material> {
@@ -580,6 +585,20 @@ if (relay(new FixedBuilder()).GetType() != typeof(Queue<NativeMaterial>) ||
 CheckOrdinaryEntry(relay, typeof(Material), typeof(Builder<Material>));
 CheckOrdinaryEntry(relayInterface, typeof(InterfaceMaterial), typeof(InterfaceBuilder<InterfaceMaterial>));
 CheckOrdinaryEntry(countMaterial, typeof(Material));
+
+var nativeQueue = new Queue<NativeMaterial>();
+nativeQueue.Enqueue(new NativeMaterial());
+CheckNativeQueue(ApiKt.nativeQueue, nativeQueue);
+CheckNativeQueue(ApiKt.reifiedNativeQueue, nativeQueue);
+
+static void CheckNativeQueue(Func<Queue<NativeMaterial>, Queue<NativeMaterial>> entry, Queue<NativeMaterial> values)
+{
+    var definition = entry.Method.GetGenericMethodDefinition();
+    var queue = typeof(Queue<>).MakeGenericType(definition.GetGenericArguments().Single());
+    CheckOrdinaryEntry(entry, typeof(Material), queue);
+    if (definition.ReturnType != queue || !ReferenceEquals(entry(values), values))
+        throw new Exception("The CLR facade changed the selected native construction.");
+}
 
 static void CheckOrdinaryEntry(Delegate entry, Type bound, params Type[] parameters)
 {
