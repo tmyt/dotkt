@@ -458,7 +458,7 @@ case_stdlib_assembly_identity() {
 		fi
 		for dll in "$d/$family/DotKt.Private.Stdlib.dll" "$d/$family/DotKt.Stdlib.dll"; do
 			if ! { dotnet "$REFCHECK/bin/refcheck.dll" --assembly-identity \
-				"$dll" "$VER_PREFIX.0" "$VER_PREFIX.0" "$VER+kotlin-$KOTLIN_VER" &&
+				"$dll" 0.10.0.0 "$VER_PREFIX.0" "$VER+kotlin-$KOTLIN_VER" &&
 				dotnet "$REFCHECK/bin/refcheck.dll" --assembly-metadata "$dll" KotlinVersion "$KOTLIN_VER" &&
 				dotnet "$REFCHECK/bin/refcheck.dll" --tfm "$dll" ".NETCoreApp,Version=v${family#net}"; } >"$dll.log" 2>&1; then
 				fail stdlib-assembly-identity "$family $(basename "$dll") identity mismatch" "$(cat "$dll.log")"; return
@@ -1164,6 +1164,10 @@ for name in ("DotKt.Toolchain", "DotKt.Stdlib", "MyDotKtLib"):
         sys.exit(f"Expected {name}/{version}; resolved {list(target)}")
 
 dependencies = assets["project"]["frameworks"]["net10.0"]["dependencies"]
+if dependencies["DotKt.Toolchain"]["version"] != f"[{version}, {version}]" or dependencies["DotKt.Toolchain"].get("suppressParent") != "All":
+    sys.exit("The build-only Toolchain must be exact and private")
+if dependencies["DotKt.Stdlib"]["version"] != f"[{version}, )":
+    sys.exit("The runtime dependency must remain a minimum, not an exact pin")
 library = dependencies["MyDotKtLib"]
 if library.get("versionCentrallyManaged") is not True:
     sys.exit(f"User dependency is not centrally versioned: {library}")

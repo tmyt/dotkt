@@ -173,7 +173,7 @@ STDLIB_BUILD_INPUTS=("$STDLIB_SRC_DIR" "$STDLIB_BUILD_LIB" "$DOTKT_VERSIONS_PROP
 # building one. Bare props evaluation keeps this usable in standalone builds.
 dotkt_release_properties() {
 	(cd "$ROOT" && dotnet msbuild "$DOTKT_VERSIONS_PROPS" -nologo \
-		-getProperty:DotKtVersionCore,DotKtVersionSuffix,DotKtKotlinVersion,AssemblyVersion,FileVersion,InformationalVersion)
+		-getProperty:DotKtVersionCore,DotKtVersionSuffix,DotKtKotlinVersion,DotKtStdlibAssemblyVersion,FileVersion,InformationalVersion)
 }
 
 read_dotkt_release_versions() {

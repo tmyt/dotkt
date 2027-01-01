@@ -109,6 +109,17 @@ cat > "$project/App.ktproj" <<EOF
     <WriteLinesToFile File="\$(IntermediateOutputPath)selected-refs.txt"
         Lines="@(_DotKtCompileReference->'%(FullPath)')" Overwrite="true" />
   </Target>
+  <!-- A direct reference can win conflict resolution independently on either side. -->
+  <Target Name="SwapStdlibAsset" AfterTargets="FindReferenceAssembliesForReferences" Condition="'\$(SwapRole)' != ''">
+    <ItemGroup Condition="'\$(SwapRole)' == 'compile'">
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'DotKt.Stdlib'" />
+      <ReferencePathWithRefAssemblies Include="\$(SwapPath)" />
+    </ItemGroup>
+    <ItemGroup Condition="'\$(SwapRole)' == 'runtime'">
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)' == 'DotKt.Stdlib'" />
+      <ReferenceCopyLocalPaths Include="\$(SwapPath)" />
+    </ItemGroup>
+  </Target>
 </Project>
 EOF
 cat > "$project/App.kt" <<'EOF'
@@ -189,6 +200,18 @@ producer_dll="$producer/bin/Debug/net8.0/FamilyProducer.dll"
 packages="$(jq -er '.packageFolders | keys[0]' "$work/extensions/project.assets.json")"
 packages="${packages%/}"
 toolchain="$packages/dotkt.toolchain/$version/tools"
+# Use the inner build without a project reference. Same package and assembly
+# version; only the selected image differs. No recompilation needed.
+for role in compile runtime; do
+    if dotnet msbuild "$project/App.ktproj" -nologo -t:DotKtResolveReferenceSets -p:TargetFramework=net11.0 \
+        -p:SwapRole="$role" -p:SwapPath="$packages/dotkt.stdlib/$version/lib/net8.0/DotKt.Stdlib.dll" \
+        >"$work/swap-$role.log" 2>&1; then
+        echo "Accepted the wrong stdlib $role image" >&2
+        exit 1
+    fi
+    grep -Fq "DOTKTSDK004" "$work/swap-$role.log"
+    grep -Fq "$role selected" "$work/swap-$role.log"
+done
 classpath_args=()
 for tfm in net8.0 net9.0 net10.0 net11.0; do
     case "$tfm" in

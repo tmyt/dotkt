@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking:** The SDK uses an exact build-only Toolchain. Match the MPP
+  and base SDK pins and remove conflicting stdlib references. Library packages
+  retain a minimum runtime dependency. The standard library's assembly version
+  is now independent of the package and file versions.
+
 - Kotlin libraries can expose an inherited event implemented by a base
   class in another DotKt assembly. Consumers bind both subscription and
   removal to that event through either image.

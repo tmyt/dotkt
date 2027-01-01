@@ -824,10 +824,11 @@ signatures**. Examples, not an allowlist:
 
 Use the [.NET assembly version guidance](https://learn.microsoft.com/en-us/dotnet/standard/library-guidance/versioning)
 for stable identity; it does not solve a NuGet downgrade or a missing helper.
-At restore use an exact private Toolchain. For Stdlib separate build selection
-from published dependency constraints: keep the normal minimum, check the actual
-resolved build asset against the selected SDK tuple before use. Compare
-evaluated MPP and base SDK versions too. Keep explicit no-stdlib mode separate.
+The SDK pins its private Toolchain at restore. For Stdlib, the published
+dependency is a minimum. The SDK checks the separately evaluated MPP and
+base versions and [checks the selected assets](../toolchain/msbuild/ValidateSdkAssets.cs)
+against the loaded Toolchain version and the module identities in the shipped
+link file. Explicit no-stdlib mode skips the stdlib pair check only.
 Reject a mixed tuple with actionable version/target information, not a late
 missing row. Run checks per target even for multi-target projects and direct
 references, including compile and runtime winners that differ. No synthesis of

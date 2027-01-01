@@ -5,6 +5,10 @@
      cross-targeting outer builds. Tool paths come from DotKt.Toolchain.props ($(DotKt*)). -->
 <Project>
   <Import Project="$(MSBuildThisFileDirectory)DotKt.Watch.targets" />
+  <UsingTask TaskName="DotKt.Build.ValidateSdkAssets" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             Condition="'$(MSBuildRuntimeType)' == 'Core'" />
+  <UsingTask TaskName="DotKt.Build.ValidateSdkAssets" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
   <UsingTask TaskName="DotKt.Build.WriteCompilerPluginArguments" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
              Condition="'$(MSBuildRuntimeType)' == 'Core'" />
   <UsingTask TaskName="DotKt.Build.WriteCompilerPluginArguments" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
@@ -128,6 +132,10 @@
       <_DotKtDelegateCatalogReference Include="@(_DotKtCompileReference)"
                                       Condition="'%(Extension)' == '.dll' and ('%(Filename)' == 'DotKt.Private.Stdlib' or '%(Filename)' == 'DotKt.Stdlib')" />
     </ItemGroup>
+    <DotKt.Build.ValidateSdkAssets Condition="'$(_DotKtSdkVersion)' != ''"
+        SdkVersion="$(_DotKtSdkVersion)" TargetFramework="$(TargetFramework)"
+        UseStdlib="$(KotlinClrStdlibRef)" PrivateImage="$(_DotKtStdlibRefAsm)"
+        CompileReferences="@(_DotKtCompileReference)" RuntimeReferences="@(_DotKtRuntimeReference)" />
     <PropertyGroup>
       <!-- DotKtGenerateReferenceKlibs is a partially incremental target: inside its body MSBuild narrows
            @(_DotKtKlibReference) to only the stale input/output pairs. dll2klib still needs the COMPLETE resolved
