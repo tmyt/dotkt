@@ -1285,7 +1285,7 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("The old row must now refer to the wrong overload");
         var publication = new DefinitionPublication(producer);
         var inline = new BirInlinePayload {
-            Params = new[] { new BirParameter { Name = "value", Type = type,
+            Params = new[] { new BirParameter { Name = "value", Type = type, KotlinType = type,
                 Attrs = new[] { DefaultBirCarrier.Create(0, Call(before)) } } },
             Body = new IBirStatement[] {
                 new BirReturn { Value = Call(before) }, new BirReturn { Value = Call("local-definition") },
@@ -1317,6 +1317,11 @@ sealed partial class ReferenceMetadataIndex
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(blob.AsSpan(offset), id == foreign ? reference : 0x06000042);
         foreach (var (offset, id) in carrier.TokenOffsets.Value.Zip(carrier.TokenKeys.Value)) Patch(content, offset, id);
         var decoded = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, content, module, consumer.DefinitionImports);
+        if (decoded.Params.Value[0] is not { Type.Value: TypeNode.Fqn { Name: "kotlin.String" },
+                Attrs.IsPresent: false, KotlinType.IsPresent: false,
+                DefaultBir.Value: { Index.Value: 0, Body.Value: BirCallStatic nested } }
+            || nested.DeclarationId.Value != after)
+            throw new InvalidOperationException("An inline formal must carry the selected default, not its compiler parameter or CLR attribute");
         OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, "OrdinaryProducer", module, consumer.DefinitionImports);
         var @default = (BirCallStatic)DefaultBirCarrier.Decode(decoded.Params.Value[0].Attrs.Value[0]);
         var adapter = ConstructorAdapterCarrier.Import(ConstructorAdapterCarrier.Codec,

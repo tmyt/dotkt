@@ -1,6 +1,7 @@
 global using FileBirMessagePack = DotKt.Bir.Lowering.BirGraphMessagePack<DotKt.Bir.Lowering.FileBirLeafLayout>;
 global using EmbeddedBirMessagePack = DotKt.Bir.Lowering.BirGraphMessagePack<DotKt.Bir.Lowering.EmbeddedBirLeafLayout>;
 using System.Text.Json;
+using DotKt.Cir;
 using DotKt.Toolchain;
 using MessagePack;
 
@@ -12,16 +13,31 @@ namespace DotKt.Bir.Lowering;
 internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayout
 {
     internal static readonly BirGraphMessagePack<TLayout> Plain = new();
+    // Only the final writer and DLL importer cross the published boundary.
+    // Other embedded graphs are transient spools for the owning passes.
+    readonly bool PublishedBody;
+    TypeNode ReadType(ref MessagePackReader reader, bool frozen = false) =>
+        PublishedBody ? TypeNodeMessagePack.ReadBody(ref reader) :
+        frozen ? TLayout.ReadType(ref reader) : TypeNodeMessagePack.Read(ref reader);
+
+    void WriteType(ref MessagePackWriter writer, TypeNode type, int depth, bool frozen = false)
+    {
+        if (PublishedBody) TypeNodeMessagePack.WriteBody(ref writer, type, depth);
+        else if (frozen) TLayout.WriteType(ref writer, type, depth);
+        else TypeNodeMessagePack.Write(ref writer, type, depth);
+    }
+
     readonly Guid? _module;
     readonly DefinitionOperands _operands;
     readonly IReadOnlyDictionary<string, string> _definitions;
     readonly DefinitionImports _imports;
     readonly DefinitionPublication _publication;
 
-    internal BirGraphMessagePack(Guid? module = null, DefinitionImports imports = null) =>
-        (_module, _imports) = (module, imports);
-    internal BirGraphMessagePack(IReadOnlyDictionary<string, string> definitions, DefinitionPublication publication)
+    internal BirGraphMessagePack(Guid? module = null, DefinitionImports imports = null, bool privateAdapter = false) =>
+        (_module, _imports, PublishedBody) = (module, imports, module.HasValue && !privateAdapter);
+    internal BirGraphMessagePack(IReadOnlyDictionary<string, string> definitions, DefinitionPublication publication, bool privateAdapter = false)
     {
+        PublishedBody = !privateAdapter;
         _definitions = definitions;
         _operands = DefinitionPublication.PublicationOperands(definitions, publication);
         _publication = publication;
@@ -47,11 +63,27 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
 
     internal void Publish(BirOpaqueBytes bytes, BirGraphValue body)
     {
+        // The detached inline envelope binds arguments. It is not another
+        // declaration of the public method or its lowered parameter slots.
+        if (body is BirInlinePayload envelope)
+        {
+            if (envelope.Params.HasValue)
+                envelope.Params = envelope.Params.Value.Select(p => {
+                    var formal = new BirParameter { Name = p.Name, Binding = p.Binding, Type = p.Type, Default = p.Default };
+                    if (p.Attrs.OrEmpty().SingleOrDefault(DefaultBirCarrier.IsDefault) is { } attr)
+                        formal.DefaultBir = DefaultBirCarrier.Unpack(attr);
+                    return formal;
+                }).ToArray();
+            foreach (var lift in envelope.Lifted.OrEmpty()) lift.DeclarationSourceName = default;
+        }
         // A saved inline body can itself own parameters with opaque defaults.
         body.Visit(node => {
             if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
+            {
+                attribute.LocalCtorIndex = default;
                 new EmbeddedBirMessagePack(_definitions!, _publication).Publish((BirOpaqueBytes)attribute.Args.Value[2],
                     (BirGraphValue)DefaultBirCarrier.Decode(attribute));
+            }
         });
         var writer = new MessagePackWriter(_operands!.Output);
         if (body is BirInlinePayload inline) WriteBirInlinePayload(ref writer, inline, 0);

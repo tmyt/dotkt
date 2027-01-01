@@ -1,8 +1,9 @@
 # BIR/CIR specification
 
-> This specification defines the BIR/CIR serialization contract for all producers and consumers,
-> including executable BIR carried across modules by `KotlinBody`.
-> This is a same-toolchain internal ABI, not a compatibility promise across compiler versions.
+> BIR and CIR files are same-toolchain internal transports. The executable subset
+> published in DLLs has its own [KotlinBody V1 contract](kotlin-body-v1.json);
+> see [carrier envelopes](#carrier-envelopes). The two contracts share semantics,
+> not a version number or a promise to preserve an entire compiler graph.
 > Keep it uniform, self-describing and codec-agnostic. **Types are nodes, not compound string tokens.**
 
 ## 0. Envelope & versioning
@@ -398,18 +399,37 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   The canonical stdlib's unscoped scalar and array vocabulary remains unscoped, as it is in BIR.
   A projected method plan's facet bounds are physical constraints: there an application module marks
   every TypeDef it emits, synthesized star-projection carriers included, with the same flag.
-- For an inline method, the decoded `[KotlinBody]` content is
-  `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
-  payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.
-  `lifted` is the transitive closure of executable-body lifts (`payloadLift:true`) reached by selected,
+- Public inline and default bodies use the closed [KotlinBody V1](kotlin-body-v1.json)
+  vocabulary. The compiler captures selected operations after module-wide representation
+  and default preparation, before per-file expansion. It publishes that snapshot after
+  binding classifier scopes and definition operands to the output image. An importer
+  binds these operands to its selected references and materializes a fresh occurrence;
+  it does not replay the producer's lowering or inspect IL. File transport, in-memory
+  spools and private stdlib constructor adapters do not define the published vocabulary.
+- An inline envelope identifies its declaration and owner, receiver and type frame,
+  formals, result, ordered body and lifts. Its `v:1` is independent of the attribute codec
+  (`bir-msgpack/1`). Formals bind by lexical identity and carry their source type;
+  `parameterStorage` and `dispatchType` distinguish producer-relative storage from that
+  source signature. An omitted argument refers to its original source index and expression
+  (`defaultBir`), not another encoded attribute. A top-level parameter's default still
+  uses its own attribute index. An inline body and its defaults retain evaluation order,
+  shared captures, control targets and non-local returns; local identities are scoped to
+  their owning graph. In particular a generic application does not replace a suspend
+  lambda's declaration frame.
+  `lifted` is the transitive closure of executable-body lifts reached by selected,
   producer-local delegate or static call edges from `body`. Every entry carries its declaration ID,
   `generated:true`, `static:true`, `params`, `ret`, and `body`. A separately owned compiler-generated
   assembly method is not an executable-body lift, regardless of visibility or spelling.
   At a cross-module splice, bir2cir re-hoists the complete `lifted` set into the consuming file class under
   fresh names and rewrites the delegate edges before normal lowering. Same-module splices use the original
   declarations. Carried edges keep their selected ID, method name and owner in step when relocated.
-  Readers consume the current `v:1` shape directly; compiler artifacts with another shape are outside
-  the supported input set, with no compatibility translation or dedicated rebuild guidance.
+  The schema names wire operations and field roles, not CLR opcodes. `definition` and
+  `native-key` bind selected operands; `birLocalBinding` is an occurrence-relative ordinal.
+  `type`, `frozen-type` and declaration type leaves carry structured types, including
+  nullability-oblivious signatures from native declarations. Literal leaves retain
+  UTF-16 code units and floating-point bits. The generator checks the shared layouts
+  against the published vocabulary; a changed internal representation needs an adapter,
+  not regeneration of V1 from the new compiler graph.
 
 ## 1. Type — the universal type representation (FULL structured, no exceptions)
 
