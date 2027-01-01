@@ -107,6 +107,26 @@ static partial class CovariantInterfaceReturnBridge
             Require(owner.Methods.Value.Length == 1, "a sibling TypeSpec or a different physical slot supplied an override");
         }
 
+        // The slots have identical value signatures here, but their own MethodDefs can
+        // receive different generic signature modifiers later. They must not share an adapter.
+        var otherSlot = RuntimeMethodDefinitions.CloneForNewDefinitions(slot);
+        otherSlot.DeclarationId = "other-generic-slot";
+        var other = new BirInterfaceDefinition { Kind = "interface", Name = "OtherContract",
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { otherSlot } };
+        var otherApplication = new TypeNode.Fqn(other.Name.Value, new TypeNode[] { ownerVariable });
+        var multi = (BirFunctionDeclaration)originalSnapshot.DeepClone();
+        multi.Overrides = multi.Overrides.Value.Append(new BirOverride { Owner = otherApplication,
+            Member = otherSlot.Name, Kind = "method", DeclarationId = otherSlot.DeclarationId }).ToArray();
+        owner.Interfaces = owner.Interfaces.Value.Append(otherApplication).ToArray();
+        owner.Methods = new[] { multi };
+        file.Types = file.Types.Value.Append(other).ToArray();
+        var distinct = ApplyAll(roots, refs, isValue,
+            GenericRepresentationPolicy.CreateSource(roots, refs.Vocabulary.Aliases, refs),
+            new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
+        Require(distinct.Count == 2 && owner.Methods.Value.Skip(1).Select(method => method.ClrInterfaceImpls.Value.Single().LocalOverrideTarget)
+            .ToHashSet().SetEquals(new[] { slot.DeclarationId.Value, otherSlot.DeclarationId.Value }),
+            "equal value signatures merged independent selected MethodDefs before signature allocation");
+
         PropertyAndInterfaceSourceSelfTest(refs, isValue, broad, narrow);
         ReferencedAndSuspendSourceSelfTest(refs, isValue, broad, narrow);
         ListGetSourceSelfTest();
