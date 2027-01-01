@@ -12,7 +12,8 @@ static class InlineBirStash
 {
     internal static InlineBirIndex Current { get; private set; } = new();
     public static void Reset() => Current = new();
-    public static void Stash(IReadOnlyList<BirFileDeclaration> roots, bool trace = false) => Current.Stash(roots, trace);
+    public static void Stash(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references, bool trace = false) =>
+        Current.Stash(roots, references, trace);
 }
 
 // This is the executable publication authority. The earlier TypedInlineBirIndex
@@ -40,20 +41,21 @@ sealed class InlineBirIndex
         return generated;
     }
 
-    internal void Stash(IReadOnlyList<BirFileDeclaration> roots, bool trace = false)
+    internal void Stash(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references = null, bool trace = false)
     {
         if (trace) tracedSources = new(StringComparer.Ordinal);
         var generated = PayloadLifts(roots);
+        var helpers = new SourceHelperBinder(roots, references);
         foreach (var root in roots)
         {
             var fileClass = root.FileClass.OrDefault();
             if (fileClass != null)
-                foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated);
+                foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated, helpers);
             foreach (var type in root.Types.OrEmpty())
             {
                 if (!type.Name.HasValue) continue;
                 var owner = type.Name.Value;
-                foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated);
+                foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, helpers);
             }
         }
         // Inline publication consumes the source-only eligibility fact. A copied payload
@@ -62,7 +64,7 @@ sealed class InlineBirIndex
     }
 
     void StashMethod(string owner, BirFunctionDeclaration method, string fileClass,
-        IReadOnlyDictionary<string, BirFunctionDeclaration> generated)
+        IReadOnlyDictionary<string, BirFunctionDeclaration> generated, SourceHelperBinder helpers)
     {
         if (method.Mods.OrDefault()?.Inline.OrDefault() != true || !method.Name.HasValue || !method.Body.HasValue) return;
         var parameters = method.Params.OrEmpty();
@@ -90,7 +92,7 @@ sealed class InlineBirIndex
             { Kind: BirDefinitionOriginKind.Declaration, OwnsBody: true } origin)
             tracedSources?.Add(payload.DeclarationId.Value, origin.SourceId);
         var outgoing = (BirInlinePayload)payload.DeepClone();
-        LocalRuntimeStaticCalls.PublishReferences(outgoing);
+        LocalRuntimeStaticCalls.PublishReferences(outgoing, helpers);
         MaterializedBirPayload.HideSourceSpans(outgoing);
         DeclarationSelectionCustody.Publish(outgoing, $"inline payload of {owner}.{name}");
         method.InlineBir = ExecutableBirCodec.EncodeInline(outgoing);

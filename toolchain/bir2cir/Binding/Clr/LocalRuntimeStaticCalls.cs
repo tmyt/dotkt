@@ -45,16 +45,6 @@ static partial class LocalRuntimeStaticCalls
         return call;
     }
 
-    static void PublishContract(BirCallStatic call)
-    {
-        var slot = RequireUnbound(call);
-        call.Target = call.Target.Bound(new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method", DeclaringType = slot.Owner,
-            Name = slot.Name, GenericArity = slot.GenericArity, CallingConvention = "static",
-            ParameterTypes = slot.Parameters.Select(type => BindSignatureScope(type, "DotKt.Stdlib")).ToArray(),
-            ReturnType = BindSignatureScope(slot.Return, "DotKt.Stdlib") });
-        call.RuntimeStaticSlot = null;
-    }
-
     static TypeNode BindSignatureScope(TypeNode type, string assembly) =>
         SourceDeclarationSignature.RewriteType(type, classifier => classifier.ProducerRelative == true
             ? classifier with { ProducerRelative = null, Assembly = assembly }
@@ -95,10 +85,21 @@ static partial class LocalRuntimeStaticCalls
         call.RuntimeStaticSlot = null;
     }
 
-    // An outgoing executable payload must name the shipped library even when
-    // the producer's live graph will use an emitted local MethodDef.
-    internal static void PublishReferences(BirInlinePayload outgoing) =>
-        outgoing.Visit(node => { if (node is BirCallStatic { RuntimeStaticSlot: not null } call) PublishContract(call); });
+    // A runtime operation specifies its value operands, not the full CLI
+    // signature. Publish the actual reference or, when producing the stdlib
+    // itself, the declaration link that will acquire its physical signature.
+    internal static void PublishReferences(BirInlinePayload outgoing, SourceHelperBinder helpers) =>
+        outgoing.Visit(node => {
+            if (node is not BirCallStatic { RuntimeStaticSlot: not null } call) return;
+            if (helpers.References != null) BindReferenceIfExternal(call, helpers.References);
+            if (call.RuntimeStaticSlot == null) return;
+            var slot = RequireUnbound(call);
+            var signature = slot.Signature(referenceView: true);
+            var selected = helpers.SelectLocal(slot.Owner.Name, slot.Name, slot.GenericArity, signature.Params,
+                shape => ReferenceMetadataIndex.SourceDeclarationDescribesCall(shape.Result, signature.Ret));
+            call.Target = call.Target.WithDeclarationId(selected.Identity);
+            call.RuntimeStaticSlot = null;
+        });
 
     // This is the initial binding of an explicit open runtime signature on its
     // stated file class, not overload resolution on an unlinked call operand.

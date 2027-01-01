@@ -805,7 +805,7 @@ sealed class Pipeline
         // the explicit opaque-carrier binder still owns classifier binding.
         foreach (var source in captured) LocalCallableOwnership.AnchorShared(source);
         InlineBirStash.Reset();
-        InlineBirStash.Stash(captured, origins?.TracksInlineBodies == true);
+        InlineBirStash.Stash(captured, refs, origins?.TracksInlineBodies == true);
         var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
