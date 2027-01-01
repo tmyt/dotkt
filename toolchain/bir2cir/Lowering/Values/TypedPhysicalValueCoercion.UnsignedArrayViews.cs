@@ -31,9 +31,9 @@ static partial class TypedPhysicalValueCoercion
         internal BirGraphValue Wrap(IBirExpression native)
         {
             Bind();
-            var backingType = local?.BackingSlot ?? ctorReference.ParameterTypes.Value.Single();
-            var backing = Cast(Graph(native), backingType);
-            var signature = new[] { backingType };
+            var signature = new[] { local?.BackingSlot ?? ctorReference.ParameterTypes.Value.Single() };
+            // The constructor owns the exact signature; a cast consumes its stack value.
+            var backing = Cast(Graph(native), SignatureValueTypes.Of(signature[0]));
             var arguments = new IBirExpression[] { backing };
             if (local != null)
                 return new BirNew { Type = carrier, LocalCtorIndex = local.ConstructorIndex, ArgTypes = signature, Args = arguments };

@@ -51,9 +51,11 @@ using DotKt.Cir;
 static partial class ClrMemberResolution
 {
 
+    // A delegate carries the closed value types. Only its selected method
+    // signature (local or referenced) retains custom modifiers and bounds.
     static TypeNode CloseDelegateArgumentSlot(TypeNode parameter, TypeNode[] ownerArgs, TypeNode[] methodArgs)
-        => TypedExecutableFrames.SubstituteType(parameter, methodArgs ?? [], methodArgs?.Length ?? 0,
-            ownerArgs, typeScope: true);
+        => SignatureValueTypes.Of(TypedExecutableFrames.SubstituteType(parameter, methodArgs ?? [], methodArgs?.Length ?? 0,
+            ownerArgs, typeScope: true));
 
     // The physical delegate a declaration slot IS, or null when the slot is not a delegate.
     //
