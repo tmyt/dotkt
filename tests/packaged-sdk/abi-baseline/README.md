@@ -3,7 +3,8 @@
 Run `bash tests/packaged-sdk/abi-baseline/run.sh FEED VERSION WORK [PREVIOUS_DIR ...]`
 with a local pack feed, the SDK package version, and a fresh work directory.
 The build requires the .NET 8 and .NET 10 target packs and runtimes and uses
-the same Kotlin and C# source for both targets.
+the same Kotlin and C# source for both targets. Each executable runs on its
+target runtime family, allowing patch updates but not cross-family roll-forward.
 
 `WORK/current/{net8.0,net10.0}` contains the two libraries and their reference
 DLLs, both compiled clients, the selected runtime DLL and runtime configs, and
@@ -12,7 +13,8 @@ NuGet packages, including their runtime and reference images. Pass each
 **current directory from a previous run** as a `PREVIOUS_DIR`; no previous
 compiler or package cache is used. Without one, the script verifies the
 candidate against its own snapshot.
-Snapshots retain the Kotlin and C# client sources for future mixed restores.
+Snapshots retain the Kotlin and C# client sources for future mixed restores,
+and the Kotlin dispatch driver source for future replays.
 
 Both candidate clients restore only `AbiMiddle` from `WORK/current/packages`.
 They must receive producer reference and runtime assets through that package
@@ -21,9 +23,12 @@ receiving the SDK or Toolchain. Kotlin exercises the producer call hidden in
 the middle's imported inline body and default argument.
 
 For each previous snapshot, fresh Kotlin and C# clients build from that
-snapshot's sources, referencing only its frozen `AbiMiddle` package. NuGet
-restores the frozen producer transitively and the candidate stdlib from a
-candidate-only source, in a separate package cache for that snapshot.
+snapshot's sources using its frozen `AbiMiddle` package. NuGet restores the
+frozen producer transitively and the candidate stdlib from a candidate-only
+source, in a separate package cache for that snapshot. In stable runs, the C#
+client still gets stdlib transitively; in mixed preview runs it explicitly
+requests the candidate prerelease so NuGet can consider it alongside frozen
+stable dependency ranges. Out-of-range dependency warnings fail mixed restores.
 On common targets, the test checks the selected versions and reference and
 runtime assets, compares the deployed DLLs to the frozen libraries and
 candidate stdlib, and runs both clients against the snapshot's expected output.
@@ -40,9 +45,9 @@ The replay check keeps both client binaries frozen and replaces the stdlib,
 then the producer, then the middle. A self-check runs only the final
 combination because all three graphs are identical.
 
-The C# app's public derived class and interface implementer also serve as
-inputs to a fresh Kotlin driver. It compiles against the candidate images,
-but runs with the frozen C# assembly and the candidate producer, middle, and
-stdlib. It checks virtual, interface, and routed dispatch against the frozen
-expected output. The driver itself is not archived; neither check rebuilds
-the frozen libraries or clients.
+For each snapshot, the frozen `Driver.kt` is compiled against the candidate
+libraries and the snapshot's original C# client assembly. It runs with that
+same C# assembly and the candidate producer, middle, and stdlib. The frozen
+C# derived class and interface implementer exercise virtual, interface, and
+routed dispatch against the snapshot's expected output. The driver binary is
+not archived; neither check rebuilds the frozen libraries or clients.

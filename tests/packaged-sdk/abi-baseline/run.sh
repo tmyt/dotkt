@@ -25,10 +25,13 @@ cp "$fixture/fixture/Directory.Build.props" "$work/reader/"
 # Keep only source in the snapshot; use the current SDK project and targets.
 cp "$fixture/fixture/kotlin/Client.kt" "$current/"
 cp "$fixture/fixture/csharp/Program.cs" "$current/"
+cp "$fixture/fixture/dispatch/Driver.kt" "$current/"
 jq -n --arg version "$version" '{"msbuild-sdks":{"DotKt.Sdk":$version}}' > "$work/global.json"
 
 export DOTNET_CLI_HOME="$work/dotnet" NUGET_PACKAGES="$work/packages" TMPDIR="$work/tmp"
 export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
+# Run each app on its target major/minor even if the caller allows major roll-forward.
+export DOTNET_ROLL_FORWARD=LatestPatch
 cd "$work"
 
 build() {
@@ -52,12 +55,11 @@ for project in producer/AbiProducer middle/AbiMiddle; do
 done
 build projects/kotlin/AbiKotlinClient.ktproj
 build projects/csharp/AbiClrClient.csproj
-build projects/dispatch/AbiDispatchDriver.ktproj
 
 check_package_closure() {
     local project="$1" assets="${2:-projects}/$1/obj/project.assets.json"
     if ! jq -e --arg tfm "$tfm" --arg project "$project" \
-        --arg libraries "${fixture_version:-$version}" --arg stdlib "$version" '
+        --arg libraries "${fixture_version:-$version}" --arg stdlib "$version" --arg preview "${3:-}" '
         def has_dll($id; $compile_dir):
             .type == "package"
             and ((.compile // {}) | has($compile_dir + "/" + $tfm + "/" + $id + ".dll"))
@@ -70,8 +72,8 @@ check_package_closure() {
           and all("AbiProducer", "AbiMiddle"; . as $id | package($id; $libraries) | has_dll($id; "ref"))
           and (package("DotKt.Stdlib"; $stdlib) | has_dll("DotKt.Stdlib"; "lib"))
           and (if $project == "csharp" then
-              ($direct | has("DotKt.Stdlib") | not)
-              and (any($graph | keys[]; test("^DotKt\\.(Toolchain|Sdk)(\\.|$)"; "i")) | not)
+              (($direct | has("DotKt.Stdlib")) == ($preview != ""))
+              and (any($graph | keys[]; split("/")[0] | test("^dotkt\\.(toolchain|sdk)(\\.|$)")) | not)
           else package("DotKt.Toolchain"; $stdlib).type == "package" end)
     ' "$assets" >/dev/null; then
         echo "Unexpected ABI package closure for $project ($tfm): $assets" >&2
@@ -81,8 +83,8 @@ check_package_closure() {
 
 restore_frozen_packages() (
     local i="$1" snapshot="${previous[$1]}" mixed="$work/mixed/$1" tfm client app extension bin dll
-    local manifest_targets=""
-    local -a targets=() build_args=() middle=("$snapshot"/packages/AbiMiddle.*.nupkg)
+    local manifest_targets="" preview_stdlib=""
+    local -a targets=() build_args=("-p:WarningsAsErrors=NU1608") middle=("$snapshot"/packages/AbiMiddle.*.nupkg)
     if [[ -f "$snapshot/manifest.json" ]]; then
         manifest_targets="$(jq -er '.targets[]' "$snapshot/manifest.json")"
     fi
@@ -105,16 +107,22 @@ restore_frozen_packages() (
     cp "$fixture/fixture/Directory.Build.props" "$mixed/"
     cp "$fixture/fixture/kotlin/AbiKotlinClient.ktproj" "$snapshot/Client.kt" "$mixed/kotlin/"
     cp "$fixture/fixture/csharp/AbiClrClient.csproj" "$snapshot/Program.cs" "$mixed/csharp/"
-    if (( ${#targets[@]} == 1 )); then build_args=("-p:TargetFrameworks=${targets[0]}"); fi
+    if (( ${#targets[@]} == 1 )); then build_args+=("-p:TargetFrameworks=${targets[0]}"); fi
+    # Only opt in for mixed preview runs: frozen stable dependency ranges
+    # do not admit a prerelease runtime unless this consumer requests it.
+    if [[ "$version" == *-* ]]; then preview_stdlib="$version"; fi
     echo "ABI mixed restore: $snapshot (libraries $fixture_version, stdlib $version)"
     for client in kotlin csharp; do
         case "$client" in
             kotlin) app=AbiKotlinClient; extension=ktproj ;;
             csharp) app=AbiClrClient; extension=csproj ;;
         esac
+        if [[ "$client" == csharp && -n "$preview_stdlib" ]]; then
+            build_args+=("-p:AbiMixedPreviewStdlibVersion=$preview_stdlib")
+        fi
         build "$mixed/$client/$app.$extension" "${build_args[@]}"
         for tfm in "${targets[@]}"; do
-            check_package_closure "$client" "$mixed"
+            check_package_closure "$client" "$mixed" "$preview_stdlib"
             bin="$mixed/$client/bin/Release/$tfm"
             cmp "$current/$tfm/DotKt.Stdlib.dll" "$bin/DotKt.Stdlib.dll"
             for dll in AbiProducer.dll AbiMiddle.dll; do
@@ -138,7 +146,6 @@ for tfm in net8.0 net10.0; do
     done
     kotlin="projects/kotlin/bin/Release/$tfm"
     csharp="projects/csharp/bin/Release/$tfm"
-    driver="projects/dispatch/bin/Release/$tfm"
     cp "$kotlin/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json,DotKt.Stdlib.dll} "$images/"
     cp "$csharp/"{AbiClrClient.dll,AbiClrClient.runtimeconfig.json} "$images/"
     cp "$fixture/expected/"*.txt "$images/expected/"
@@ -195,8 +202,14 @@ for tfm in net8.0 net10.0; do
             compare_output "$replay" AbiKotlinClient "$frozen/expected/kotlin.txt" "replay-$phase-$i"
             compare_output "$replay" AbiClrClient "$frozen/expected/csharp.txt" "replay-$phase-$i"
             if [[ "$phase" == middle ]]; then
-                # Compile against the current public C# classes, but execute
-                # the candidate Kotlin calls on the exact frozen implementer.
+                # Recompile this cohort's calls against the candidate A/B
+                # packages and the original, byte-for-byte C# implementer.
+                # Newer cohorts can add calls without rewriting old expectations.
+                dispatch="$work/reader/$i/dispatch/$tfm"
+                mkdir -p "$dispatch"
+                cp "$fixture/fixture/dispatch/AbiDispatchDriver.ktproj" "${previous[i]}/Driver.kt" "$dispatch/"
+                build "$dispatch/AbiDispatchDriver.ktproj" -f "$tfm" -p:FrozenClrClient="$frozen/AbiClrClient.dll"
+                driver="$dispatch/bin/Release/$tfm"
                 for input in "$images/"{AbiProducer.dll,AbiMiddle.dll,DotKt.Stdlib.dll} "$frozen/AbiClrClient.dll"; do
                     cmp "$input" "$replay/${input##*/}"
                 done

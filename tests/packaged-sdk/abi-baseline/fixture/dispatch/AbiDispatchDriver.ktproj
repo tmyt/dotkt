@@ -2,6 +2,6 @@
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AbiMiddle" Version="$(PackageVersion)" />
-    <Reference Include="AbiClrClient" HintPath="../csharp/bin/$(Configuration)/$(TargetFramework)/AbiClrClient.dll" Private="false" />
+    <Reference Include="AbiClrClient" HintPath="$(FrozenClrClient)" Private="false" />
   </ItemGroup>
 </Project>
