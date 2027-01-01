@@ -53,6 +53,17 @@ private class KotlinSink(private val expected: CompletionLeaf) : CompletionSink<
 
 fun completionSink(expected: CompletionLeaf): CompletionSink<CompletionRoot> = KotlinSink(expected)
 fun retainCompletionSink(sink: CompletionSink<CompletionRoot>): CompletionSink<CompletionRoot> = sink
+fun optionalSink(sink: CompletionSink<CompletionRoot>?): CompletionSink<CompletionRoot>? = sink
+
+open class SinkRegistry(private var current: CompletionSink<CompletionRoot>) {
+    operator fun get(key: String): CompletionSink<CompletionRoot> = current
+    open operator fun set(key: String, value: CompletionSink<CompletionRoot>) { current = value }
+}
+
+fun enqueueSink(sink: CompletionSink<CompletionRoot>, queue: System.Collections.Generic.Queue<CompletionRoot>): CompletionSink<CompletionRoot> {
+    queue.Enqueue(CompletionLeaf())
+    return sink
+}
 
 suspend fun acceptFromKotlin(receiver: CompletionSink<CompletionRoot>, value: CompletionLeaf) {
     receiver.accept(value) { error("The native sink does not invoke the callback") }

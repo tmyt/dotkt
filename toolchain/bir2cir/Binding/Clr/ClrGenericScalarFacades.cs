@@ -11,12 +11,13 @@ sealed partial class ClrGenericScalarFacades
         IReadOnlyList<TypeNode> NominalInputs = null, SourceDeclarationSignature NativeSignature = null);
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder,
-        SurfaceSlot[] WideAdapters = null);
+        SurfaceSlot[] WideAdapters = null, bool NominalView = false);
     sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker, bool OwnerScalar = false)
     {
         internal bool Dispatch => !OwnerScalar && VirtualSlot(Kotlin.Method);
     }
-    sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade, bool PublicMethod = false);
+    sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade, bool PublicMethod = false,
+        bool NominalView = false);
     sealed record Owner(BirFileDeclaration File, IBirTypeDeclaration Type)
     {
         internal string Name => Type == null ? File.FileClass.OrDefault() : Type.Name.OrDefault();
@@ -224,7 +225,7 @@ sealed partial class ClrGenericScalarFacades
                     if (Scalar(signature.Return) && signature.Parameters.Any(p => ClrMemberResolution.FunctionTypeOf(p) != null))
                         concrete.Add(id, signature);
                 }
-                else if (slots.Any(slot => slot is TypeNode.Fqn { Args.Length: > 0 }
+                else if (slots.Any(slot => NominalInput(slot)
                     || ClrMemberResolution.FunctionTypeOf(slot) != null)) concrete.Add(id, signature);
                 continue;
             }
@@ -405,7 +406,7 @@ sealed partial class ClrGenericScalarFacades
                 declarations.PublishWide(selected.Owner.File, callback.Wide);
                 if (callback.Adapter?.Definition is { } adapter) publishAdapter(selected.Owner.File, adapter);
             }
-            publications.Add(new(selected, kotlinName, facade, PublicMethod: true));
+            publications.Add(new(selected, kotlinName, facade, PublicMethod: true, NominalView: candidate.Facade.NominalView));
         }
         return renamed;
     }
@@ -448,7 +449,7 @@ sealed partial class ClrGenericScalarFacades
     }
 
     internal void Publish(Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> admit,
-        Action<IBirTypeDeclaration, BirFunctionDeclaration, BirFunctionDeclaration> publicMethod = null)
+        Action<IBirTypeDeclaration, BirFunctionDeclaration, BirFunctionDeclaration, bool> publicMethod = null)
     {
         foreach (var batch in publications.GroupBy(item => item.Kotlin.Owner))
         {
@@ -461,7 +462,7 @@ sealed partial class ClrGenericScalarFacades
             owner.Append(added);
             admit(owner.File, owner.Type, added);
             foreach (var publication in batch)
-                if (publication.PublicMethod) publicMethod?.Invoke(owner.Type, publication.Kotlin.Method, publication.Facade);
+                if (publication.PublicMethod) publicMethod?.Invoke(owner.Type, publication.Kotlin.Method, publication.Facade, publication.NominalView);
         }
         publications.Clear();
     }
@@ -805,12 +806,13 @@ sealed partial class ClrGenericScalarFacades
         var projected = signature.Parameters.Select((s, i) => Slot(s, slots[i], i)).ToArray();
         var result = Slot(signature.Return, target.Ret.Value, slots.Length);
         if (result == null && projected.All(slot => slot == null)) return null;
-        // A sibling array crosses this entry with its existing signature and
-        // storage. It is not an element of the delegate being adapted.
-        bool Unchanged(TypeNode type) => Scalar(type) || type is TypeNode.Array
-            or TypeNode.Nullable { Of: TypeNode.Array } or TypeNode.Oblivious { Of: TypeNode.Array };
-        if (projected.Where((slot, i) => slot == null && !Unchanged(signature.Parameters[i])).Any()
-            || result == null && !Unchanged(signature.Return)) return null;
+        // Siblings retain their existing storage. For a native application
+        // require the same closed CLR declaration as at a generic entry.
+        bool Unchanged(TypeNode type, TypeNode physical) => Scalar(type) || type is TypeNode.Array
+            or TypeNode.Nullable { Of: TypeNode.Array } or TypeNode.Oblivious { Of: TypeNode.Array }
+            || ExactExternalConstruction(type, physical, context.References);
+        if (projected.Where((slot, i) => slot == null && !Unchanged(signature.Parameters[i], slots[i])).Any()
+            || result == null && !Unchanged(signature.Return, target.Ret.Value)) return null;
         var parameters = original.Select((p, i) => SurfaceParameter(p, projected[i]?.Type ?? slots[i])).ToArray();
         OptionalField<int[]> Flags(TypeNode source, SurfaceSlot slot) =>
             NullableFlags.ComputeValues(slot.Adapter?.Annotated(source) ?? source, context.IsValue,
@@ -825,7 +827,14 @@ sealed partial class ClrGenericScalarFacades
             result != null, [], projected, result);
         if (result != null)
             draft.Method.RetNullableFlags = Flags(signature.Return, result);
-        return draft with { WideAdapters = projected.Append(result).Where(slot => slot?.Wide != null).ToArray() };
+        var views = projected.Append(result).OfType<SurfaceSlot>().ToArray();
+        return draft with {
+            WideAdapters = views.Where(slot => slot.Wide != null).ToArray(),
+            // Only these views prove all changed slots are reference upcasts
+            // from the public type to the Kotlin carrier. Callback adapters
+            // are conversions and cannot justify an inverse setter.
+            NominalView = views.All(slot => slot is { Conversion: null, Adapter: null, Wide: null }),
+        };
     }
 
     static BirParameter SurfaceParameter(BirParameter p, TypeNode type) => new() {

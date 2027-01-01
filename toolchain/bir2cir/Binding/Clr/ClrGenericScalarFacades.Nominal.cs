@@ -32,27 +32,42 @@ sealed partial class ClrGenericScalarFacades
 
         var refs = carriers.References;
         var arguments = application.Args;
-        IReadOnlyList<BirTypeParameter> parameters;
+        IReadOnlyList<BirTypeParameter> sourceParameters, physicalParameters;
         NullableRepresentationFrame layout;
         Type imported = null;
+        IBirTypeDeclaration localHead = null;
         if (application.KotlinAssembly != null)
         {
             var selected = refs.DescribeSelectedType(application);
-            if (!selected.KotlinAbi || selected.ClrAlias != null
-                || selected.Definition is not { IsVisible: true, IsNested: false, IsValueType: false, IsGenericTypeDefinition: true } definition
-                || !definition.IsClass && !definition.IsInterface) return null;
-            imported = definition;
-            (parameters, layout) = refs.SourceOwnerParameters(application);
+            if (!selected.KotlinAbi || selected.ClrAlias != null || !TopLevelGenericReference(selected.Definition)
+                || refs.SelectedValueRepresentation(application) != null
+                || refs.TypeKeyOf(selected.Definition) is not { } sourceKey
+                || refs.TypeParameterRows(sourceKey) is not { } sourceRows) return null;
+            sourceParameters = sourceRows;
+            layout = refs.NullableFrameOf(sourceKey);
+            // The source TypeDef supplies the Kotlin frame and variance. Its
+            // linked executable TypeDef alone owns the CLR constraints.
+            imported = refs.PhysicalTypeForProof(application);
+            if (!TopLevelGenericReference(imported)) return null;
+            physicalParameters = refs.SelectedPhysicalOwnerTypeParameters(imported);
         }
         else
         {
-            if (LocalPublicReference(application) is not { } emitted) return null;
-            parameters = TypeParameterFrame.Declarations(emitted).ToArray();
+            if (LocalPublicDefinition(application) is not { } declarations
+                || declarations.Source.Kind.OrDefault() is not ("class" or "interface")
+                || declarations.Source.SemanticOwner.HasValue || declarations.Source.NestedIn.HasValue
+                || declarations.Physical.SemanticOwner.HasValue || declarations.Physical.NestedIn.HasValue
+                || NullableRepresentationViews.TypeFacts((BirGraphValue)declarations.Source)?.Variances.Values.Any(IsVariant) == true)
+                return null;
+            localHead = declarations.Physical;
+            sourceParameters = TypeParameterFrame.Declarations(declarations.Source).ToArray();
+            physicalParameters = TypeParameterFrame.Declarations(localHead).ToArray();
             layout = carriers.ClassApplicationLayout(application);
         }
-        if (parameters.Count != arguments.Length
+        if (sourceParameters.Count != arguments.Length || physicalParameters.Count != arguments.Length
             || layout != null && (layout.SourceArity != arguments.Length || layout.RequiresMetadata)
-            || parameters.Any(parameter => parameter.Variance.OrDefault() is "in" or "out"
+            || sourceParameters.Any(parameter => IsVariant(parameter.Variance.OrDefault()))
+            || physicalParameters.Any(parameter => IsVariant(parameter.Variance.OrDefault())
                 || parameter.SpecialConstraints.OrEmpty().Length != 0)
             || arguments.Any(argument => argument is not TypeNode.Fqn { Args: null, ProducerRelative: not true })) return null;
 
@@ -60,31 +75,75 @@ sealed partial class ClrGenericScalarFacades
         // declared head and lower its ordinary argument coordinates normally.
         if (BirTypeLowering.LowerPhysicalType(carriers.Rewrite(application, preserveConstructedHead: true),
                 lowering, typeArg: false) is not TypeNode.Fqn { Args: { } physicalArguments } exact
-            || !(imported != null ? refs.FindSelectedType(exact) == imported
-                : refs.SameNominalTypeDefinition(application, exact))
+            || !(imported != null ? exact.DeclarationAssembly != null && refs.PhysicalTypeForProof(exact) == imported
+                : IsSelectedLocal(exact, localHead))
             || physicalArguments.Length != arguments.Length
             || !arguments.Zip(physicalArguments, OrdinaryArgument).All(valid => valid)
-            || !parameters.Select((parameter, i) => parameter.Constraints.OrEmpty().All(bound =>
+            || !physicalParameters.Select((parameter, i) => parameter.Constraints.OrEmpty().All(bound =>
                 SatisfiesBound(physicalArguments[i], bound, physicalArguments))).All(valid => valid)
             || !FBoundStarProjectionErasure.IsClrAssignable(exact, carrier, current.Definitions, carriers.References,
                 physicalTypes: true)) return null;
         return exact;
 
-        IBirTypeDeclaration LocalPublicReference(TypeNode.Fqn type)
+        static bool IsVariant(string variance) => variance is "in" or "out";
+
+        static bool TopLevelGenericReference(Type type) =>
+            type is { IsVisible: true, IsNested: false, IsValueType: false, IsGenericTypeDefinition: true }
+            && (type.IsClass || type.IsInterface);
+
+        (IBirTypeDeclaration Source, IBirTypeDeclaration Physical)? LocalPublicDefinition(TypeNode.Fqn type)
         {
             if (type.DeclarationAssembly != null || type.ProducerRelative == true || carriers.IsBindingAlias(type)
                 || !carriers.Preparation.Bindings.SourceDefinitions.TryGetValue(type.Name, out var sourceBinding)
                 || !current.Bindings.TryGetValue(type.Name, out var physicalBinding)
                 || !ReferenceEquals(sourceBinding, physicalBinding)
                 || sourceBinding.Source is not IBirTypeDeclaration authored
-                || authored.Kind.OrDefault() is not ("class" or "interface")
-                || (authored.RoundtripTypeFacts?.Visibility ?? authored.Vis.OrDefault("public")) != "public"
-                || authored.Generated.OrDefault() || authored.SemanticOwner.HasValue || authored.NestedIn.HasValue
+                || authored.Generated.OrDefault()
                 || !current.Definitions.TryGetValue(type.Name, out var selected)
-                || selected.Vis.OrDefault("public") != "public"
+                || !PublicLocal(authored, selected)
                 || selected.Kind.OrDefault() != authored.Kind.OrDefault()
+                || authored is BirClassDefinition { Underlying.HasValue: true }
                 || selected is BirClassDefinition { Underlying.HasValue: true }) return null;
-            return selected;
+            return (authored, selected);
+        }
+
+        static bool PublicLocal(IBirTypeDeclaration source, IBirTypeDeclaration physical) =>
+            (source.RoundtripTypeFacts?.Visibility ?? source.Vis.OrDefault("public")) == "public"
+            && physical.Vis.OrDefault("public") == "public";
+
+        bool IsSelectedLocal(TypeNode.Fqn type, IBirTypeDeclaration selected) =>
+            type is { DeclarationAssembly: null, ProducerRelative: not true }
+            && current.Definitions.TryGetValue(type.Name, out var definition) && ReferenceEquals(definition, selected);
+
+        bool VisibleLocalOwners(IBirTypeDeclaration definition)
+        {
+            // The placement pass has selected the physical declaring-type edges.
+            // A dotted spelling is neither a nesting edge nor a visibility proof.
+            if (!definition.NestedIn.HasValue) return !definition.SemanticOwner.HasValue;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            while (definition.NestedIn.OrDefault() is string owner)
+            {
+                if (!seen.Add(owner) || !current.Definitions.TryGetValue(owner, out var enclosing)
+                    || !current.Bindings.TryGetValue(owner, out var binding)
+                    || binding.Source is not IBirTypeDeclaration authored || !PublicLocal(authored, enclosing)) return false;
+                definition = enclosing;
+            }
+            return !definition.SemanticOwner.HasValue;
+        }
+
+        static bool VisibleClosedArgument(Type definition) =>
+            definition is { IsVisible: true, ContainsGenericParameters: false, IsByRefLike: false };
+
+        bool PublicImportedArgument(Type definition)
+        {
+            if (!VisibleClosedArgument(definition)) return false;
+            var selected = refs.DescribeTypeDef(definition);
+            if (selected.ClrAlias != null || selected.KotlinAbi
+                && ReferenceMetadataReader.TypeFacts(definition)?.HasFlag(KotlinTypeFlags.Value) == true) return false;
+            for (var owner = definition; owner != null; owner = owner.DeclaringType)
+                if (refs.DescribeTypeDef(owner).KotlinAbi && ReferenceMetadataReader.TypeFacts(owner)?.Visibility is string visibility
+                    && visibility != "public") return false;
+            return true;
         }
 
         bool SatisfiesBound(TypeNode argument, TypeNode bound, TypeNode[] ownerArguments)
@@ -105,12 +164,13 @@ sealed partial class ClrGenericScalarFacades
                 || SignatureValueTypes.IsVoid(physicalAtom)
                 || carriers.References.SelectedValueRepresentation(sourceAtom) != null) return false;
             if (sourceAtom.DeclarationAssembly != null && physicalAtom.DeclarationAssembly != null
-                && refs.FindSelectedType(sourceAtom) is { IsVisible: true, ContainsGenericParameters: false, IsByRefLike: false } selected)
-                return refs.FindSelectedType(physicalAtom) == selected;
-            if (physicalAtom.DeclarationAssembly == null &&
-                carriers.References.SameNominalTypeDefinition(sourceAtom, physicalAtom)
-                && LocalPublicReference(sourceAtom) is { } local)
-                return TypeParameterFrame.Count(local) == 0;
+                && refs.FindSelectedType(sourceAtom) is { } selected && PublicImportedArgument(selected)
+                && refs.PhysicalTypeForProof(sourceAtom) is { } shipped && VisibleClosedArgument(shipped))
+                return refs.PhysicalTypeForProof(physicalAtom) == shipped;
+            if (LocalPublicDefinition(sourceAtom) is { } local && IsSelectedLocal(physicalAtom, local.Physical))
+                return (local.Physical is BirEnumDefinition || local.Physical.Kind.OrDefault() is "class" or "interface")
+                    && TypeParameterFrame.Count(local.Source) == 0 && TypeParameterFrame.Count(local.Physical) == 0
+                    && VisibleLocalOwners(local.Physical);
 
             // Scope-free primitive vocabulary has an authoritative CLI atom.
             // In particular, the bottom type's Object storage is not an exact
