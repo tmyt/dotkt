@@ -133,6 +133,55 @@ static partial class DeclarationSignatureIdentity
                     && bridge.ClrInterfaceImpls.Value[0].Params.Value[0] == liveCallback;
             }), "a forwarding MethodImpl used planned instead of selected callback modifier order");
 
+        // Signature allocation can separate two already selected slots
+        // whose value signatures shared a covariant PropertyDef getter.
+        string primarySlot = null;
+        foreach (var reverse in new[] { false, true })
+        {
+            var first = Method("first-read", new TypeNode.Fqn("Logical.Left"), text) with { Virtual = true, Abstract = true };
+            var second = Method("second-read", new TypeNode.Fqn("Logical.Right"), text) with { Virtual = true, Abstract = true };
+            var firstOwner = new TypeNode.Fqn("FirstSlot"); var secondOwner = new TypeNode.Fqn("SecondSlot");
+            BirMethodImpl Slot(TypeNode.Fqn owner, BirFunctionDeclaration target) => new() {
+                Owner = owner, Member = target.Name, Arity = 0, Params = new TypeNode[] { obj }, Ret = text,
+                LocalOverrideTarget = target.DeclarationId.Value,
+            };
+            var firstEdge = Slot(firstOwner, first); var secondEdge = Slot(secondOwner, second);
+            var adapter = Method("shared-getter", obj, text) with {
+                Generated = true, Virtual = true, PhysicalSlotBridge = true,
+                ClrInterfaceImpls = reverse ? new[] { secondEdge, firstEdge } : new[] { firstEdge, secondEdge },
+            };
+            var owner = new BirClassDefinition { Kind = "class", Name = "SharedGetter",
+                Interfaces = new TypeNode[] { firstOwner, secondOwner }, Methods = new[] { adapter } };
+            var file = Capture([new BirFileDeclaration { FileClass = "SharedGetterFixture", Types = new IBirTypeDeclaration[] {
+                new BirInterfaceDefinition { Kind = "interface", Name = firstOwner.Name, Methods = new[] { first } },
+                new BirInterfaceDefinition { Kind = "interface", Name = secondOwner.Name, Methods = new[] { second } }, owner,
+            } }])[0];
+            first = file.Types.Value[0].Methods.Value[0]; first.Params.Value[0].Type = obj;
+            second = file.Types.Value[1].Methods.Value[0]; second.Params.Value[0].Type = obj;
+            owner = (BirClassDefinition)file.Types.Value[2]; adapter = owner.Methods.Value[0];
+            KotlinPropertyAccessors.AssociateBridgeProperty(owner, adapter, "item", "get", "source-item", [obj], text);
+            var allocation = PlanForTest(file);
+            var collision = (BirFileDeclaration)file.DeepClone();
+            ApplyPrivate(collision, allocation);
+            ApplyAll([file], allocation, (_, _) => { }, publishMethods: (_, actualOwner, appended) =>
+                Require(ReferenceEquals(owner, actualOwner) && ReferenceEquals(owner.Methods.Value.Last(), appended.Single()),
+                    "slot relay was published without an owning append"), isValue: _ => false);
+            var relay = owner.Methods.Value.Skip(1).Single();
+            var relayCall = (BirCallInstance)((BirReturn)relay.Body.Value.Single()).Value.Value;
+            var selected = new[] { first, second }.ToDictionary(method => method.DeclarationId.Value);
+            var originalSlot = adapter.ClrInterfaceImpls.Value.Single().LocalOverrideTarget;
+            primarySlot ??= originalSlot;
+            KotlinPropertyAccessors.FinalizePhysicalProperties([file]);
+            Require(primarySlot == originalSlot && adapter.Params.Value[0].Type.Value == collision.Types.Value[2].Methods.Value[0].Params.Value[0].Type.Value
+                && owner.Methods.Value.All(method => method.Params.Value[0].Type.Value
+                    == selected[method.ClrInterfaceImpls.Value.Single().LocalOverrideTarget].Params.Value[0].Type.Value)
+                && adapter.Params.Value[0].Type.Value != relay.Params.Value[0].Type.Value
+                && ReferenceEquals(relayCall.LocalMethodDefinition, adapter.LocalMethodDefinition)
+                && ReferenceEquals(owner.Properties.Value.Single().SelectedPropertyAccessors.Get, adapter.LocalMethodDefinition)
+                && relay.KotlinPropertyAccessorCarrier.Value.SourceAssociation.Value == "source-item",
+                "slot relays lost their exact signatures, selected body or single property under edge reordering");
+        }
+
         // Nominal aliases have equal value ABI but keep their independent source
         // discriminator. The actual body and operand records must not be cloned.
         var left = Method("first", new TypeNode.Fqn("Logical.Left"));

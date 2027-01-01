@@ -5,13 +5,14 @@ using DotKt.Cir;
 static partial class DeclarationSignatureIdentity
 {
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, SignatureAllocationPlan plan,
-        Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> retireTypes, ReferenceMetadataIndex refs = null)
+        Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> retireTypes, ReferenceMetadataIndex refs = null,
+        Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> publishMethods = null,
+        ValueTypeOracle isValue = null)
     {
         ArgumentNullException.ThrowIfNull(retireTypes);
         var usedMarkers = new HashSet<string>(StringComparer.Ordinal);
         var localSlots = new Dictionary<MethodDefinitionIdentity, TypeNode[]>();
         var localDeclarationSlots = new Dictionary<string, TypeNode[]>(StringComparer.Ordinal);
-        var adapters = new List<BirFunctionDeclaration>();
         void Parameters(BirParameter[] parameters, TypeNode[] selected)
         {
             if (parameters.Length != selected.Length)
@@ -38,12 +39,7 @@ static partial class DeclarationSignatureIdentity
                 }
             }
             if (node is BirFunctionDeclaration method)
-            {
                 method.UnsafeSignatureTargetDeclarationId = default;
-                if ((method.PhysicalSlotBridge.OrDefault() || !method.DeclarationId.HasValue)
-                    && (method.ClrInterfaceImpls.HasValue || method.ClrBaseImpls.HasValue))
-                    adapters.Add(method);
-            }
             if (node.DeclarationIdentityFact.OrDefault() is string id && plan.Parameters.TryGetValue(id, out var types))
                 switch (node)
                 {
@@ -91,32 +87,75 @@ static partial class DeclarationSignatureIdentity
         // Finalize already selected MethodImpl signatures before allocating
         // names, on both the collision graph and the actual graph. Inherited
         // adapters may have a MethodDef link but no authored override ID.
-        foreach (var body in adapters)
-        foreach (var edge in body.ClrInterfaceImpls.OrEmpty().Concat(body.ClrBaseImpls.OrEmpty()))
+        foreach (var file in roots)
+        foreach (var owner in file.Types.OrEmpty())
+        foreach (var body in owner.Methods.OrEmpty())
         {
-            // The selected MethodDef is sufficient. A physical slot can
-            // belong to the runtime image, with no Kotlin declaration in
-            // the compile-time catalog. Its modifiers still define the ABI.
-            var signature = edge.LocalMethodDefinition is { } local ? localSlots.GetValueOrDefault(local)
-                : edge.LocalOverrideTarget is { } id ? localDeclarationSlots.GetValueOrDefault(id)
-                : edge.SelectedReferenceMethod is { } selected ? refs?.EmittedMethodSignature(selected).Parameters : null;
-            if (signature == null || !signature.Any(t => t is TypeNode.Mod)) continue;
-            var arguments = ((TypeNode.Fqn)edge.Owner.Value).Args ?? [];
-            var closed = signature.Select(t => SupertypeGraph.SubstOwnerTvs(t, arguments)).ToArray();
-            // A forwarding MethodDef implements the selected, complete
-            // signature. Its callback modifier is already present there (a
-            // referenced CLR delegate need not look like the local Fn node).
-            // Transfer the whole outer chain once, retaining the value below.
-            var operands = body.Params.OrEmpty();
-            for (var i = 0; i < closed.Length; i++)
+            if (!body.PhysicalSlotBridge.OrDefault() && body.DeclarationId.HasValue) continue;
+            var edges = body.ClrInterfaceImpls.OrEmpty().Select(edge => (Edge: edge, Interface: true))
+                .Concat(body.ClrBaseImpls.OrEmpty().Select(edge => (Edge: edge, Interface: false))).ToArray();
+            if (edges.Length == 0) continue;
+            var refine = false;
+            foreach (var (edge, _) in edges)
             {
-                var operand = operands[i];
-                var value = operand.Type.Value;
-                while (value is TypeNode.Mod current) value = current.Of;
-                operand.Type = ApplySlotModifiers(closed[i], value);
-                operand.FunctionSignatureType = default;
+                // The selected MethodDef is sufficient. A physical slot can belong to the runtime image,
+                // with no Kotlin declaration in the compile-time catalog. Its modifiers still define the ABI.
+                var signature = edge.LocalMethodDefinition is { } local ? localSlots.GetValueOrDefault(local)
+                    : edge.LocalOverrideTarget is { } id ? localDeclarationSlots.GetValueOrDefault(id)
+                    : edge.SelectedReferenceMethod is { } selected ? refs?.EmittedMethodSignature(selected).Parameters : null;
+                if (signature == null || !signature.Any(t => t is TypeNode.Mod)) continue;
+                var arguments = ((TypeNode.Fqn)edge.Owner.Value).Args ?? [];
+                edge.Params = signature.Select(t => SupertypeGraph.SubstOwnerTvs(t, arguments)).ToArray();
+                refine = true;
             }
-            edge.Params = CopyTypes(closed);
+            if (!refine) continue;
+
+            // A body is initially reusable across slots with the same value ABI. Late allocations can
+            // distinguish those slots. Partition by the completed modifier chains, not by the order
+            // of the edges. An unchanged edge already carries its independently selected signature.
+            var operands = body.Params.OrEmpty();
+            TypeNode[] BodySignature(BirMethodImpl edge) => edge.Params.Value.Select((slot, index) =>
+                ApplySlotModifiers(slot, SignatureValueTypes.Of(operands[index].Type.Value))).ToArray();
+            var groups = edges.Select(row => (row.Edge, row.Interface, Signature: BodySignature(row.Edge)))
+                .GroupBy(row => DeclarationIdentityBinding.PhysicalSignature(body.TypeParams.OrEmpty().Length,
+                    row.Signature, body.Ret.Value, refs), StringComparer.Ordinal)
+                // Keep the class slot on the original getter that owns MethodSemantics. The other
+                // MethodDefs are relays, not additional PropertyDefs or copies of executable bodies.
+                .OrderByDescending(group => group.Any(row => !row.Interface))
+                .ThenBy(group => group.Key, StringComparer.Ordinal).ToArray();
+            var primary = groups[0].First().Signature;
+            for (var i = 0; i < primary.Length; i++)
+            {
+                operands[i].Type = primary[i];
+                operands[i].FunctionSignatureType = default;
+            }
+            // The collision projection consumes only the original MethodDef's signature.
+            // Relays, and the moves of their actual selected edges, are live graph births.
+            if (groups.Length == 1 || publishMethods == null) continue;
+
+            Attach(body, groups[0]);
+            foreach (var group in groups.Skip(1))
+            {
+                var prefix = body.Name.Value + "$slot";
+                var ordinal = 0;
+                string name;
+                do name = prefix + ordinal++; while (owner.Methods.Value.Any(method => method.Name.Value == name));
+                var relay = KotlinOverrideSlotBridge.BuildSignatureBridgeSource(owner, body,
+                    group.First().Signature, body.Ret.Value, name, isValue, refs);
+                relay.OverrideAdapterGroup = body.OverrideAdapterGroup;
+                if (KotlinPropertyAccessors.TryIdentity(body, out var property, out var accessor)
+                    && body.KotlinPropertyAccessorCarrier.OrDefault()?.SourceAssociation.OrDefault() is { } association)
+                    KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(relay, property, accessor, association);
+                Attach(relay, group);
+                owner.Methods = owner.Methods.Value.Append(relay).ToArray();
+                publishMethods(file, owner, [relay]);
+            }
+
+            static void Attach(BirFunctionDeclaration method, IEnumerable<(BirMethodImpl Edge, bool Interface, TypeNode[] Signature)> slots)
+            {
+                method.ClrInterfaceImpls = slots.Where(row => row.Interface).Select(row => row.Edge).ToArray();
+                method.ClrBaseImpls = slots.Where(row => !row.Interface).Select(row => row.Edge).ToArray();
+            }
         }
         foreach (var type in plan.Parameters.Values.SelectMany(value => value))
             BirGraphNameFields.VisitTypeStrings(type, name => { if (Markers.ContainsKey(name)) usedMarkers.Add(name); });

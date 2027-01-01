@@ -1,7 +1,6 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
-using System.Runtime.CompilerServices;
 using Role = DotKt.Bir.NullableRepresentationFrame.Role;
 
 static partial class CovariantInterfaceReturnBridge
@@ -12,19 +11,7 @@ static partial class CovariantInterfaceReturnBridge
         public bool Equals(SourceBridgedSlot left, SourceBridgedSlot right)
             => ReferenceEquals(left.Implementation, right.Implementation) && left.Descriptor == right.Descriptor;
         public int GetHashCode(SourceBridgedSlot value) => HashCode.Combine(
-            RuntimeHelpers.GetHashCode(value.Implementation), value.Descriptor);
-    }
-
-    readonly record struct SourceForwarderKey(SourceBridgedSlot Shape,
-        BirFunctionDeclaration LocalSlot = null, TypeNode.Fqn Application = null);
-    sealed class SourceForwarderComparer : IEqualityComparer<SourceForwarderKey>
-    {
-        static readonly SourceSlotComparer Shapes = new();
-        public bool Equals(SourceForwarderKey left, SourceForwarderKey right)
-            => Shapes.Equals(left.Shape, right.Shape) && ReferenceEquals(left.LocalSlot, right.LocalSlot)
-                && left.Application == right.Application;
-        public int GetHashCode(SourceForwarderKey key)
-            => HashCode.Combine(Shapes.GetHashCode(key.Shape), RuntimeHelpers.GetHashCode(key.LocalSlot), key.Application);
+            System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value.Implementation), value.Descriptor);
     }
 
     sealed class SourceDefinition(BirFileDeclaration file, IBirTypeDeclaration declaration, string carrier)
@@ -76,7 +63,7 @@ static partial class CovariantInterfaceReturnBridge
         Lazy<Dictionary<string, SupertypeGraph.Def>> hierarchy, Func<TypeNode, TypeNode, bool> selectedInterfaceProjection)
     {
         if (!owner.Declaration.Methods.HasValue) return;
-        var bridges = new Dictionary<SourceForwarderKey, BirFunctionDeclaration>(new SourceForwarderComparer());
+        var bridges = new Dictionary<SourceBridgedSlot, BirFunctionDeclaration>(new SourceSlotComparer());
         var ordinal = 0;
         var mapping = new Lazy<NullableRepresentationTypes>(() => SourceNativeSlotMapping(owner, definitions, refs, representations));
         bool RepresentsSelectedApplication(TypeNode selected, TypeNode physical)
@@ -135,14 +122,9 @@ static partial class CovariantInterfaceReturnBridge
                 // Allocate any function discriminator in the declaration's open frame before closing it.
                 var signature = slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType)
                     .Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, arguments)).ToArray();
-                var shape = SourceBridgeKey(implementation, arity,
+                var key = SourceBridgeKey(implementation, arity,
                     KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(slot.TypeParams.OrDefault(), arguments),
                     signature, slotReturn, valueReturn, refs, isValue);
-                // Local parameters can acquire different modifiers when their open declarations
-                // are sealed. Until then the selected MethodDef and its application own the
-                // signature; a matching value shape cannot make two such slots share a body.
-                var key = signature.Length == 0 ? new SourceForwarderKey(shape)
-                    : new SourceForwarderKey(shape, slot, application);
                 if (!bridges.TryGetValue(key, out var bridge))
                 {
                     var logicalResult = suspend ? SupertypeGraph.SubstOwnerTvs(slot.SuspendResult.OrDefault()
@@ -189,7 +171,7 @@ static partial class CovariantInterfaceReturnBridge
     static void ApplySourceReferenced(SourceDefinition owner, IReadOnlyDictionary<string, SourceDefinition> definitions,
         ReferenceMetadataIndex refs, ValueTypeOracle isValue, Lazy<NullableRepresentationTypes> mapping,
         IReadOnlyDictionary<BirFunctionDeclaration, TypeNode[]> sourceParameters,
-        Dictionary<SourceForwarderKey, BirFunctionDeclaration> bridges, ISet<SourceBridgedSlot> bridged, ref int ordinal,
+        Dictionary<SourceBridgedSlot, BirFunctionDeclaration> bridges, ISet<SourceBridgedSlot> bridged, ref int ordinal,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration> onMaterialized, bool metadataBuild,
         Lazy<Dictionary<string, SupertypeGraph.Def>> hierarchy)
     {
@@ -343,9 +325,9 @@ static partial class CovariantInterfaceReturnBridge
                             hierarchy.Value, refs, isValue, null)) continue;
                     var slotSignature = refs.EmittedMethodSignature(selectedMethod).Parameters
                         .Select(type => SupertypeGraph.SubstOwnerTvs(type, descriptorOwner.Args ?? [])).ToArray();
-                    var key = new SourceForwarderKey(SourceBridgeKey(implementation, arity,
+                    var key = SourceBridgeKey(implementation, arity,
                         KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declarationParameters, frameArguments),
-                        slotSignature, slotReturn, valueReturn, refs, isValue));
+                        slotSignature, slotReturn, valueReturn, refs, isValue);
                     if (!bridges.TryGetValue(key, out var bridge))
                     {
                         bridge = BuildSourceBridge(owner, implementation, slotSignature, slotReturn, logicalResult,
