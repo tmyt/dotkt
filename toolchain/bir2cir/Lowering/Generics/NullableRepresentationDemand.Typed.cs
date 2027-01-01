@@ -90,6 +90,21 @@ static partial class NullableRepresentationDemand
                 LexicalOwner(owner, method).Methods.Add(new SourceMethodDemand(new MethodView(method), new(), new()));
             owner.Methods.AddRange(owner.View.Inherited.Select(method => new SourceMethodDemand(method, new(), new())));
         }
+        // A bound alias has no runtime TypeDef of its own. A rule-3 helper's
+        // explicit receiver consumes the binding's selected ordinary argument.
+        // Its projected role is declaration evidence, not a demand of the body.
+        if (policy != null)
+            foreach (var owner in declarations.Values)
+            {
+                if (owner.Declaration is not BirClassDefinition declaration) continue;
+                var head = new TypeNode.Fqn(owner.View.Name);
+                var role = policy.ApplicationRole(head, RepresentationRole.Ordinary);
+                if (role == RepresentationRole.Ordinary
+                    || !owner.View.Methods.OrEmpty().Any(method => AliasHelperHoist.HasSourceReceiver(declaration, head.Name, method)))
+                    continue;
+                for (var index = 0; index < owner.View.Parameters.OrEmpty().Length; index++)
+                    owner.Signature.Add(new TypeNode.Tv("type", index), role);
+            }
         foreach (var owner in owners)
             owner.View.Node.VisitChildren(child => {
                 if (child is not (IBirTypeDeclaration or BirRefTypeDeclaration))

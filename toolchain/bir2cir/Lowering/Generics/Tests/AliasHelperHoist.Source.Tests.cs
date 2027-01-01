@@ -21,6 +21,20 @@ static partial class AliasHelperHoist
             ["StorageAlias"] = "System.Collections.ObjectModel.ReadOnlyCollection" });
         Require(BuildHelper(storageAlias, "StorageAlias", ReferenceMetadataIndex.Build(Array.Empty<string>()), storagePolicy) == null,
             "an alias without any Rule3 body must not require a helper receiver frame");
+        var receiverBody = new BirFunctionDeclaration { Name = "receiverBody", DeclarationId = "alias-receiver",
+            Body = Array.Empty<IBirStatement>() };
+        var receivingAlias = storageAlias with { Methods = new[] { receiverBody } };
+        var ordinaryOwner = receivingAlias with { Name = "OrdinaryOwner" };
+        var rolePlan = NullableRepresentationDemand.Collect(
+            [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { receivingAlias, ordinaryOwner } }], policy: storagePolicy);
+        var aliasPlan = rolePlan.Single(owner => ReferenceEquals(owner.Declaration, receivingAlias));
+        var ordinaryPlan = rolePlan.Single(owner => ReferenceEquals(owner.Declaration, ordinaryOwner));
+        Require(aliasPlan.Frame.ElementIndices.SequenceEqual(new[] { 0 }) && !ordinaryPlan.Frame.RequiresMetadata,
+            "only the selected CLR receiver's argument belongs in the alias signature");
+        var receiverFrame = new NullableRepresentationFrame(1, new[] { 0 }, elementIndices: new[] { 0 });
+        var nativeReceiver = (TypeNode.Fqn)ReceiverType("StorageAlias", receiverFrame, storagePolicy);
+        Require(nativeReceiver.Args.Cast<TypeNode.Tv>().Select(type => type.I).SequenceEqual(new[] { 2, 1, 2 }),
+            "an unrelated Kotlin nullable companion changed the physical alias receiver");
         var ownerVariable = new TypeNode.Tv("type", 0);
         var methodVariable = new TypeNode.Tv("method", 0);
         var callback = new TypeNode.Fn(false, methodVariable, new TypeNode[] { new TypeNode.Tv("type", 1) });
