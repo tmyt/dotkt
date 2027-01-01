@@ -56,14 +56,10 @@ sealed partial class ProjectedCallableEntries
                 }
                 if (ordinary != null)
                 {
-                    var frame = ordinary.Representations;
-                    var projected = Enumerable.Range(0, ordinary.Plan.PrimaryArity).Concat(ordinary.Plan.NativeIndices)
-                        .Select(i => (TypeNode)new TypeNode.Tv("method", frame.PhysicalSlot(i).SourceIndex)).ToArray();
-                    pass.Body = ForwardBody(owner, pass, target, projected);
-                    var nominal = Enumerable.Range(0, frame.SourceArity)
-                        .Select(i => (TypeNode)new TypeNode.Tv("method", frame.SourcePosition(i))).ToArray();
+                    pass.Body = ClrGenericScalarFacades.ForwardOrdinarySlot(file, owner, pass, target,
+                        OrdinaryProjectedArguments(ordinary), references, dispatch: true);
                     bridge.Body = ClrGenericScalarFacades.ProjectedDispatch(file, owner, bridge, pass, target,
-                        nominal, slot, emittedTypes, references, delegates);
+                        OrdinaryDispatchArguments(ordinary, slot.Params.Value, slot.Ret.Value), slot, emittedTypes, references, delegates);
                     continue;
                 }
                 // The callback closes over all proofs in this interface frame.

@@ -1054,7 +1054,7 @@ static class ReferenceMetadataReader
         }).ToArray();
         var logical = physical.ToArray();
         var plan = new ProjectedMethodPlan(logical, facets, payload.Addresses) {
-            NativeIndices = payload.NativeArguments, RelatedArguments = payload.RelatedArguments,
+            NativeIndices = payload.NativeArguments, RelatedArguments = payload.RelatedArguments, LocationUses = payload.LocationUses,
             ReferenceIndices = payload.ReferenceArguments,
             ReferenceStorage = new int[payload.ReferenceArguments.Length],
             RepresentationDeclaration = payload.RepresentationDeclaration };

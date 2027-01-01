@@ -250,7 +250,7 @@ sealed partial class ClrGenericScalarFacades
     static bool Scalar(TypeNode type) =>
         type is TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } || ConcreteScalar(type);
 
-    static bool ConcreteScalar(TypeNode type) => type switch {
+    internal static bool ConcreteScalar(TypeNode type) => type switch {
         TypeNode.Fqn { Args: null or { Length: 0 } } => true,
         TypeNode.Nullable { Of: TypeNode.Fqn { Args: null or { Length: 0 } } } => true,
         TypeNode.Oblivious { Of: TypeNode.Fqn { Args: null or { Length: 0 } } } => true,
@@ -449,31 +449,31 @@ sealed partial class ClrGenericScalarFacades
     internal static void AppendSplitExactCalls(BirFileDeclaration file, IBirTypeDeclaration declaration,
         List<BirFunctionDeclaration> methods, IReadOnlyList<BirFunctionDeclaration> exactEntries,
         ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode, TypeNode, bool> proves,
-        Action<BirFunctionDeclaration, BirFunctionDeclaration> planOrdinaryOverride)
+        Action<BirFunctionDeclaration, BirFunctionDeclaration, bool> planOrdinaryOverride)
     {
-        // This publication belongs to the exact owner, not a storage sibling
-        // whose owner application would need a separate CLR proof.
-        if (TypeParameterFrame.Count(declaration) != 0) return;
         var owner = new Owner(file, declaration);
-        var candidates = new List<(BirFunctionDeclaration Method, BirFunctionDeclaration Ordinary)>();
+        var candidates = new List<(BirFunctionDeclaration Method, BirFunctionDeclaration Exact)>();
         foreach (var exact in exactEntries)
         {
             var visibility = exact.RoundtripCallableVisibility.OrDefault() ?? exact.Vis.OrDefault();
-            if (visibility != "public" && (visibility != null || declaration is not BirInterfaceDefinition)) continue;
+            if (visibility is not ("public" or "protected") && (visibility != null || declaration is not BirInterfaceDefinition)) continue;
             if (exact.RoundtripDeclarationIdentity.OrDefault() is not { } identity
                 || identity.NullableRepresentationFrame.OrDefault() is not { } frame || !frame.Companions.Any()
                 || identity.DeclarationSemanticSignature.OrDefault() is not { } signature
-                || identity.SemanticReifiedIndices.OrEmpty().Length != 0) continue;
+                || identity.SemanticReifiedIndices.OrEmpty().Length != 0
+                || exact.OwnerDependentSourceSlots is { Count: > 0 }) continue;
+            // An independent scalar signature is valid on the unchanged
+            // owner frame, whether or not that frame has generic rows.
             var slots = signature.Parameters.Append(signature.Return).ToArray();
             if (!slots.All(Scalar)) continue;
             var source = new SourceSlots(frame.SourceArity, signature.Parameters.Select(VariableSlot).ToArray(),
                 VariableSlot(signature.Return), [], false);
             if (Create(owner, exact, source, refs, referenceBuild, null, null, null, proves, exactSplitCall: true) is { } draft)
             {
-                draft.Method.Vis = "public";
+                draft.Method.Vis = visibility ?? "public";
                 draft.Method.Abstract = false;
                 draft.Method.Virtual = false;
-                candidates.Add((draft.Method, slots.OfType<TypeNode.Tv>().Any() ? null : exact));
+                candidates.Add((draft.Method, exact));
             }
         }
 
@@ -483,11 +483,30 @@ sealed partial class ClrGenericScalarFacades
         var occupied = methods.Select(method => Key(owner, method, method.Name.OrDefault(), refs)).ToHashSet();
         foreach (var group in candidates.GroupBy(c => Key(owner, c.Method, c.Method.Name.Value, refs)))
         {
-            if (occupied.Contains(group.Key) || group.Count() != 1) continue;
-            var (method, ordinary) = group.Single();
+            if (occupied.Contains(group.Key) || group.Count() != 1)
+            {
+                foreach (var blocked in group) planOrdinaryOverride(blocked.Exact, blocked.Method, false);
+                continue;
+            }
+            var (method, exact) = group.Single();
             methods.Add(method);
-            if (ordinary != null) planOrdinaryOverride(ordinary, method);
+            planOrdinaryOverride(exact, method, true);
         }
+    }
+
+    internal static IBirStatement[] ForwardOrdinarySlot(BirFileDeclaration file, IBirTypeDeclaration type,
+        BirFunctionDeclaration surface, BirFunctionDeclaration target, TypeNode[] arguments, ReferenceMetadataIndex refs,
+        bool dispatch = false)
+    {
+        var parameters = surface.Params.Value;
+        TypeNode Close(TypeNode type) => FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(type, [], arguments);
+        var forward = Forward(new Owner(file, type), target, refs, false, surface.TypeParams.Value, arguments,
+            target.Params.Value.Select(p => Close(FunctionSignatureIdentity.SignatureType(p))).ToArray(),
+            Close(target.Ret.Value), parameters, surface.Ret.Value, [],
+            parameters.Select(p => SignatureValueTypes.Of(p.Type.Value) is TypeNode.Tv).ToArray(),
+            SignatureValueTypes.Of(surface.Ret.Value) is TypeNode.Tv, []);
+        if (dispatch && forward.Forwarder is BirCallInstance call) call.Virtual = true;
+        return forward.Method.Body.Value;
     }
 
     static FacadeDraft Create(Owner owner, BirFunctionDeclaration target, SourceSlots source,

@@ -36,6 +36,20 @@ sealed partial class ProjectedCallableEntries
     readonly CapturedGenericInvocation.PreparedInvocation invocations;
 
     internal static string EntryId(string id) => DeclarationIdentityBinding.PhysicalOnlyId(id, "constraint-call");
+    internal static string ProjectedName(string name) => name + "Projected";
+    internal static string MaterialCoreName(string name) => name + "Core";
+
+    string ProjectedName(BirFunctionDeclaration method, ProjectedMethodPlan plan)
+    {
+        var stem = ProjectedName(method.Name.Value);
+        if (plan.AddressOperands.Length == 0) return stem;
+        // A fresh location variable replaces the entire pointee. Distinct
+        // overloads may therefore have identical projected MethodDefs. Use the
+        // displaced signature, never the source ordinal or a transient ID.
+        var locations = plan.AddressOperands.Select(i => FunctionSignatureIdentity.SignatureType(method.Params.Value[i]));
+        var signature = DeclarationIdentityBinding.PhysicalSignature(method.TypeParams.OrEmpty().Length, locations, null, references);
+        return stem + "_" + DeclarationIdentityBinding.StableSuffix(signature);
+    }
 
     // Use the physical entry published for this declaration, or its ordinary
     // interface MethodDef when it has no separate projected entry.
@@ -159,7 +173,7 @@ sealed partial class ProjectedCallableEntries
                     else if (!local && references.TryDeclarationSignatureSlot(id, out var facade)
                         && references.EmittedMethodOf(facade.RequireReference()) is { IsVirtual: false } or { IsFinal: true })
                         RetireSlotForwarder(owner, constructed, facade, id);
-                    var contract = (local ? entries[id].Plan : references.ProjectedMethod(references.ProjectedEntry(id))).OnOwner(constructed.Args ?? []);
+                    var contract = (local ? entries[id].Plan : references.ProjectedMethod(references.ProjectedEntry(id), id)).OnOwner(constructed.Args ?? []);
                     if (entry == null)
                     {
                         ImplementConstrainedSlot(files, owner, method, constructed, id, contract.AddressOperands, local ? entries[id].Representations :
@@ -239,13 +253,17 @@ sealed partial class ProjectedCallableEntries
             var slot = targetFrame.PhysicalSlot(i);
             return slotFrame.Variable(new TypeNode.Tv("method", slot.SourceIndex), slot.Representation);
         }).ToArray();
-        if (contract.RelatedArguments.Length != 0)
+        var fixedBody = !method.Abstract.OrDefault() && (!method.Virtual.OrDefault() || method.ClrFinal.OrDefault() ||
+            owner is BirClassDefinition type && type.Final.OrDefault());
+        BirFunctionDeclaration projectedBody = null;
+        if (contract.RelatedArguments.Length != 0 && !method.Abstract.OrDefault()
+            && (fixedBody || !referenceBuild && owner is BirClassDefinition cls && !cls.Abstract.OrDefault()))
         {
-            // The fixed native override has its own exact MethodDef. Its
-            // single CLR binder cannot receive independently selected native
-            // constructions on the Kotlin interface MethodImpl. Execute the
-            // same owned body under that interface's selected binder instead.
-            var projectedBody = NewSlotForwarder(owner, method, descriptor, contract.CloneParameters(), true);
+            // The authored body can run under the Kotlin interface frame even
+            // when no single CLR binder can represent its argument groups.
+            // It is the implementation only for a final slot or an exact
+            // receiver. Never use it in place of a more derived override.
+            projectedBody = NewSlotForwarder(owner, method, descriptor, contract.CloneParameters(), true, helper: !fixedBody);
             projectedBody.HasProjectedAddressFrame = contract.AddressOperands.Length != 0;
             var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(method);
             TypedExecutableFrames.RewriteDeclarationFrameInPlace(copy, t =>
@@ -257,9 +275,14 @@ sealed partial class ProjectedCallableEntries
             projectedBody.RoundtripInvocationPlan = projectedBody.RoundtripInvocationPlan with { Publish = false };
             fixedRelatedBodies.Add(projectedBody, new(projectedBody.Name.Value, contract, contract.Parameters[..contract.PrimaryArity],
                 slotFrame, descriptor.Params.Value));
-            return;
+            if (fixedBody) return;
         }
         var actual = primary.Select(contract.NativeArgument).ToArray();
+        // An overridable native slot must be dispatched even when the Kotlin
+        // interface provides independent argument groups. The target has a
+        // single CLR frame; close it at the crossing.
+        var crossing = contract.CloseNativeCrossing(method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+            method.Ret.Value, OpenOwner(owner).Args ?? [], primary, references);
         var proofs = new List<BirMethodWitness>();
         var missing = new List<(int Position, TypeNode Bound)>();
         for (int i = 0; i < rows.Length; i++)
@@ -275,7 +298,7 @@ sealed partial class ProjectedCallableEntries
             // the constraints that were statically proved on the material row.
             proofs.Add(new() { Argument = i, Primary = primary[i], Interfaces = required });
         }
-        if (proofs.Count == 0 || NeedsTaskView(method, descriptor.Ret.Value, actual))
+        if (crossing == null && (proofs.Count == 0 || NeedsTaskView(method, descriptor.Ret.Value, actual)))
         {
             AddSlotForwarder(owner, method, descriptor, contract, actual, true, id);
             return;
@@ -284,11 +307,22 @@ sealed partial class ProjectedCallableEntries
         bridge.HasProjectedAddressFrame = contract.AddressOperands.Length != 0;
         bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : ForwardBody(owner, bridge, method, actual);
         var fallback = bridge.Body.Value[0];
+        if (projectedBody != null)
+        {
+            var receiver = ClrMemberResolution.CompilerCoreInstanceCall(references, new TypeNode.Fqn("System.Object"),
+                "GetType", new BirThis(), [], []);
+            var arguments = Enumerable.Range(0, contract.Parameters.Length).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
+            bridge.Body = new IBirStatement[] { new BirIf { Branches = new[] { new BirBranch {
+                Cond = new BirBinaryOperation { Op = "===", Lhs = receiver, Rhs = new BirClassReference { Type = OpenOwner(owner) } },
+                Body = ForwardBody(owner, bridge, projectedBody, arguments),
+            } } } }.Concat(bridge.Body.Value).ToArray();
+        }
         void DeferFallback()
         {
             if (!referenceBuild) bridge.FixedSlotFallback = (Array.IndexOf(bridge.Body.Value, fallback),
-                method.RoundtripDeclarationIdentity.Value.DeclarationId.Value, proofs.ToArray(), exactLocations ?? contract.AddressOperands);
+                method.RoundtripDeclarationIdentity.Value.DeclarationId.Value, proofs.ToArray(), exactLocations ?? contract.AddressOperands, crossing);
         }
+        if (crossing != null) { DeferFallback(); return; }
 
         // A concrete nominal witness can satisfy the whole conjunction even if
         // its published row cannot express it. Only genuinely split calls need
@@ -390,7 +424,7 @@ sealed partial class ProjectedCallableEntries
     }
 
     static BirFunctionDeclaration NewSlotForwarder(IBirTypeDeclaration owner, BirFunctionDeclaration target,
-        BirMethodImpl descriptor, BirTypeParameter[] parameters, bool isInterface)
+        BirMethodImpl descriptor, BirTypeParameter[] parameters, bool isInterface, bool helper = false)
     {
         var names = owner.Methods.Value.Select(m => m.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
         var name = target.Name.Value + "$forward";
@@ -399,10 +433,13 @@ sealed partial class ProjectedCallableEntries
             Name = name, Params = descriptor.Params.Value.Select((type, i) => new BirParameter {
                 Name = i < target.Params.Value.Length ? target.Params.Value[i].Name : "implementation", Type = BirGraphValue.CopyType(type) }).ToArray(),
             Ret = descriptor.Ret, TypeParams = parameters,
-            Vis = "private", Virtual = true, Abstract = false, ClrFinal = true, Static = false, Generated = true,
+            Vis = "private", Virtual = !helper, Abstract = false, ClrFinal = !helper, Static = false, Generated = true,
         };
-        if (isInterface) bridge.ClrInterfaceImpls = new[] { descriptor };
-        else bridge.ClrBaseImpls = new[] { descriptor };
+        if (!helper)
+        {
+            if (isInterface) bridge.ClrInterfaceImpls = new[] { descriptor };
+            else bridge.ClrBaseImpls = new[] { descriptor };
+        }
         if (owner.Kind.OrDefault() == "interface") bridge.ClrInterfaceSlotBridge = true;
         owner.Methods = owner.Methods.Value.Append(bridge).ToArray();
         return bridge;
@@ -567,7 +604,7 @@ sealed partial class ProjectedCallableEntries
             }
             else if (references.ProjectedEntry(id) is { } projected && references.TryDeclarationSignatureSlot(projected, out var slot))
             {
-                plan = references.ProjectedMethod(projected);
+                plan = references.ProjectedMethod(projected, id);
                 declaringOwner = slot.Owner;
                 reference = slot.RequireReference();
             }
@@ -633,7 +670,7 @@ sealed partial class ProjectedCallableEntries
             // A published role keeps its ABI name even when an unrelated sibling
             // uses the same stem. The final physical signature check rejects
             // actual collisions; overloads are not collisions.
-            var stem = m.Name.Value + "Projected";
+            var stem = ProjectedName(m, plan);
             var name = stem;
             if (bodyEntry != null && identity == null)
             {
@@ -737,7 +774,7 @@ sealed partial class ProjectedCallableEntries
                 localSlots.Add(id, (new(owner.Name.Value, copy, owner.Kind.OrDefault() == "interface"), m));
         }
         if (exactCalls != null) ClrGenericScalarFacades.AppendSplitExactCalls(file, owner, result, exactCalls, references, referenceBuild, Proves,
-            (exact, surface) => PlanOrdinaryOverride(owner, exact, surface));
+            (exact, surface, available) => PlanOrdinaryOverride(owner, exact, surface, available));
         return result.ToArray();
     }
 
@@ -832,6 +869,11 @@ sealed partial class ProjectedCallableEntries
     {
         var original = Enumerable.Range(0, exact.TypeParams.Value.Length).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
         var exactLocations = plan.AddressOperands.Select(i => ((TypeNode.ByRef)SignatureValueTypes.Of(exact.Params.Value[i].Type.Value)).Of);
+        return ExactFacadeArguments(plan, original, exactLocations);
+    }
+
+    static TypeNode[] ExactFacadeArguments(ProjectedMethodPlan plan, TypeNode[] original, IEnumerable<TypeNode> exactLocations)
+    {
         return original.Concat(plan.Facets.Select(f => original[f.OwnerIndex]))
             .Concat(plan.NativeIndices.Select(i => original[i]))
             .Concat(plan.RelatedArguments.Select(i => original[i])).Concat(exactLocations)
@@ -1094,7 +1136,8 @@ sealed partial class ProjectedCallableEntries
             var call = (BirCallInstance)slot.Value;
             call.MethodWitnessFacts = deferred.Proofs;
             var invoke = invocations.FixedIntersection(new(call), owner.Name.Value, TypeParameterFrame.Declarations(owner).ToArray(),
-                references, emitted, generated, lexicalDefinition: owner, locations: locations, physicalTarget: target);
+                references, emitted, generated, lexicalDefinition: owner, locations: locations, physicalTarget: target,
+                nativeCrossing: deferred.Crossing);
             slot.Replace(invoke);
         });
         method.FixedSlotFallback = null;
@@ -1152,7 +1195,7 @@ sealed partial class ProjectedCallableEntries
         var entryId = references.ProjectedEntry(id);
         if (!references.TryDeclarationIdentity(entryId, out var name, out _, out _, out _) ||
             references.PhysicalMethodTypeParametersInPhysicalFrame(id) is not { } parameters ||
-            references.ProjectedMethod(entryId) is not { } plan) return null;
+            references.ProjectedMethod(entryId, id) is not { } plan) return null;
         return referencedEntries[id] = new(name, plan, parameters, references.NullableMethodFrame(plan.RepresentationDeclaration ?? id),
             plan.AddressOperands.Length == 0 && plan.NativeIndices.Length == 0 ? [] : references.SelectedPhysicalMethod(id).GetParameters()
                 .Select(references.DeclarationSignatureSlot).ToArray());
@@ -1394,7 +1437,8 @@ sealed partial class ProjectedCallableEntries
         bool Declares(TypeNode argument, TypeNode bound) => argument is TypeNode.Tv v
             && (v.Scope == "method" ? methodScope : ownerScope).Parameters is { } parameters
             && v.I < parameters.Length && parameters[v.I].Constraints.OrEmpty().Contains(bound);
-        var related = target.Plan.CloseRelated(actual, ownerArgs, methodScope.NativePlan, node.ClosedNativeConstructionViews, references);
+        var related = target.Plan.CloseRelated(actual, ownerArgs, methodScope.NativePlan, node.ClosedNativeConstructionViews,
+            references, target.Plan.RelatedArguments.Length == 0 ? null : classHierarchy.Value);
         var native = target.Plan.RelatedArguments.Length != 0 && node.ClosedNativeConstructionViews is { } closed
             ? target.Plan.ClosedNativeArguments(closed, references, classHierarchy.Value) : null;
         var application = target.Plan.Close(actual, ownerArgs, node.MethodWitnessFacts.OrEmpty(),

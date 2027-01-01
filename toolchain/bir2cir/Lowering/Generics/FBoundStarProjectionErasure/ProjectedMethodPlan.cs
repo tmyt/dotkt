@@ -8,6 +8,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
 {
     internal int[] NativeIndices { get; init; } = [];
     internal int[] RelatedArguments { get; init; } = [];
+    internal MemberLocationUse[] LocationUses { get; init; } = [];
     internal sealed record RelatedUse(TypeNode.Fqn Source, TypeNode.Fqn Physical);
     internal sealed record NativeCrossing(TypeNode[] Arguments, TypeNode Result);
     internal RelatedUse[] RelatedUses { get; init; } = [];
@@ -83,7 +84,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
     // In an imported entry the selected MethodDef already owns the open
     // construction. Only the links from its supplemental formals to the
     // declaration's primary formals are Kotlin metadata.
-    internal ProjectedMethodPlan WithRelatedSignature(TypeNode[] parameters, TypeNode result)
+    internal ProjectedMethodPlan WithRelatedSignature(TypeNode[] parameters, TypeNode result, TypeNode[] source)
     {
         var uses = new List<RelatedUse>();
         foreach (var type in parameters.Append(result))
@@ -98,23 +99,41 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
                 })).ToArray() };
                 if (!uses.Any(use => use.Physical == physical)) uses.Add(new(source, physical));
             });
+        foreach (var link in LocationUses)
+        {
+            var original = Constructions(source[link.Operand])[link.Construction];
+            uses.Add(new(original, original with { Args = link.Parameters
+                .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray() }));
+        }
         return this with { RelatedUses = uses.ToArray() };
+    }
+
+    static List<TypeNode.Fqn> Constructions(TypeNode type)
+    {
+        var result = new List<TypeNode.Fqn>();
+        BirGraphNameFields.VisitTypeNodes(type, t => {
+            if (t is TypeNode.Fqn { Args.Length: > 0 } f) result.Add(f);
+        });
+        return result;
     }
 
     // An open body either constructs a related use with its linked arguments
     // or uses the ordinary frame. Closed uses have already been selected
     // together, using the construction rule before Kotlin value erasure.
     internal TypeNode[] CloseRelated(TypeNode[] actual, TypeNode[] owner, ProjectedMethodPlan lexical,
-        RelatedUse[] closedUses, ReferenceMetadataIndex references)
+        RelatedUse[] closedUses, ReferenceMetadataIndex references, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy)
     {
         if (RelatedArguments.Length == 0) return [];
         var choices = new TypeNode[RelatedArguments.Length];
         foreach (var use in RelatedUses)
         {
             var selected = closedUses?.FirstOrDefault(shape => SameApplication(use.Source, shape.Source, references))?.Physical;
+            // Substitution may turn a dependent pair B : A into X : X.
+            // Ask for the caller's actual construction, including its ordinary
+            // material slots when there is no longer a relation to prove.
             if (selected == null && lexical != null)
-                selected = lexical.DependentNativeUse((TypeNode.Fqn)FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(
-                    use.Source, owner, actual), references);
+                selected = (TypeNode.Fqn)lexical.NativeUse(FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(
+                    use.Source, owner, actual), references, hierarchy);
             if (selected == null) continue;
             for (var i = 0; i < use.Physical.Args.Length; i++)
                 if (use.Physical.Args[i] is TypeNode.Tv v && IsRelated(v.I))
@@ -162,9 +181,10 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
             for (var i = 0; i < formal.Args.Length; i++)
             {
                 var row = ((TypeNode.Tv)formal.Args[i]).I;
-                if (exact[row] != null && exact[row] != selected.Args[i])
-                    throw new InvalidOperationException("The selected native invocation cannot consume distinct related argument groups");
-                exact[row] = selected.Args[i];
+                // Independent open rows need not be the same variable in the
+                // caller. The fixed MethodSpec binds one argument per formal;
+                // its closed parameter types check *all* operands on entry.
+                exact[row] ??= selected.Args[i];
             }
         }
         // This crossing applies only when the selected invariant application
@@ -368,6 +388,36 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
             addresses.Add(i);
             formals.Add(new BirTypeParameter { Name = "$location$" + i });
         }
+        // A field's actual address may be object& even when its value has a
+        // dependent native type. Retain the location row. Link only groups
+        // absent from the projected signature to the original operand.
+        MemberLocationUse[] LocationLinks()
+        {
+            if (addresses.Count == 0 || relatedUses.Count == 0) return [];
+            var hidden = relatedUses.ToList();
+            void Visible(TypeNode type)
+            {
+                if (type == null) return;
+                foreach (var f in Constructions(type))
+                    hidden.RemoveAll(u => SameApplication(u.Source, f, references));
+            }
+            Visible(result);
+            for (int i = 0; i < operands.Length; i++)
+                if (!addresses.Contains(i)) Visible(operands[i].DelegateRestorationType ?? operands[i].Type.OrDefault());
+            var links = new List<MemberLocationUse>();
+            foreach (var i in addresses)
+            {
+                var applications = Constructions(operands[i].Type.Value);
+                for (int j = 0; j < applications.Count; j++)
+                {
+                    var use = hidden.Find(u => SameApplication(u.Source, applications[j], references));
+                    if (use == null) continue;
+                    links.Add(new(i, j, use.Physical.Args.Cast<TypeNode.Tv>().Select(v => v.I).ToArray()));
+                    hidden.Remove(use);
+                }
+            }
+            return links.ToArray();
+        }
         // A weak virtual slot can be implemented by either a value or a
         // reference-constrained receiver. Only the latter needs a separate
         // class proof when the material row itself does not already supply it.
@@ -381,6 +431,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
                 formals.Add(new BirTypeParameter { Name = prefix + i });
         return new(formals.ToArray(), facets, addresses.ToArray()) {
             NativeIndices = indices, RelatedArguments = relatedArguments.ToArray(), RelatedUses = relatedUses.ToArray(),
+            LocationUses = LocationLinks(),
             ReferenceIndices = referenceIndices,
             ReferenceStorage = referenceIndices.Select(i => representations.Variable(
                 new TypeNode.Tv("method", representations.PhysicalSlot(i).SourceIndex), NullableRepresentationFrame.Role.Storage).I).ToArray()

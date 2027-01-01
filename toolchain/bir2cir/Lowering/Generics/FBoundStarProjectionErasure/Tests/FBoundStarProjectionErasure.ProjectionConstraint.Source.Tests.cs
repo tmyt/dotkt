@@ -146,19 +146,27 @@ static partial class FBoundStarProjectionErasure
         Need(projection.StorageFrame("FBounded") == null,
             "a source class bound already projected to a CLR interface does not require separate storage");
         TypeNode.Fqn Applied(string name) => new("Intersection", [new TypeNode.Fqn(name, [new TypeNode.Star()])]);
+        TypeNode View(string name) => new TypeNode.Fqn(context.Owners[name].ErasedName);
         var implementationParameters = layout.Declare();
         Need(implementationParameters.Length == 2 && implementationParameters[0].Constraints.Value.SequenceEqual([rootBound])
             && implementationParameters[1].Constraints.Value.SequenceEqual([ifaceBound])
-            && intersection.TypeParams.Value[0].Constraints.Value.Length == 2
-            && projection.ProjectedConstructorArguments(projection.SelectPhysicalClassApplication(Applied("DirectLeaf")), layout.Constructor(0))
-                .SequenceEqual([rootBound, ifaceBound])
-            && projection.ProjectedConstructorArguments(projection.SelectPhysicalClassApplication(Applied("CommonLeaf")), layout.Constructor(0)) == null,
-            "the private implementation requires a separate frame without changing the exact owner");
+            && implementationParameters[1].SpecialConstraints.Value.SequenceEqual(["class"])
+            && intersection.TypeParams.Value is [var exactParameter]
+            && exactParameter.Constraints.Value.SequenceEqual([rootBound, ifaceBound]),
+            "the private implementation reserves a reference material row without changing the exact owner");
+        var constructor = layout.Constructor(0);
+        foreach (var (name, nominal) in new[] { ("DirectLeaf", rootBound), ("CommonLeaf", new TypeNode.Fqn("Both")) })
+        {
+            // Even when the nominal argument itself satisfies both bounds, it
+            // does not identify the actual material value of this construction.
+            var actual = projection.ProjectedConstructorArguments(projection.SelectPhysicalClassApplication(Applied(name)), constructor);
+            Need(actual != null && actual.SequenceEqual([nominal, View(name)]),
+                $"{name}: preserve both the nominal witness and the selected material argument (got {string.Join(", ", (actual ?? []).Select(t => TypeNode.ToJson(t)))})");
+        }
         var partlyProven = new TypeNode.Fqn("TwoIntersections", [Applied("DirectLeaf").Args[0], Applied("Unmarked").Args[0]]);
         Need(projection.ProjectedConstructorArguments(projection.SelectPhysicalClassApplication(partlyProven),
                 projection.StorageFrame(partlyProven.Name).Constructor(0)) == null,
             "one proven intersection cannot authorize splitting another parameter with a missing interface");
-        TypeNode View(string name) => new TypeNode.Fqn(context.Owners[name].ErasedName);
         FunctionRewriteTests.Check("F-bound rewrite", type => projection.Rewrite(type));
         var function = new TypeNode.Fn(false, variable, new TypeNode[] { variable }, null, "System.Func");
         Need(projection.Rewrite(new TypeNode.Mod(false, new TypeNode.Star(), function)) is

@@ -9,23 +9,25 @@ sealed partial class ProjectedCallableEntries
     // override. The optional implementation closes over the Kotlin proofs;
     // a CLR implementer never has to supply or reconstruct them.
     sealed record Customization(IBirTypeDeclaration Owner, BirFunctionDeclaration Projected, string Id, string Name,
-        TypeNode.Tv[] Material, BirTypeParameter[] CoreParameters, TypeNode.Tv[] Arguments, TypeNode.Tv Result,
+        TypeNode.Tv[] Material, BirTypeParameter[] CoreParameters, TypeNode[] Arguments, TypeNode Result,
         BirFunctionDeclaration Ordinary = null, TypeNode[] ExactArguments = null);
 
-    // When no value position depends on the method arguments there is no
-    // conversion at the override boundary. Reuse the ordinary CLR virtual
-    // slot if the projected caller can prove every one of its constraints.
-    void PlanOrdinaryOverride(IBirTypeDeclaration owner, BirFunctionDeclaration exact, BirFunctionDeclaration surface)
+    // Prefer the ordinary CLR virtual when the selected projected arguments
+    // prove its constraints, including the material types of its value slots.
+    void PlanOrdinaryOverride(IBirTypeDeclaration owner, BirFunctionDeclaration exact, BirFunctionDeclaration surface, bool available)
     {
+        if (!available)
+        {
+            blockedOrdinarySurfaces.Add((owner, exact, surface));
+            return;
+        }
         var source = exact.RoundtripDeclarationIdentity.Value.DeclarationId.Value;
         var entry = entries[source];
-        var frame = entry.Representations;
         var plan = entry.Plan;
         if (exact.OwnerDependentSourceSlots is { Count: > 0 } || plan.Facets.Length != 0 ||
-            plan.AddressOperands.Length != 0 || plan.ReferenceIndices.Length != 0 || plan.RelatedArguments.Length != 0
-            || plan.NativeIndices.Length == 0) return;
-        var ordinary = Enumerable.Range(0, frame.SourceArity)
-            .Select(i => new TypeNode.Tv("method", frame.SourcePosition(i))).ToArray();
+            plan.AddressOperands.Length != 0 || plan.RelatedArguments.Length != 0 || plan.NativeIndices.Length == 0)
+            return;
+        var ordinary = OrdinaryDispatchArguments(entry, surface.Params.Value.Select(p => p.Type.Value), surface.Ret.Value);
         for (int i = 0; i < ordinary.Length; ++i)
         {
             var row = plan.Parameters[ordinary[i].I];
@@ -35,16 +37,60 @@ sealed partial class ProjectedCallableEntries
                     Proves(proof, FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(bound, [], ordinary))))) return;
         }
         var projected = localSlots[source].Projected.Method;
-        var exactArguments = ExactFacadeArguments(exact, plan).Select(t =>
-            CapturedGenericInvocation.Map(t, row => row.Scope == "method"
-                ? new TypeNode.Tv("method", frame.PhysicalSlot(row.I).SourceIndex) : row)).ToArray();
-        customizations.Add(entry.LocalDefinition, new(owner, projected, EntryId(source), exact.Name.Value,
-            ordinary, surface.TypeParams.Value, [], null, surface, exactArguments));
+        customizations[entry.LocalDefinition] = new(owner, projected, EntryId(source), exact.Name.Value,
+            ordinary, surface.TypeParams.Value, [], null, surface, OrdinaryProjectedArguments(entry));
+    }
+
+    // The ordinary CLR slot gets the argument that satisfies its direct
+    // constraint. In a value position or for a value-capable independent
+    // binder this must be the material argument, not another witness.
+    static TypeNode.Tv[] OrdinaryDispatchArguments(Entry entry, IEnumerable<TypeNode> parameters, TypeNode result)
+    {
+        var frame = entry.Representations;
+        var plan = entry.Plan;
+        var valueSlots = parameters.Append(result).Select(SignatureValueTypes.Of).OfType<TypeNode.Tv>()
+            .Where(v => v.Scope == "method").Select(v => v.I).ToHashSet();
+        return Enumerable.Range(0, frame.SourceArity).Select(i => {
+            var primary = new TypeNode.Tv("method", frame.SourcePosition(i));
+            return valueSlots.Contains(i) || plan.ReferenceIndices.Contains(primary.I)
+                ? (TypeNode.Tv)plan.NativeArgument(primary) : primary;
+        }).ToArray();
+    }
+
+    // In the other direction the caller supplies one exact CLR type per
+    // source binder. Close all projected formals, including weak witnesses.
+    static TypeNode[] OrdinaryProjectedArguments(Entry entry)
+    {
+        var plan = entry.Plan;
+        var primary = Enumerable.Range(0, plan.PrimaryArity).Select(i =>
+            (TypeNode)new TypeNode.Tv("method", entry.Representations.PhysicalSlot(i).SourceIndex)).ToArray();
+        return ExactFacadeArguments(plan, primary, []);
     }
 
     readonly Dictionary<MethodDefinitionIdentity, Customization> customizations = new();
+    readonly List<(IBirTypeDeclaration Owner, BirFunctionDeclaration Exact, BirFunctionDeclaration Surface)>
+        blockedOrdinarySurfaces = [];
     readonly List<(IBirTypeDeclaration Owner, BirFunctionDeclaration Target, BirMethodImpl Slot)>
         customizationForwarders = [];
+
+    void CheckInheritedOrdinarySurfaces()
+    {
+        bool RequiresOrdinarySurface(string id)
+        {
+            if (localSlots.TryGetValue(id, out var local))
+                return !local.Projected.IsInterface
+                    && customizations.GetValueOrDefault(RuntimeMethodDefinitions.IdentityOf(local.Projected.Method))?.Ordinary != null;
+            return TryReferencedOverrideSlot(references, id, out _, out var referenced) && !referenced.IsInterface
+                && references.GeneratedMember(referenced.RequireReference(), MethodRole.ClrVirtual) != null;
+        }
+        foreach (var (owner, exact, surface) in blockedOrdinarySurfaces)
+            // An optional C# call facade may be omitted. A class override
+            // cannot: leaving the ancestor's slot open breaks CLR dispatch.
+            if (exact.SelectedGenericOverrides?.Any(RequiresOrdinarySurface) == true)
+                throw new InvalidOperationException($"CLR signature collision at '{owner.Name.Value}.{surface.Name.Value}' " +
+                    $"(generic arity {surface.TypeParams.Value.Length}): this signature implements an inherited CLR virtual. " +
+                    "Assign a distinct @ClrName to the conflicting declaration.");
+    }
 
     void PlanCustomization(IBirTypeDeclaration owner, BirFunctionDeclaration exact, BirFunctionDeclaration projected,
         Entry entry, string id)
@@ -54,25 +100,38 @@ sealed partial class ProjectedCallableEntries
         // of constraints at every edge, not one overrideable material T.
         if (exact.OwnerDependentSourceSlots is { Count: > 0 } || exact.Static.OrDefault()
             || exact.RoundtripDeclarationIdentity.OrDefault()?.DeclarationSemanticSignature.OrDefault() is not { } signature
-            || entry.Representations is not { } representations || entry.Plan.NativeIndices.Length == 0
+            || entry.Representations == null || entry.Plan.NativeIndices.Length == 0
             || signature.Parameters.Count > BirTypeLowering.CanonicalDelegateMaxArity
-            || signature.Parameters.Count != projected.Params.OrEmpty().Length
-            || signature.Return is not TypeNode.Tv { Scope: "method" } result
-            || signature.Parameters.Any(p => p is not TypeNode.Tv { Scope: "method" })
-            || projected.Params.OrEmpty().Any(p => !Erased(p.Type.Value)) || !Erased(projected.Ret.Value))
+            || signature.Parameters.Count != projected.Params.OrEmpty().Length)
             return;
+        // A callback carries an unchanged physical scalar, or the material
+        // value of one erased method binder. Other shapes need their own
+        // representation proof and do not enter the scalar dispatch family.
+        TypeNode Slot(TypeNode logical, TypeNode physical) => logical is TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true }
+            ? Erased(physical) ? logical : null
+            : ClrGenericScalarFacades.ConcreteScalar(logical) && ClrGenericScalarFacades.ConcreteScalar(physical)
+                && FieldLegality.Classify(physical, references.IsByRefLikeFqn, out _) == FieldRejection.None ? physical : null;
+        var arguments = signature.Parameters.Zip(projected.Params.Value, (logical, parameter) => Slot(logical, parameter.Type.Value)).ToArray();
+        var result = Slot(signature.Return, projected.Ret.Value);
+        if (result == null || arguments.Any(a => a == null)) return;
         var material = MaterialArguments(entry);
+        if (!arguments.Append(result).OfType<TypeNode.Tv>().Any()) return;
         if (material.Any(variable => variable.I < entry.Plan.PrimaryArity
             || !projected.TypeParams.Value[variable.I].SpecialConstraints.OrEmpty().Contains("class"))) return;
-        // Preserve only the actual constraints of the material rows and
-        // explicitly rebind references between them into the shorter frame.
-        // A reference to a private proof is not a constraint on the CLR T.
+        // The callback closes over the full projected frame. The core only
+        // needs the declared bounds that also hold on the material row.
+        // In particular, an interface inherited through the nominal base
+        // is storage evidence, not a new obligation on a C# implementer.
         var indices = material.Select((row, i) => (row.I, Target: new TypeNode.Tv("method", i)))
             .ToDictionary(pair => pair.I, pair => pair.Target);
         var parameters = new BirTypeParameter[material.Length];
         for (var i = 0; i < parameters.Length; i++)
         {
             var full = projected.TypeParams.Value[material[i].I];
+            var primary = entry.Representations.SourcePosition(i);
+            var declared = entry.Plan.Parameters[primary].Constraints.OrEmpty()
+                .Concat(entry.Plan.Facets.Where(f => f.OwnerIndex == primary).Select(f => f.Bound))
+                .Select(bound => CapturedGenericInvocation.Map(bound, entry.Plan.NativeArgument));
             bool closed = true;
             TypeNode Rebase(TypeNode.Tv row)
             {
@@ -83,12 +142,13 @@ sealed partial class ProjectedCallableEntries
             }
             parameters[i] = new BirTypeParameter {
                 Name = "T" + i, SpecialConstraints = full.SpecialConstraints,
-                Constraints = full.Constraints.OrEmpty().Select(c => CapturedGenericInvocation.Map(c, Rebase)).ToArray(),
+                Constraints = full.Constraints.OrEmpty().Intersect(declared)
+                    .Select(c => CapturedGenericInvocation.Map(c, Rebase)).ToArray(),
             };
             if (!closed) return;
         }
         customizations.Add(RuntimeMethodDefinitions.IdentityOf(projected), new(owner, projected, EntryId(id), exact.Name.Value,
-            material, parameters, signature.Parameters.Cast<TypeNode.Tv>().ToArray(), result));
+            material, parameters, arguments, result));
         bool Erased(TypeNode type) => SignatureValueTypes.Of(type) is TypeNode.Fqn { Name: "object" or "System.Object",
             LocalDefinition: not true, ProducerRelative: not true } root
             && FBoundStarProjectionErasure.IsReferenceRoot(root, references, physicalTypes: true);
@@ -102,7 +162,7 @@ sealed partial class ProjectedCallableEntries
     sealed record CustomizationMethods(BirFunctionDeclaration Core,
         BirFunctionDeclaration Adapter, BirFunctionDeclaration Body);
 
-    CustomizationMethods DeclareCustomization(Customization plan)
+    CustomizationMethods DeclareCustomization(BirFileDeclaration file, Customization plan)
     {
         var (owner, projected, id, name, material, rows, arguments, result, ordinary, _) = plan;
         var abstractSource = projected.Abstract.OrDefault();
@@ -136,10 +196,11 @@ sealed partial class ProjectedCallableEntries
         {
             var continuation = BirTypeLowering.SelectedDelegateCarrier(result, arguments, references);
             var callback = new BirParameter { Name = "implementation", Type = continuation, Binding = new BirLocalBinding() };
-            if (abstractSource)
-                callback.Attrs = new[] { RoundtripMetadata.NullableAttribute(
-                    Enumerable.Repeat(1, arguments.Length + 1).Prepend(2).ToArray()) };
-            core = Add(name + "Core", result, arguments.Select(Arg).Append(callback).ToArray(), rows, MethodRole.ClrMaterialVirtual, true);
+            if (abstractSource && NullableFlags.ComputeValues(new TypeNode.Nullable(continuation),
+                type => references.IsValueType(type) || kinds.GetValueOrDefault(type.Name) is "struct" or "enum",
+                NullableFlags.Convention.ClrSignature) is { } flags)
+                callback.Attrs = new[] { RoundtripMetadata.NullableAttribute(flags) };
+            core = Add(MaterialCoreName(name), result, arguments.Select(Arg).Append(callback).ToArray(), rows, MethodRole.ClrMaterialVirtual, true);
         }
         else
         {
@@ -158,10 +219,14 @@ sealed partial class ProjectedCallableEntries
             body.HostedSourceOrigin = projected.HostedSourceOrigin;
             HostedDefinitionOrigins.Forward(projected);
             if (ordinary == null)
-                adapter = Add(projected.Name.Value + "$invoke", material[result.I],
-                    arguments.Select(t => material[t.I]).Select(Arg).ToArray(), full, null, false);
+            {
+                TypeNode Close(TypeNode type) => CapturedGenericInvocation.Map(type,
+                    row => row.Scope == "method" ? material[row.I] : row);
+                adapter = Add(projected.Name.Value + "$invoke", Close(result),
+                    arguments.Select(Close).Select(Arg).ToArray(), full, null, false);
+            }
             else if (!referenceBuild)
-                ordinary.Body = ForwardBody(owner, ordinary, body, plan.ExactArguments);
+                ordinary.Body = ClrGenericScalarFacades.ForwardOrdinarySlot(file, owner, ordinary, body, plan.ExactArguments, references);
         }
         foreach (var parameter in projected.Params.Value) parameter.Binding = new BirLocalBinding();
         owner.Methods = methods.ToArray();
@@ -170,7 +235,10 @@ sealed partial class ProjectedCallableEntries
 
     void PublishCustomizations(BirFileDeclaration[] files, HashSet<string> emittedTypes)
     {
-        var methods = customizations.ToDictionary(p => p.Key, p => DeclareCustomization(p.Value));
+        CheckInheritedOrdinarySurfaces();
+        var filesByOwner = files.SelectMany(file => file.Types.OrEmpty().Select(type => (file, type)))
+            .ToDictionary(pair => pair.type, pair => pair.file, ReferenceEqualityComparer.Instance);
+        var methods = customizations.ToDictionary(p => p.Key, p => DeclareCustomization(filesByOwner[p.Value.Owner], p.Value));
         BirMethodImpl Slot(BirMethodImpl edge)
         {
             var result = new BirMethodImpl { Owner = edge.Owner };
@@ -199,8 +267,6 @@ sealed partial class ProjectedCallableEntries
             else return null;
             return result;
         }
-        var filesByOwner = files.SelectMany(file => file.Types.OrEmpty().Select(type => (file, type)))
-            .ToDictionary(pair => pair.type, pair => pair.file, ReferenceEqualityComparer.Instance);
         foreach (var (definition, plan) in customizations)
         {
             var projected = plan.Projected;
