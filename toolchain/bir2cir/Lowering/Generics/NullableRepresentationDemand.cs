@@ -21,6 +21,12 @@ static partial class NullableRepresentationDemand
         public HashSet<int> Type => For("type", RepresentationRole.Nullable);
         public HashSet<int> Method => For("method", RepresentationRole.Nullable);
         public int Count => _indices.Values.Sum(indices => indices.Count);
+        internal bool OwnerNullableOnly => Count == Type.Count;
+
+        internal void CopyTo(Variables destination)
+        {
+            foreach (var (key, indices) in _indices) destination._indices[key].UnionWith(indices);
+        }
 
         public HashSet<int> For(string scope, RepresentationRole role) => _indices.TryGetValue((scope, role), out var indices)
             ? indices : throw new InvalidOperationException("Unknown representation demand scope or role");
