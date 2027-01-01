@@ -32,7 +32,9 @@ def contains_row(owner):
                                     sys.argv[3], owner, "contains"], text=True).strip()
 
 
-implementation = contains_row("kotlin.collections.AbstractCollection`2")
+# The stdlib reference TypeDef has one generic parameter. Compare the
+# frontend's selected operand to that exact PE row, not to a logical name.
+implementation = contains_row("kotlin.collections.AbstractCollection`1")
 contract = contains_row("kotlin.collections.Collection`1")
 for target in source_calls:
     # The selected implementation is not an override edge to itself.

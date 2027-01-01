@@ -217,6 +217,10 @@ sealed partial class ProjectedCallableEntries
                 new BirParameter { Name = p.Name, Binding = p.Binding, Type = p.Type }).ToArray(), full, MethodRole.KotlinBase, false);
             body.Body = projected.Body;
             body.HostedSourceOrigin = projected.HostedSourceOrigin;
+            // The CLR link targets the projected slot. The edit session
+            // instead tracks the authored body through both moves.
+            if (body.HostedSourceOrigin is { Kind: BirDefinitionOriginKind.Declaration, OwnsBody: true } source)
+                body.HostedGeneratedOrigin = (source.SourceId, MethodRole.KotlinBase.ToString());
             HostedDefinitionOrigins.Forward(projected);
             if (ordinary == null)
             {
