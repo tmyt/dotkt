@@ -133,7 +133,7 @@ static partial class ClrMemberResolution
 
             var pointer = new TypeNode.FnPtr(0, 0, 1, ownerVariable, [methodVariable]);
             var pointerParameter = pointer with { Ret = methodVariable, Params = [integer] };
-            Need(TypeNodeDataEquality.Equal(PhysicalReferencedDelegateSlot(pointer, [methodVariable], [integer]), pointerParameter),
+            Need(TypeNodeDataEquality.Equal(CloseDelegateArgumentSlot(pointer, [methodVariable], [integer]), pointerParameter),
                 "a referenced delegate's selected open slot did not retain the caller frame");
             Console.WriteLine("[source local delegate targets] IDs, exact frames, function identity, slots and clock: OK");
         }
