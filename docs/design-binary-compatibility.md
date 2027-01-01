@@ -254,9 +254,10 @@ resolution rules, including references through derived types. A new member
 can intercept such a reference even if the old base declaration still exists.
 
 For generated names, stdlib and irreducible semantic-only keys specify a versioned
-canonical grammar, independent of the current [BIR-derived ID](../toolchain/kotc/src/main/kotlin/kotc/backend/BirEmitter.kt).
+canonical grammar, independent of BIR serialization. For source callables see
+[the positional V1 grammar](../toolchain/kotc/src/main/kotlin/kotc/backend/SourceCallableKey.kt).
 Use a scoped declaration path and kind, binder counts and positions, receiver
-kinds, ordered semantic argument and result types (including nullability,
+kinds, ordinary versus vararg parameters, ordered semantic argument and result types (including nullability,
 projections, function kind, context and byref roles), and any actual overload
 discriminator. Distinguish owner `!i` and method `!!i`. A synthetic key derives
 from its owning exported key + defined role + semantic slot, never traversal
@@ -330,6 +331,9 @@ fixed by making the final emitter search harder.
 5. Keep exact `.links` MVID checks. Keys for aliases/intrinsics and callable
    equality must survive rebuilding and reordering the stdlib. Keep compile-only
    selections in the private index even where the runtime has no row.
+   The [V1 member key](architecture.md#standard-library-artifacts) must not depend on
+   a compiler graph serializer. A lifted or generated role that escapes needs
+   a stable owner and role, not the producer's source coordinates.
    Never use a producer's private KLIB, link file or SDK cache as the solution.
 
 ## 3. Make the published shape independent of the implementation
