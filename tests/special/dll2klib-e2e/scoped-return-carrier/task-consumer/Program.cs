@@ -28,7 +28,21 @@ await CheckCompletion("interface", callback => throughInterface.complete<Complet
 await CheckCompletion("class", callback => throughClass.complete<CompletionLeaf>(leaf, callback));
 
 int sinkPauses = 0;
-var sink = (CompletionSink<CompletionRoot>)ConsumerKt.completionSink(leaf);
+CompletionSink<CompletionRoot> sink = ConsumerKt.completionSink(leaf);
+CompletionSink<CompletionRoot> retained = ConsumerKt.retainCompletionSink(sink);
+Func<CompletionSink<CompletionRoot>, CompletionSink<CompletionRoot>> retain = ConsumerKt.retainCompletionSink;
+var queue = new System.Collections.Generic.Queue<CompletionRoot>();
+CompletionSink<CompletionRoot> queued = ConsumerKt.enqueueSink(sink, queue);
+CompletionSink<CompletionRoot>? optional = ConsumerKt.optionalSink(sink);
+if (retain.Method.GetParameters()[0].ParameterType != typeof(CompletionSink<CompletionRoot>)
+    || !ReferenceEquals(sink, retained) || !ReferenceEquals(sink, optional) || ConsumerKt.optionalSink(null) != null
+    || !ReferenceEquals(sink, queued) || queue.Dequeue() is not CompletionLeaf)
+    throw new InvalidOperationException("The typed Kotlin boundary must preserve the original sink");
+var registry = new SinkRegistry(ConsumerKt.completionSink(leaf));
+registry["target"] = sink;
+CompletionSink<CompletionRoot> saved = registry["target"];
+if (!ReferenceEquals(sink, saved))
+    throw new InvalidOperationException("A typed getter and a virtual setter must share one CLR indexer");
 Task fromSink = sink.accept<CompletionLeaf>(leaf, () =>
 {
     Interlocked.Increment(ref sinkPauses);
