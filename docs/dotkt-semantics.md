@@ -92,7 +92,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   with the wrong classifier throws `ClassCastException`. Nullable targets accept null.
   Calls construct a witness from a concrete source
   type and forward it when the argument is another reified parameter. The facts
-  are separate compiler-internal ABI: FIR records semantic `reified` indices and `[KotlinDotKtAbi]` carries physical
+  belong to separate parts of the Kotlin ABI: FIR records semantic `reified` indices and `[KotlinDotKtAbi]` carries physical
   witness indices across a DLL boundary; `dll2klib` restores the former and hides the latter. If the
   lexical body moves into a closure, SAM shim, suspend-lambda state machine, or lifted object, that body captures the
   same witness in its generated representation; the explicit lifted type-argument correspondence selects the source
@@ -513,7 +513,11 @@ See [Kotlin metadata and the inline ABI](design-kotlin-metadata-attributes.md).
 
 Kotlin callers invoke the continuation entry directly, including across DLLs.
 A call can complete synchronously or suspend and resume through its continuation.
-It does not allocate an intermediate Task just to await it.
+A selected Kotlin implementation does not allocate an intermediate Task
+just to await it. When virtual dispatch selects a CLR implementation of a
+[suspend core](coroutine-abi.md#owner-constrained-virtual-suspend-methods),
+the continuation entry awaits that implementation's Task with the original
+Kotlin completion.
 
 The exported CLR method starts the same computation immediately and returns
 `Task` for a declared `Unit` return or `Task<T>` for other results. A generic
@@ -3057,8 +3061,9 @@ parameterless constructor unless the emitted metadata contains a public zero-par
 **Restoring the surface is only half of consuming it.** Consuming `unwrapSlot(slot: Slot<T?>)` also closes the
 producer's physical frame: `T = String` selects `Slot<string>` and `T = Int` selects `Slot<object>`. Existing values,
 fields, managed references and constructor signatures must agree with those exact constructions. Metadata is trusted
-compiler input; older generated artifacts are unsupported and missing frame facts are not reconstructed from names,
-layout or bodies. This representation is internal ABI, not a compatibility promise to older compiler versions.
+compiler input. Preserve the meaning of published frame positions for
+[supported binaries](design-binary-compatibility.md#the-promise); never reconstruct missing frame facts
+from names, layout or bodies. The compiler's working representation of the frame is private.
 
 What this is observable as:
 

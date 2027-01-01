@@ -5,8 +5,9 @@
     <PublishAot Condition="'$(PublishAot)' == ''">true</PublishAot>
     <_ExtraTrimmerArgs Condition="'$(TestKeepDeps)' != ''">$(_ExtraTrimmerArgs) --keep-dep-attributes $(TestKeepDeps)</_ExtraTrimmerArgs>
   </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../lib/Lib.ktproj" Condition="'$(DirectStdlib)' != 'true'" />
+  <ItemGroup Condition="'$(DirectStdlib)' != 'true'">
+    <Reference Include="Lib" HintPath="../lib/bin/Release/net10.0/Lib.dll" />
+    <ProjectReference Include="../replacement/Producer.ktproj" />
   </ItemGroup>
 
   <!-- The default NativeAOT pipeline feeds the original assemblies to ILC.

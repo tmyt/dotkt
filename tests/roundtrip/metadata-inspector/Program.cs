@@ -21,16 +21,15 @@ const int IsInfixFunctionFlag = 1 << 9;
 // names. Star-projection existential association is metadata-authoritative and does not depend on this spelling.
 const string HoistedMarker = "$companion$";
 
-if (args is ["--compare-roles", var baseline, var candidate])
+if (args is [var comparison, var baseline, var candidate] && (comparison switch
+    {
+        "--compare-roles" => PublishedRoles.Mode.SameWriter,
+        "--compare-published-roles" => PublishedRoles.Mode.IndependentWriters,
+        "--compare-invocation-plans" => PublishedRoles.Mode.InvocationPlans,
+        _ => (PublishedRoles.Mode?)null,
+    }) is { } mode)
 {
-    PublishedRoles.Compare(baseline, candidate);
-    return;
-}
-
-// Separate producer builds do not share FIR site ordinals.
-if (args is ["--compare-invocation-plans", var oldPlanImage, var newPlanImage])
-{
-    PublishedRoles.Compare(oldPlanImage, newPlanImage, invocationOnly: true);
+    PublishedRoles.Compare(baseline, candidate, mode);
     return;
 }
 

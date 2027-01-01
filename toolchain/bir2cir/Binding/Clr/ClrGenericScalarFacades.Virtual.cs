@@ -321,6 +321,20 @@ sealed partial class ClrGenericScalarFacades
         IBirStatement[] direct = SignatureValueTypes.IsVoid(kotlin.Ret.Value)
             ? [new BirExpressionStatement { Expr = exact }, new BirReturn()]
             : [new BirReturn { Value = exact }];
+        var same = SameImplementation(owner, dispatch, expected, localTypes, refs, declarations);
+        return [new BirIf { Branches = new[] { new BirBranch { Cond = OptionalField<IBirExpression>.Of(same), Body = direct } } },
+            .. ReturnTyped(kotlin, expected, dispatch)];
+    }
+
+    internal static IBirExpression SameImplementation(BirFileDeclaration file, IBirTypeDeclaration type,
+        BirCallInstance dispatch, BirFunctionDeclaration expected, IReadOnlySet<string> localTypes,
+        ReferenceMetadataIndex refs, PhysicalDelegateDeclarations declarations) =>
+        SameImplementation(new Owner(file, type), dispatch, expected, localTypes, refs, declarations);
+
+    static IBirExpression SameImplementation(Owner owner, BirCallInstance dispatch,
+        BirFunctionDeclaration expected, IReadOnlySet<string> localTypes,
+        ReferenceMetadataIndex refs, PhysicalDelegateDeclarations declarations)
+    {
         var ordinary = dispatch.TypeArgs.Value;
         var signature = dispatch.Sig.Value;
         var self = owner.Self();
@@ -353,8 +367,7 @@ sealed partial class ClrGenericScalarFacades
                 Then = new BirConstant { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(true) },
                 Else = OptionalField<IBirExpression>.Of(same),
             };
-        return [new BirIf { Branches = new[] { new BirBranch { Cond = OptionalField<IBirExpression>.Of(same), Body = direct } } },
-            .. ReturnTyped(kotlin, expected, dispatch)];
+        return same;
     }
 
     static BirCallInstance TypedCall(SelectedMethod selected, BirFunctionDeclaration surface)

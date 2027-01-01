@@ -13,6 +13,8 @@ static partial class SuspendColdLowering
     static readonly TypeNode UnitTn = new TypeNode.Fqn("kotlin.Unit");
 
     static bool IsUnitTn(TypeNode t) => SignatureValueTypes.IsUnitOrVoid(t);
+    internal static bool ReturnsNonGenericTask(TypeNode result, bool nullable, bool valueReturn) =>
+        IsUnitTn(result) && !nullable && !valueReturn;
     static bool IsAnyTn(TypeNode t) => t is TypeNode.Fqn { Args: null, Name: "kotlin.Any" };
 
     const string ContinuationImplFqn = "kotlin.coroutines.clr.internal.ContinuationImpl";

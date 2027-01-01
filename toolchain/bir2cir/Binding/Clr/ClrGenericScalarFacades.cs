@@ -192,6 +192,7 @@ sealed partial class ClrGenericScalarFacades
             bool suspendInput = method.Mods.OrDefault()?.Suspend.OrDefault() == true;
             if (method.DeclarationId.OrDefault() is not string id
                 || !signatures.TryGetValue(id, out var signature)) continue;
+            if (suspendInput && IsExposed(owner.Type)) CaptureTaskInputs(id, method, signature);
             var slots = signature.Parameters.Append(signature.Return).ToArray();
             var parameters = method.TypeParams.OrEmpty();
             if (owner.Type is BirClassDefinition type && SupportsOwnerScalars(type) && !type.ClrClassAbi.OrDefault()
@@ -482,14 +483,22 @@ sealed partial class ClrGenericScalarFacades
     }
 
     internal static void AppendSplitExactCalls(BirFileDeclaration file, IBirTypeDeclaration declaration,
-        List<BirFunctionDeclaration> methods, IReadOnlyList<BirFunctionDeclaration> exactEntries,
+        List<BirFunctionDeclaration> methods,
+        IReadOnlyList<(BirFunctionDeclaration Exact, BirFunctionDeclaration TaskCaller)> exactEntries,
         ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode, TypeNode, bool> proves,
         Action<BirFunctionDeclaration, BirFunctionDeclaration, bool> planOrdinaryOverride)
     {
         var owner = new Owner(file, declaration);
-        var candidates = new List<(BirFunctionDeclaration Method, BirFunctionDeclaration Exact)>();
-        foreach (var exact in exactEntries)
+        var candidates = new List<(BirFunctionDeclaration Method, BirFunctionDeclaration VirtualSource)>();
+        foreach (var (exact, taskCaller) in exactEntries)
         {
+            // A Task caller is one-way. The core, not this optional overload,
+            // carries the virtual obligation even if another member owns the signature.
+            if (taskCaller != null)
+            {
+                candidates.Add((taskCaller, null));
+                continue;
+            }
             var visibility = exact.RoundtripCallableVisibility.OrDefault() ?? exact.Vis.OrDefault();
             if (visibility is not ("public" or "protected") && (visibility != null || declaration is not BirInterfaceDefinition)) continue;
             if (exact.RoundtripDeclarationIdentity.OrDefault() is not { } identity
@@ -520,12 +529,13 @@ sealed partial class ClrGenericScalarFacades
         {
             if (occupied.Contains(group.Key) || group.Count() != 1)
             {
-                foreach (var blocked in group) planOrdinaryOverride(blocked.Exact, blocked.Method, false);
+                foreach (var blocked in group)
+                    if (blocked.VirtualSource != null) planOrdinaryOverride(blocked.VirtualSource, blocked.Method, false);
                 continue;
             }
             var (method, exact) = group.Single();
             methods.Add(method);
-            planOrdinaryOverride(exact, method, true);
+            if (exact != null) planOrdinaryOverride(exact, method, true);
         }
     }
 

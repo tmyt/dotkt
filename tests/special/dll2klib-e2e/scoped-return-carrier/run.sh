@@ -71,7 +71,8 @@ verify_scoped_return_carrier() (
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --cir-format=json --compile-refs "$refs" "$out/consumer-bir/"*.bir.json
     assert_framework_types "$(jq -cn --argjson names "$cancellation" '$names + ["System.Runtime.CompilerServices.TaskAwaiter`1"]')" "$out/consumer-cir/"*.cir.json
     jq -e '
-        [.. | objects | select(.k? == "clrInstance" and .method? == "GetAwaiter")]
+        [.methods[] | select(.entryPoint == true)
+            | .. | objects | select(.k? == "clrInstance" and .method? == "GetAwaiter")]
         | length == 1 and (.[0]
             | .memberRef.declaringType.args as $arguments
             | .memberRef.assembly == "System.Runtime"
