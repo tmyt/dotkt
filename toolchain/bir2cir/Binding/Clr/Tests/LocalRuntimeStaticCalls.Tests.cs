@@ -1,3 +1,7 @@
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -6,6 +10,7 @@ static partial class LocalRuntimeStaticCalls
 {
     internal static void SelfTest()
     {
+        PublishedModifiedSignatureSelfTest();
         var value = new TypeNode.Fqn("System.Object");
         var count = new TypeNode.Fqn("System.Int32");
         BirFunctionDeclaration Helper(TypeNode returns) => new() {
@@ -114,5 +119,61 @@ static partial class LocalRuntimeStaticCalls
         catch (InvalidOperationException ex) when (ex.Message.Contains("resolves to 0 declarations", StringComparison.Ordinal))
         { return; }
         throw new InvalidOperationException("Missing runtime declaration was replaced by a namesake");
+    }
+
+    static void PublishedModifiedSignatureSelfTest()
+    {
+        var scratch = Directory.CreateTempSubdirectory("dotkt-published-modifier-");
+        try
+        {
+            const string assemblyName = "ModifiedRuntime", typeName = "NativeRuntime";
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(assemblyName), typeof(object).Assembly);
+            var type = assembly.DefineDynamicModule(assemblyName).DefineType(typeName, TypeAttributes.Public);
+            const MethodAttributes flags = MethodAttributes.Public | MethodAttributes.Static;
+            var array = typeof(int[]);
+            var parameter = array.MakeByRefType();
+            var modified = type.DefineMethod("Read", flags);
+            modified.SetSignature(typeof(int), null, null, [parameter], [[typeof(InAttribute)]], [[typeof(IsConst)]]);
+            var sameShape = type.DefineMethod("Read", flags, typeof(int), [parameter]);
+            foreach (var method in new[] { modified, sameShape })
+            {
+                var il = method.GetILGenerator();
+                il.Emit(OpCodes.Ldc_I4_1);
+                il.Emit(OpCodes.Ret);
+            }
+            type.CreateType();
+            var path = Path.Combine(scratch.FullName, assemblyName + ".dll");
+            assembly.Save(path);
+
+            using var references = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, path]);
+            var owner = references.ResolveRefTypeIn(typeName, assemblyName);
+            var selected = owner.GetMethods().Single(method => method.Name == "Read" &&
+                method.GetParameters().Single().GetOptionalCustomModifiers().Length != 0);
+            var exact = ClrMemberReferences.MetadataDeclaration(references, selected, ReferenceMetadataIndex.ClrDefinitionType(owner));
+            var signature = exact.ParameterTypes.Single();
+            if (signature is not TypeNode.Mod { Of: TypeNode.Mod { Of: TypeNode.ByRef { Of: TypeNode.Array } } })
+                throw new InvalidOperationException("Published signature test requires a real nested required/optional signature");
+
+            var argument = new BirParameter { Name = "values", Type = SignatureValueTypes.Of(signature) };
+            var call = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn(typeName) { Assembly = assemblyName })
+                    .Bound(BirMemberReference.FromPhysical(exact)),
+                Method = exact.Name, Ret = exact.ReturnType, Sig = new[] { argument.Type.Value },
+                Args = new IBirExpression[] { new BirLocal { Binding = argument.Binding } },
+            };
+            var payload = new BirInlinePayload { Params = new[] { argument }, Ret = exact.ReturnType,
+                Body = new IBirStatement[] { new BirReturn { Value = call } } };
+            var carrier = ExecutableBirCodec.Carrier(ExecutableBirCodec.EncodeInline(payload));
+            ExecutableBirCodec.LinkBodies(new BirFileDeclaration {
+                Methods = new[] { new BirFunctionDeclaration { Attrs = new[] { carrier } } },
+            }, new Dictionary<string, string>(), new DefinitionPublication(references));
+            var restored = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Content(carrier).Bytes.Value,
+                selected.Module.ModuleVersionId);
+            if (((BirReturn)restored.Body.Value.Single()).Value.Value is not BirCallStatic { MemberRef.HasValue: true } decoded
+                || TypedCirProjection.ProjectMemberReference(decoded.MemberRef.Value) != exact
+                || references.ResolveSelectedMethod(decoded.MemberRef.Value) != selected)
+                throw new InvalidOperationException("Published executable lost the exact selected CLR signature or overload");
+        }
+        finally { scratch.Delete(recursive: true); }
     }
 }
