@@ -13,7 +13,9 @@
 # Scalar transport is erased, but the inherited bridge retains the already-closed native Tuple witness on its
 # owner. Neither sweep may reinterpret its K/V arguments in the selected base declaration's frame.
 +"name":"DerivedPasser","kind":"class"
-?any(.[] | .types[] | select(.name=="DerivedPasser") | .methods[] | select(ir_matches({"params":[{"type":{"t":"fqn","name":"object"}}],"ret":{"t":"fqn","name":"object"}})) | .body[] | select(.k=="return") | .value | ir_call_operands; ir_matches({"method":"pass","args":[ir_arg(0)]}))
+# The bridge implements the selected interface signature and calls the selected base signature.
+# These carry distinct optional modifiers even though both transport object.
+?INDEX(.[] | .types[]; .name) as $t | ($t.Passer.methods[] | select(.name=="pass")) as $iface | ($t.PassBase.methods[] | select(.name=="pass")) as $base | any($t.DerivedPasser.methods[] | select(any(.clrInterfaceImpls[]?; .localMethodDefinitionSlot==$iface.localMethodDefinitionSlot)) | select([.params[].type]==[$iface.params[].type] and ir_matches({"params":[{"type":{"t":"mod","req":false,"of":{"t":"fqn","name":"object"}}}],"ret":{"t":"fqn","name":"object"}})) | .body[] | select(.k=="return") | .value | ir_call_operands; .localMethodDefinitionSlot==$base.localMethodDefinitionSlot and .sig==[$base.params[].type] and ir_matches({"method":"pass","args":[ir_arg(0)]}))
 ?any(.[] | .. | objects; ir_matches({"ownerType":{"t":"fqn","name":"PassBase","args":[{"t":"fqn","name":"System.Tuple\u00601","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":1}]}],"assembly":"System.Runtime"}]},"virtual":true,"recv":{"k":"this"},"method":"pass"}))
 ?any(.[] | .. | objects | ir_call_operands; ir_matches({"dynRet":{"t":"fqn","name":"object"},"ret":{"t":"fqn","name":"object"},"args":[ir_arg(0)]}))
 -"ret":{"t":"fqn","name":"System.Tuple","args":[{"t":"fqn","name":"Pairish","args":[{"t":"fqn","name":"System.Tuple"
