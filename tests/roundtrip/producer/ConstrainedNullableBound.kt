@@ -175,6 +175,8 @@ fun <K, A> keepNativeOwner(box: RoundtripDependentNative.Owner<K, A>): Roundtrip
 fun <A, B : A> keepNativeRelation(repeated: RoundtripDependentNative.NullableListSink<A, A>,
                                    related: RoundtripDependentNative.NullableListSink<B, A>)
     where A : PendingItems.Item, A : ResultSource.Mark = related
+fun <A, B : A> keepNullableNativeRelation(sink: Sink<B, A?>?): Any?
+    where A : PendingItems.Item, A : ResultSource.Mark = sink
 fun <A, B : A> relayNativeRelation(value: B): B where A : PendingItems.Item, A : ResultSource.Mark {
     val same = Sink<A, A>()
     val related = RoundtripDependentNative.NullableListSink<B, A>()
