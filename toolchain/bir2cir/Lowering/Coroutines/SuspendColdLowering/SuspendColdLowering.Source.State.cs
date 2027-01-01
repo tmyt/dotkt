@@ -9,6 +9,11 @@ static partial class SuspendColdLowering
     internal sealed class SourceParameter(BirGraphValue declaration)
     {
         internal BirGraphValue Declaration => declaration;
+        internal bool Outer => declaration switch {
+            BirParameter parameter => parameter.Outer.OrDefault(),
+            BirLambdaParameter parameter => parameter.Outer.OrDefault(),
+            _ => throw new InvalidOperationException("Not a suspend parameter"),
+        };
         internal string Name => declaration switch {
             BirParameter parameter => parameter.Name.OrDefault(),
             BirLambdaParameter parameter => parameter.Name.OrDefault(),

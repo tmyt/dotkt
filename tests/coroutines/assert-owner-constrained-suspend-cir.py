@@ -32,17 +32,27 @@ contracts = fixture_contracts(sys.argv[1], "DotKt.Tests.Coroutines.dll",
 
 assert not any("_ownerConstraintDispatchBounds" in node for node in objects(list(types.values())))
 
+
+def generated_from(owner, source, role):
+    generated, = (m for m in owner["methods"] if members.get(id(m), {}).get("generatedFrom") ==
+                  {"role": role, "source": source["definitionKey"]})
+    return generated
+
+
 for owner_name, source_bound in (
     ("OwnerSuspendSink", {"t": "tv", "scope": "type", "i": 0}),
     ("OwnerSuspendAnimalSink", {"t": "fqn", "name": "OwnerSuspendAnimal", "producerRelative": True}),
 ):
-    methods = {m["name"]: m for m in types[owner_name]["methods"]}
-    for name in ("render", "render$dotkt_suspend"):
-        assert methods[name]["typeParams"][0].get("constraints", []) == [], (owner_name, name)
+    owner = types[owner_name]
+    task, = (m for m in owner["methods"] if m["name"] == "render")
+    cold = generated_from(owner, task, "Continuation")
+    for method in (task, cold):
+        assert method["typeParams"][0].get("constraints", []) == [], (owner_name, method["name"])
     assert contracts[owner_name]["render"]["bounds"] == {"0": [source_bound]}, owner_name
 
 owner = types["OwnerSuspendSink"]
-cold = next(m for m in owner["methods"] if m["name"] == "render$dotkt_suspend")
+task, = (m for m in owner["methods"] if m["name"] == "render")
+cold = generated_from(owner, task, "Continuation")
 assert len(cold["typeParams"]) == 2 and cold["params"][0]["type"] == {"t": "fqn", "name": "object"}, cold
 
 
@@ -54,18 +64,21 @@ def method_arg(index):
 # Verify both frame edges; the generated state's incidental name is not an ABI.
 forward, = [n for n in objects(cold["body"]) if n.get("k") == "callInstance"]
 owner_arg = {"t": "tv", "scope": "type", "i": 0}
+implementation = generated_from(owner, cold, "ConstraintEntry")
+assert forward["localMethodDefinitionSlot"] == implementation["localMethodDefinitionSlot"]
 assert forward["virtual"] and forward["recv"] == {"k": "this"}
 assert forward["ownerType"] == {"t": "fqn", "name": owner["name"], "args": [owner_arg]}
-assert forward["typeArgs"] == [method_arg(0), method_arg(1), method_arg(0),
-                               {"t": "fqn", "name": "System.Object"}, method_arg(0), method_arg(0)]
+obj = {"t": "fqn", "name": "System.Object"}
+nominal, storage = method_arg(0), method_arg(1)
+# Ordinary nominal/storage and the material and reference choices are
+# followed by independent nominal, material and storage upper proofs.
+assert forward["typeArgs"] == [nominal, storage, nominal, obj, nominal, nominal, storage], forward
 forwarded = [operand(cold["body"], forward, arg) for arg in forward["args"]]
 assert forwarded == [{"k": "local", "operand": {"kind": "argument", "index": i}}
                      for i, _ in enumerate(cold["params"])]
-implementation, = [m for m in owner["methods"] if m["name"] == forward["method"]]
 initial, = [n for n in objects(implementation["body"])
             if n.get("k") == "callInstance" and n["method"] == "invokeSuspendInitial"]
 base = "kotlin.coroutines.clr.internal.BaseContinuationImpl"
-obj = {"t": "fqn", "name": "System.Object"}
 assert initial["memberRef"] == {
     "kind": "method", "assembly": "DotKt.Stdlib", "declaringType": {"t": "fqn", "name": base},
     "name": "invokeSuspendInitial", "genericArity": 0, "callingConvention": "instance",
@@ -84,13 +97,13 @@ assert state["args"] == [owner_arg, *(method_arg(i) for i in range(4))], state
 assert types[state["name"]]["base"]["name"] == "kotlin.coroutines.clr.internal.ContinuationImpl"
 assert construction["args"] == [{"k": "this"}, *forwarded]
 
-slots = types["OwnerSuspendSink$star"]["methods"]
+carrier = types["OwnerSuspendSink$star"]
 for name in ("render", "echo"):
     source_identity = next(m for m in owner["methods"] if m["name"] == name)["definitionKey"]
-    task_slots = [m for m in slots if members.get(id(m), {}).get("projection") == source_identity]
+    task_slots = [m for m in carrier["methods"] if members.get(id(m), {}).get("projection") == source_identity]
     assert len(task_slots) == 1, (name, task_slots)
     task = task_slots[0]
-    cold = next(m for m in slots if m["name"] == task["name"] + "$dotkt_suspend")
+    cold = generated_from(carrier, task, "Continuation")
     assert task["typeParams"] == cold["typeParams"], name
     assert len(cold["params"]) == len(task["params"]) + 1, name
     logical_result = members[id(task)]["suspendResult"]

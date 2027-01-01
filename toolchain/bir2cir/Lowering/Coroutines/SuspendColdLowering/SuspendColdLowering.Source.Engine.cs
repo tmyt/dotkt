@@ -35,7 +35,7 @@ static partial class SuspendColdLowering
                         $"bir2cir: WARNING suspend-lowering: suspend lambda '{_smType}' is not segmentable "
                         + $"({reason}) — emitting a call-time-throw SuspendLambda state machine. The lambda COMPILES; invoking it throws NotSupportedException."));
                     AllocateLambdaCaptures();
-                    foreach (var parameter in _params) Spill(parameter.Binding, parameter.Name, parameter.ValueType, RoleParam);
+                    foreach (var parameter in _params) Spill(parameter.Binding, parameter.Name, parameter.ValueType, RoleParam, outer: parameter.Outer);
                     var stub = new List<IBirStatement> { new BirExpressionStatement { Expr = ThrowOnFailure() } };
                     stub.AddRange(UnsupportedThrowBody($"{_smType}: {reason} — this suspend lambda is not supported by bir2cir's cold-lowering."));
                     types.Add(SmTypeLambda(stub.ToArray()));
@@ -77,7 +77,7 @@ static partial class SuspendColdLowering
             _stateField = AllocateField(StateLabelField, IntTn, RoleMachinery);
             if (_isMember) _receiverField = AllocateField(ThisField, _selfType, RoleMachinery, outer: true);
             if (_isLambda) AllocateLambdaCaptures();
-            foreach (var parameter in _params) Spill(parameter.Binding, parameter.Name, RequiredParamType(parameter), RoleParam);
+            foreach (var parameter in _params) Spill(parameter.Binding, parameter.Name, RequiredParamType(parameter), RoleParam, outer: parameter.Outer);
             foreach (var (binding, name, type, role) in live.DeclaredVars)
             {
                 _localTypes[binding] = type;
@@ -131,8 +131,8 @@ static partial class SuspendColdLowering
         }
         bool IsByRefLikeFqn(TypeNode.Fqn type) => _refs?.IsByRefLikeFqn(type) == true;
         void Spill(BirLocalBinding binding, string name, TypeNode type, string role, string across = null,
-            bool roleNamesIt = false)
-            => _spills.Add(binding, AllocateField(name, type, role, across, roleNamesIt: roleNamesIt));
+            bool roleNamesIt = false, bool outer = false)
+            => _spills.Add(binding, AllocateField(name, type, role, across, outer: outer, roleNamesIt: roleNamesIt));
 
         void AllocateLambdaCaptures()
         {
