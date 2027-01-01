@@ -420,6 +420,11 @@ if (args is ["--decode-member-carriers"])
         if (member.Visibility is { } visibility) record["visibility"] = visibility;
         if (member.Link is { Role: MethodRole.Projection } projection)
             record["projection"] = $"{Guid.Empty:N}:{projection.Row():X8}";
+        if (member.Link is { Role: MethodRole.Continuation or MethodRole.ConstraintEntry } generated)
+            record["generatedFrom"] = new JsonObject {
+                ["role"] = generated.Role.ToString(),
+                ["source"] = $"{Guid.Empty:N}:{generated.Row():X8}",
+            };
         if (member.Origin is { } origin)
         {
             // This inspects unlinked CIR, not a DLL with its FIR declaration index.

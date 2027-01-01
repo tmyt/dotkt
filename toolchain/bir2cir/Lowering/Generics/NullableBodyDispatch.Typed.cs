@@ -101,6 +101,16 @@ static partial class NullableBodyDispatch
             var (current, currentFrame) = chain[step];
             var (target, targetFrame) = chain[step + 1];
             var (index, role) = missing[step];
+            // Once lifted, even the declaring TypeSpec of a static call lives
+            // in the current helper's method frame. Its physical order can
+            // change at each edge as new representation arguments are added.
+            var declaringType = lift && step != 0
+                ? TypedExecutableFrames.RewriteType(ownerType, variable => {
+                    var slot = ownerFrame.PhysicalSlot(variable.I);
+                    return currentFrame.Variable(new TypeNode.Tv("method", entryFrame.SourceArity + slot.SourceIndex),
+                        slot.Representation);
+                })
+                : ownerType;
             TypeNode Supply(int sourceIndex, NullableRepresentationFrame.Role representation) =>
                 sourceIndex < currentFrame.SourceArity
                     ? currentFrame.Variable(new TypeNode.Tv("method", sourceIndex), representation)
@@ -119,7 +129,7 @@ static partial class NullableBodyDispatch
                 if (addReceiver && step == 0) values = [new BirThis { Outer = true }, .. values];
                 if (isStatic)
                     return new BirCallStatic {
-                        Target = BirStaticTarget.Kotlin(target.DeclarationId, owner: BirGraphValue.CopyType(ownerType)),
+                        Target = BirStaticTarget.Kotlin(target.DeclarationId, owner: BirGraphValue.CopyType(declaringType)),
                         LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target), Method = target.Name,
                         Sig = signature, Args = values, TypeArgs = arguments, DynRet = current.Ret,
                         SuspendCall = suspend ? OptionalField<bool>.Of(true) : default,

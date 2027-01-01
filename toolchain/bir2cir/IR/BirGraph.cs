@@ -8,7 +8,7 @@ using DotKt.Cir;
 
 namespace DotKt.Bir.Lowering;
 
-internal enum ExistentialCallableRole { None, Slot, Forwarder }
+internal enum ExistentialCallableRole { None, Slot, Forwarder, DirectImplementation }
 
 internal sealed record CallbackConversionPlan(TypeNode.Fn Selected, TypeNode.Fn From, TypeNode.Fqn To, bool Export,
     BirMemberReference? WideConstructor = null);
