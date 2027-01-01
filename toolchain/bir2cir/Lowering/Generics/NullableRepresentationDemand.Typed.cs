@@ -30,6 +30,10 @@ static partial class NullableRepresentationDemand
                 nonNullElementIndices: Indices(RepresentationRole.NonNullElement), nonNullIndices: Indices(RepresentationRole.NonNull));
     }
 
+    static bool HasKotlinArraySignature(MethodView method, GenericRepresentationPolicy policy) =>
+        method.Function is { } function && !function._physicalDeclarationSignature.OrDefault()
+        && policy?.HasNativeMethodSignature(function) != true;
+
     internal sealed record SourceOwnerDemand(OwnerView View, Variables Signature, Variables Body, List<SourceMethodDemand> Methods)
     {
         internal BirGraphValue Declaration => View.Node;
@@ -167,6 +171,13 @@ static partial class NullableRepresentationDemand
                     throw new InvalidOperationException("Published method frame has a different source arity");
                 foreach (var slot in declared.Companions) method.Signature.Add(new TypeNode.Tv("method", slot.SourceIndex), slot.Representation);
             }
+            if (HasKotlinArraySignature(method.View, policy) && method.View.Overrides.Length == 0
+                && !method.View.Function.Override.OrDefault())
+            {
+                foreach (var parameter in method.View.ValueParameters)
+                    DemandDeclaredMethodArrayElements(parameter.KotlinType.OrDefault() ?? parameter.Type.OrDefault(), method.Signature);
+                DemandDeclaredMethodArrayElements(method.View.SourceReturn ?? method.View.Return, method.Signature);
+            }
         }
         bool changed;
         do
@@ -230,6 +241,15 @@ static partial class NullableRepresentationDemand
                 }
                 foreach (var method in owner.Methods)
                 {
+                    if (HasKotlinArraySignature(method.View, policy))
+                        foreach (var edge in method.View.Overrides)
+                            if (edge.DeclarationId.OrDefault() is string id && methods.TryGetValue(id, out var inherited))
+                                // A covariant return can expose a more specific array type
+                                // without changing the selected virtual calling convention.
+                                foreach (var slot in inherited.Companions)
+                                    if (slot.Representation is RepresentationRole.Element or RepresentationRole.NullableElement
+                                        or RepresentationRole.NonNullElement)
+                                        method.Signature.Add(new TypeNode.Tv("method", slot.SourceIndex), slot.Representation);
                     if (method.View.Function is { } factory && factory.Attrs.OrEmpty().Any(attribute =>
                             attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrArrayFactory" })
                         && method.View.Return is TypeNode.Array resultArray)

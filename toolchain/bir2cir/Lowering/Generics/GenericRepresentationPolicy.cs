@@ -560,14 +560,15 @@ sealed partial class GenericRepresentationPolicy
         """));
         NullableRepresentationMaterialization.Apply(new[] { root }, _ => false, policy: policy);
         var choose = root.Methods.Value[0];
-        if (choose.TypeParams.Value.Length != 2
+        if (choose.TypeParams.Value.Length != 3
+            || !choose.NullableRepresentationFrame.Value.ElementIndices.SequenceEqual([0])
             || choose.Ret.Value != new TypeNode.Tv("method", 1)
             || choose.Params.Value[0].Type.Value != new TypeNode.Array(new TypeNode.Tv("method", 0))
             || choose.Params.Value[1].Type.Value is not TypeNode.Fqn { Args: { } mapArguments }
             || mapArguments[1] != new TypeNode.Tv("method", 0))
             throw new InvalidOperationException("Binding policy changed a native array or map element's canonical representation");
         var arguments = ((BirCallStatic)((BirExpressionStatement)root.Methods.Value[1].Body.Value[0]).Expr.Value).TypeArgs.Value;
-        if (arguments.Length != 2 || arguments.Any(argument => argument is not TypeNode.Fqn { Name: "kotlin.collections.Collection" }))
+        if (arguments.Length != 3 || arguments.Any(argument => argument is not TypeNode.Fqn { Name: "kotlin.collections.Collection" }))
             throw new InvalidOperationException("Frame expansion changed a collection's source declaration identity");
 
         var sourceOverride = new TypeNode.Fqn("Outer.Inner", new TypeNode[] { new TypeNode.Tv("type", 0) });

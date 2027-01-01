@@ -35,14 +35,46 @@ static partial class NullableRepresentationDemand
             For(variable.Scope, role).Add(variable.I);
     }
 
-    static void RequireRepresentation(TypeNode type, RepresentationRole role, Variables result)
+    static void RequireRepresentation(TypeNode type, RepresentationRole role, Variables result, string scope = null)
     {
-        if (type is TypeNode.Tv variable) result.Add(variable,
-            variable.DefinitelyNotNull == true && role == RepresentationRole.Element ? RepresentationRole.NonNullElement : role);
+        if (type is TypeNode.Tv variable)
+        {
+            if (scope == null || variable.Scope == scope)
+                result.Add(variable, variable.DefinitelyNotNull == true && role == RepresentationRole.Element ? RepresentationRole.NonNullElement : role);
+        }
         else if (type is TypeNode.Nullable nullable)
-            RequireRepresentation(nullable.Of, role switch { RepresentationRole.Storage => RepresentationRole.NullableStorage, RepresentationRole.Element => RepresentationRole.NullableElement, _ => role }, result);
-        else if (type is TypeNode.Oblivious oblivious) RequireRepresentation(oblivious.Of, role, result);
-        else if (type is TypeNode.Projection projection) RequireRepresentation(projection.Of, role, result);
+            RequireRepresentation(nullable.Of, role switch { RepresentationRole.Storage => RepresentationRole.NullableStorage, RepresentationRole.Element => RepresentationRole.NullableElement, _ => role }, result, scope);
+        else if (type is TypeNode.Oblivious oblivious) RequireRepresentation(oblivious.Of, role, result, scope);
+        else if (type is TypeNode.Projection projection) RequireRepresentation(projection.Of, role, result, scope);
+    }
+
+    // The declared Kotlin type can retain arrays erased from the executable
+    // signature. Read only method component roles here: unlike Visit, do not
+    // close owner applications or follow their alias and representation frames.
+    static void DemandDeclaredMethodArrayElements(TypeNode type, Variables signature)
+    {
+        void Visit(TypeNode nested) => DemandDeclaredMethodArrayElements(nested, signature);
+        switch (type)
+        {
+            case TypeNode.Array { Rank: 1, SzArray: true } array:
+                RequireRepresentation(array.Elem, RepresentationRole.Element, signature, scope: "method");
+                Visit(array.Elem);
+                break;
+            case TypeNode.Fqn { Name: BirTypeLowering.PointerIntrinsicFqn or FunctionPointerVocabulary.Pointer }:
+                break;
+            case TypeNode.Fqn { Args: { } arguments }:
+                foreach (var argument in arguments) Visit(argument);
+                break;
+            case TypeNode.Nullable nullable: Visit(nullable.Of); break;
+            case TypeNode.Oblivious oblivious: Visit(oblivious.Of); break;
+            case TypeNode.Projection projection: Visit(projection.Of); break;
+            case TypeNode.ByRef reference: Visit(reference.Of); break;
+            case TypeNode.Fn function:
+                Visit(function.Ret);
+                foreach (var parameter in function.DelegateParams) Visit(parameter);
+                foreach (var context in function.Ctx ?? Array.Empty<TypeNode>()) Visit(context);
+                break;
+        }
     }
 
     static void Visit(TypeNode type, bool argument, Variables result,
