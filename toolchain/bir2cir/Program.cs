@@ -1384,7 +1384,7 @@ sealed class Pipeline
             new SourceModuleIndex(captured, refs.Vocabulary.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));
         var existentialReceiverMembers = ExistentialReceiverBinding.Collect(captured,
             carrierRealization.Declarations.PhysicalDeclarationSources, sourceHierarchy,
-            carrierRealization.Declarations.NativeAccessorSlots);
+            carrierRealization.Declarations.NativeAccessorSlots, carrierRealization.Declarations.PrivateAccessSlots);
         if (!referenceBuild) CollectionBclSlotSynthesis.RecordContracts(captured, refs);
         var annotationProjection = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: referenceBuild,
             isValue: isValueFqn, localTypes: physicalPreparation.EmittedLocalTypes);
