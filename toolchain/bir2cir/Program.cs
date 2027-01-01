@@ -1140,12 +1140,15 @@ sealed class Pipeline
         var carrierRealization = new FBoundStarProjectionErasure.CarrierRealizationContext(
             carrierSurface, carrierProjection, refs,
             (owner, appended) => pendingOverrideParameters.AdmitMaterializedMethods(owner, appended, currentDeclarations),
-            (file, type) => {
-                aliasTransitions.AdmitMaterializedTypes(file, new[] { type });
-                genericRepresentations.AdmitMaterializedNativeTypes(file, new[] { type });
-            }) { Overloads = signatures.Overloads };
+            (file, type) => AdmitMaterializedTypes(file, new[] { type })) { Overloads = signatures.Overloads };
         void AdmitMaterializedTypes(BirFileDeclaration file, IReadOnlyList<IBirTypeDeclaration> appended)
         {
+            // Carrier realization can allocate additional interfaces after
+            // planning. Publish their local ownership before projecting any
+            // MethodImpl, and retain it across later inventory snapshots.
+            foreach (var type in appended)
+                if (inventory.EmittedTypeFqns.Add(type.Name.Value))
+                    refs.RegisterLocalEmittedType(type.Name.Value);
             aliasTransitions.AdmitMaterializedTypes(file, appended);
             genericRepresentations.AdmitMaterializedNativeTypes(file, appended);
         }
