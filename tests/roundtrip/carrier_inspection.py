@@ -125,6 +125,9 @@ def _member_payloads(sites, inspector):
     for member in results:
         if "projection" in member:
             member["projection"] = keys[member["projection"]]
+        if "generatedFrom" in member:
+            link = member["generatedFrom"]
+            link["source"] = keys[link["source"]]
         origin = member.get("origin", {})
         if origin.get("sourceDeclaration") in keys:
             origin["sourceDeclaration"] = keys[origin["sourceDeclaration"]]

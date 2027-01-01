@@ -122,11 +122,30 @@ else:
         require({len(slot["parameterTypes"]) for slot in access} == {0, 1},
                 "Projected field read/write lost the selected carrier slots")
         fixed = "roundtriptests.protectedfamily.FixedFamily"
-        address, = [m for m in types[fixed]["methods"] if m["name"] == "incrementAddressViaBound"]
-        require(any(arg.get("k") == "field" and arg.get("memberRef", {}).get("name") == "raw"
-                    and arg.get("recv", {}).get("type", {}).get("name") == fixed
-                    for call in walk(address["body"]) if call.get("k") == "callStatic"
-                    for param, arg in zip(call["sig"], call["args"]) if param["t"] == "byRef"),
+        methods = types[fixed]["methods"]
+        surface, = (m for m in methods if m["name"] == "incrementAddressViaBound")
+        # Follow the typed surface's selected MethodDef to the Kotlin body.
+        # The surface forwards a receiver value; the body takes its field address.
+        forward, = (n for n in walk(surface["body"]) if n.get("k") == "callInstance")
+        address, = (m for m in methods if m.get("localMethodDefinitionSlot") == forward["localMethodDefinitionSlot"])
+        argument = {"k": "local", "operand": {"kind": "argument", "index": 0}}
+        require(forward["recv"] == {"k": "this"} and forward["args"] == [
+            {"k": "cast", "type": {"t": "fqn", "name": "object"}, "e": argument}],
+            "Typed forwarding lost the fixture's qualifying argument")
+        call, = (n for n in walk(address["body"]) if n.get("k") == "callStatic")
+        callee, = (m for m in methods if m.get("localMethodDefinitionSlot") == call["localMethodDefinitionSlot"])
+        signature = [param["type"] for param in callee["params"]]
+        require(call["sig"] == signature and len(call["args"]) == len(signature),
+                "Field address call changed the selected MethodDef signature")
+        (formal, location), = ((param, arg) for param, arg in zip(signature, call["args"]) if param["t"] == "byRef")
+        integer = {"t": "fqn", "name": "System.Int32"}
+        owner = {"t": "fqn", "name": selected_base, "args": [{"t": "fqn", "name": "System.String"}]}
+        field = {"kind": "field", "assembly": "RoundtripProducer", "declaringType": owner,
+                 "name": "raw", "genericArity": 0, "returnType": integer}
+        require(formal["of"] == integer and location["k"] == "field" and location["memberRef"] == field
+                and location["ownerType"] == dict(owner, assembly=field["assembly"]),
+                "The ref operand is not the selected FamilyBase<String>.raw storage")
+        require(location["recv"] == {"k": "cast", "type": {"t": "fqn", "name": fixed}, "e": argument},
                 "Field address lost its qualifying class receiver")
     reference_name = "inheritedBaseBound" if mode == "consumer" else "inheritedBound"
     references = [method for method in own_methods if method.get("name") == reference_name]

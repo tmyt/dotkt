@@ -106,6 +106,7 @@ static partial class FBoundStarProjectionErasure
                 }
                 else
                 {
+                    method.ExistentialCallable = ExistentialCallableRole.DirectImplementation;
                     DeclarationSignatureIdentity.RecordSelectedImplementationSlot(method, slot);
                     // No forwarder separates these declarations. If the implementation
                     // inherits its physical bounds, its carrier must use the same ABI.

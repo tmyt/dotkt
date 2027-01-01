@@ -397,11 +397,19 @@ static partial class FBoundStarProjectionErasure
             BirCallStatic value => value._innerFactoryArguments.OrDefault(), _ => false };
         // Nothing has no runtime instances. Its ordinary object representation
         // is not a valid method witness for a constrained existential slot.
-        if (witness && selection.Slot != null && NodeType.IsNothing(argument))
+        if (selection.Slot != null && NodeType.IsNothing(argument))
         {
-            var applicationSlot = state.Projection.SelectPhysicalMethodApplication(selected?.Source as BirFunctionDeclaration,
-                identity, frame, owner, call.ApplicationTypeArguments.Value).Slot(index);
-            if (applicationSlot.Formal?.Constraints.OrEmpty() is [TypeNode.Fqn { Args: null or [] } constraint]
+            var entry = state.Projection.SelectPhysicalMethodApplication(selected?.Source as BirFunctionDeclaration,
+                identity, frame, owner, call.ApplicationTypeArguments.Value);
+            var applicationSlot = entry.Slot(index);
+            // A constrained storage row carries the interface proofs of its
+            // ordinary row. Use the same bottom witness for this pair only;
+            // unconstrained companions keep their own representation.
+            if (role is NullableRepresentationFrame.Role.Storage or NullableRepresentationFrame.Role.NullableStorage
+                && applicationSlot.Formal?.Constraints.OrEmpty().Length > 0)
+                applicationSlot = entry.Slot(frame.SourcePosition(frame.PhysicalSlot(index).SourceIndex));
+            if ((witness || applicationSlot.Index != index)
+                && applicationSlot.Formal?.Constraints.OrEmpty() is [TypeNode.Fqn { Args: null or [] } constraint]
                 && (state.Owners.Values.Any(row => row.ErasedName == constraint.Name)
                     || state.References.IsExistentialPhysicalOwner(constraint)))
                 return constraint;

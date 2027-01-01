@@ -151,6 +151,22 @@ sealed partial class GenericRepresentationPolicy
         return !facts.KotlinSlots && HasNativeConstraint(application, facts);
     }
 
+    // A binding alias accepts Kotlin storage arguments. Its contravariant
+    // input face already accepts the ordinary view: storage either keeps the
+    // argument (including value types) or widens a reference to its carrier.
+    // An invariant or output face needs the ordinary argument independently.
+    // An explicitly implemented CLR construction always keeps its exact slots.
+    internal IEnumerable<int> NominalSupertypeInputs(TypeNode.Fqn application)
+    {
+        if (application.Args is not { Length: > 0 } arguments || !UsesNativeSupertypeSlots(application)) yield break;
+        var formals = IsBindingAlias(application) ? _references?.PhysicalOwnerDefinition(application)?.GetGenericArguments() : null;
+        for (var i = 0; i < arguments.Length; i++)
+            if (arguments[i] is TypeNode.Tv { Scope: "type" } slot
+                && (formals?.Length != arguments.Length ||
+                    (formals[i].GenericParameterAttributes & System.Reflection.GenericParameterAttributes.Contravariant) == 0))
+                yield return slot.I;
+    }
+
     internal TypeNode StorageConstraint(TypeNode.Fqn bound)
     {
         if (bound.Assembly != null) return bound;
