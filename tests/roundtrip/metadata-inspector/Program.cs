@@ -2521,8 +2521,16 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
         "opaque local parameters lost the compacted source-generic frame");
     var selectSecondCall = Objects(sparseLocal)
         .Single(node => Text(node["k"]) == "callStatic" && Text(node["method"]) == "selectSecond");
+    var selectedParameters = cir["methods"]!.AsArray().OfType<JsonObject>()
+        .Single(method => Text(method["name"]) == "selectSecond")["params"]!.AsArray();
+    static bool IsOpaqueParameter(JsonNode? node) => IsOpaqueSlot(node)
+        || Text(node?["t"]) == "mod" && node?["req"]?.GetValue<bool>() == false
+        && Text(node?["m"]?["name"])?.StartsWith("DotKt.Runtime.CompilerServices.$Signature$", StringComparison.Ordinal) == true
+        && IsOpaqueSlot(node?["of"]);
     Require(selectSecondCall["sig"] is JsonArray calleeSignature
-            && calleeSignature.Count == 2 && calleeSignature.All(IsOpaqueSlot)
+            && calleeSignature.Count == 2 && calleeSignature.All(IsOpaqueParameter)
+            && selectedParameters.Count == 2
+            && calleeSignature.Zip(selectedParameters, (type, p) => JsonNode.DeepEquals(type, p?["type"])).All(equal => equal)
             && selectSecondCall["typeArgs"] is JsonArray suppliedTypeArguments
             && suppliedTypeArguments.Count == 4 && IsMethodSlot(suppliedTypeArguments[1], 0)
             && IsMethodSlot(suppliedTypeArguments[3], 1)

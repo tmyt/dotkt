@@ -181,6 +181,9 @@ static partial class DeclarationSignatureIdentity
     }
 
     static bool NeedsNominal(TypeNode source, TypeNode physical) => (source, physical) switch {
+        // Two owner binders can name different Kotlin overloads even when
+        // both value parameters are transported as object.
+        (TypeNode.Tv { Scope: "type" }, TypeNode.Fqn) when FBoundStarProjectionErasure.IsObjectish(physical) => true,
         (null or TypeNode.Tv, _) or (_, TypeNode.Mod) => false,
         (TypeNode.Nullable nullable, _) => NeedsNominal(nullable.Of, physical),
         (TypeNode.Oblivious oblivious, _) => NeedsNominal(oblivious.Of, physical),

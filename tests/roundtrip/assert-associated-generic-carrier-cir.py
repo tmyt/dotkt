@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """A same-named generic slot consumes the selected source ID without reopening its signature."""
-from carrier_inspection import callable_records, member_payloads, fixture_contracts, fixture_method
+from carrier_inspection import callable_records, member_payloads, fixture_contracts, fixture_member_ref, fixture_method
 import json
+from pathlib import Path
 import sys
-from cir_operands import operand
+from cir_operands import operand, signature_value_type
 
 
 def nodes(value):
@@ -47,7 +48,7 @@ slots = [item for item in carrier["methods"]
 assert len(slots) == 1
 slot = slots[0]
 assert slot["name"] == surface["name"] and len(slot["typeParams"]) == 2
-assert slot["params"][-1]["type"].get("name") in ("object", "System.Object")
+assert signature_value_type(slot["params"][-1]["type"]).get("name") in ("object", "System.Object")
 assert joined[carrier["name"]]["read"]["parameters"]["3"] == parameters[2]
 calls = [node for node in nodes(consumer) if node.get("k") == "callInstance"
          and node.get("ownerType", {}).get("name") == carrier["name"] and node.get("method") == slot["name"]]
@@ -67,10 +68,11 @@ def physical_type(value):
     if isinstance(value, list):
         return [physical_type(child) for child in value]
     return value
-# The producer declares scoped parameters. Compare the selected MemberRef's
-# declaration signature, not the caller's auxiliary callee parameter view.
-assert physical_type(call["memberRef"]["parameterTypes"]) == physical_type([parameter["type"] for parameter in slot["params"]])
-assert call["memberRef"]["parameterTypes"][-1].get("name") in ("object", "System.Object")
+# Compare to the selected producer MethodDef, including the modifier sequence
+# and its defining scope, not the caller's auxiliary callee parameter view.
+assert call["memberRef"] == fixture_member_ref(Path(sys.argv[1]).parent.parent / "RoundtripProducer.dll",
+                                              carrier["name"], slot["name"])
+assert signature_value_type(call["memberRef"]["parameterTypes"][-1]).get("name") in ("object", "System.Object")
 selected_descriptor = {key: call.get(key) for key in
                        ("ownerType", "memberRef", "sig", "calleeParams", "typeArgs", "ret", "dynRet", "sty")}
 assert not any(node.get("t") == "tv" and node.get("scope") == "type" for node in nodes(selected_descriptor))
@@ -86,7 +88,9 @@ parameter, = (item["type"] for item in constructor["params"])
 assert parameter["t"] == "mod" and parameter["req"] is True
 assert physical_type(parameter["of"]) == {"t": "fqn", "name": "object"}
 marker = parameter["m"]
-assert marker["args"] == [{"t": "tv", "scope": "type", "i": 0}]
-scoped_marker = {**marker, "name": marker["name"] + "`1", "assembly": "RoundtripProducer"}
+# The marker identifies the open declaration. The constructor TypeSpec, not
+# the modifier TypeDef, carries its owner's actual argument.
+assert marker["t"] == "fqn" and "args" not in marker
+scoped_marker = {**marker, "assembly": "RoundtripProducer"}
 assert physical_type(construction["memberRef"]["parameterTypes"]) == [physical_type({**parameter, "m": scoped_marker})]
 print("same-named generic carrier calls retain exact source association and independent method frames")

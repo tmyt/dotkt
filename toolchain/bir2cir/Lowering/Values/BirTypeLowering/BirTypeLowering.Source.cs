@@ -72,22 +72,22 @@ static partial class BirTypeLowering
                     .Select(edge => (edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.Value,
                         (TypeNode.Fqn)ProjectType(edge.Owner.Value, BirPhysicalTypeRole.Owner, here, context)))
                     .Distinct().ToArray();
-            if (node is BirFunctionDeclaration awaitBridge
-                && DeclarationIdentityBinding.IsInheritedAwaitProjection(awaitBridge.DeclarationId.OrDefault()))
+            if (node is BirFunctionDeclaration selectedBody
+                && selectedBody.DeclarationId.HasValue && selectedBody.Overrides.HasValue)
             {
                 // A view contributes a distinct virtual obligation only if it
                 // publishes a MethodDef. Keep its applied owner and projection
                 // identity paired; a reached declaration's ID alone is not enough.
-                var cold = awaitBridge.DeclarationId.Value.EndsWith("|cold", StringComparison.Ordinal);
-                var views = awaitBridge.Overrides.OrEmpty().Where(edge => !DeclarationIdentityBinding.SelectsMethodDefinition(edge))
+                var cold = selectedBody.DeclarationId.Value.EndsWith("|cold", StringComparison.Ordinal);
+                var views = selectedBody.Overrides.OrEmpty().Where(edge => !DeclarationIdentityBinding.SelectsMethodDefinition(edge))
                     .Select(edge => (Owner: edge.Owner.OrDefault() as TypeNode.Fqn, Targets: RoundtripMetadata.InheritedKotlinTargetIds(edge)))
-                    .Where(view => view.Owner != null && view.Targets.Length != 0)
+                    .Where(view => view.Owner != null && view.Targets.Length != 0 && !context.References.IsAliasedOwner(view.Owner))
                     .Select(view => (Id: view.Owner.DeclarationAssembly == null
                             ? DeclarationIdentityBinding.InheritedProjectionId(view.Owner.Name, view.Targets) + (cold ? "|cold" : "")
                             : context.References.PublishedInheritedProjection(view.Owner, view.Targets, cold),
                         Owner: (TypeNode.Fqn)ProjectType(view.Owner, BirPhysicalTypeRole.Owner, here, context)))
                     .Where(view => view.Id != null);
-                awaitBridge.ConstructedOverrideOwners = (awaitBridge.ConstructedOverrideOwners ?? []).Concat(views).Distinct().ToArray();
+                selectedBody.ConstructedOverrideOwners = (selectedBody.ConstructedOverrideOwners ?? []).Concat(views).Distinct().ToArray();
             }
             if (node is BirFunctionDeclaration objectOverride)
                 ClrMemberResolution.CaptureObjectSlotRole(objectOverride, selectStdlibDeclaration);

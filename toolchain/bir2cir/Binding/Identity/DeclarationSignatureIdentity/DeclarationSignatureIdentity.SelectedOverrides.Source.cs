@@ -211,12 +211,13 @@ static partial class DeclarationSignatureIdentity
                             .SequenceEqual(method.Params.Value.Select(p => DeclarationIdentityBinding.PhysicalTypeSignature(
                                 FunctionSignatureIdentity.SignatureType(p), refs))))
                             BindSlot(file, owner, method, edge, true, DescriptorKey(edge));
-                if (DeclarationIdentityBinding.IsInheritedAwaitProjection(method.DeclarationId.OrDefault()) && Renamed(method))
+                if (method.DeclarationId.OrDefault() is { } viewBody
+                    && (method.TypeParams.OrEmpty().Length == 0 || DeclarationIdentityBinding.IsInheritedAwaitProjection(viewBody))
+                    && (plan.Parameters.ContainsKey(viewBody) || Renamed(method)))
                 {
                     var sourceSlots = method.SignatureOverrideDeclarations.OrEmpty().ToHashSet(StringComparer.Ordinal);
                     foreach (var (id, applied) in method.ConstructedOverrideOwners ?? [])
                     {
-                        var arguments = applied.Args ?? [];
                         BirMethodImpl descriptor;
                         if (applied.DeclarationAssembly == null)
                         {
@@ -225,9 +226,12 @@ static partial class DeclarationSignatureIdentity
                             var published = view.Type.Methods.OrEmpty().SingleOrDefault(candidate =>
                                 candidate.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == id);
                             if (published == null) continue; // the inherited view does not declare a CLR slot
+                            var selectedView = SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value],
+                                definitions, refs, [applied], applied.Name, null).Single();
+                            var arguments = selectedView.Args ?? [];
                             descriptor = new BirMethodImpl {
                                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(published),
-                                Owner = applied, Member = published.Name, Arity = published.TypeParams.OrEmpty().Length,
+                                Owner = selectedView, Member = published.Name, Arity = published.TypeParams.OrEmpty().Length,
                                 Params = published.Params.Value.Select(FunctionSignatureIdentity.SignatureType)
                                     .Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray(),
                                 Ret = SupertypeGraph.SubstOwnerTvs(published.Ret.Value, arguments),
@@ -240,9 +244,12 @@ static partial class DeclarationSignatureIdentity
                             if (!refs.HasPublishedMethodDefinition(applied, id)) continue;
                             var published = refs.ReadPublishedMethodDefinition(applied, id);
                             var signature = refs.LinkMethodSignature(published, required: true);
+                            var selectedView = SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value],
+                                definitions, refs, [applied], applied.Name, published).Single();
+                            var arguments = selectedView.Args ?? [];
                             descriptor = new BirMethodImpl {
                                 SelectedReferenceMethod = published,
-                                Owner = applied, Member = published.Name, Arity = published.GetGenericArguments().Length,
+                                Owner = selectedView, Member = published.Name, Arity = published.GetGenericArguments().Length,
                                 Params = signature.Parameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray(),
                                 Ret = SupertypeGraph.SubstOwnerTvs(signature.Return, arguments),
                             };

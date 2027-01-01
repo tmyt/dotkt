@@ -599,7 +599,8 @@ static partial class KotlinOverrideSlotBridge
                         KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge,slot.IdentityName,slot.PropertyAccessor,
                             selectedBody.Method.Source?.PropertyAssociation.OrDefault() ?? selectedBody.DeclarationId
                                 ?? "inherited-default:" + SupertypeGraph.TypeKey(selectedBody.Owner) + ":" + bridgeKey.Shape);
-                    else if (slot.IsInterface)
+                    else if (definition.Kind == "interface" || slot.IsInterface && (fit.Return != Fit.Bridge ||
+                        slot.SelectedLocal?.Source?.ExistentialCallable == ExistentialCallableRole.Slot))
                         KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge,slot.IdentityName,slot.PropertyAccessor,association);
                     else KotlinPropertyAccessors.AssociateBridgeProperty(declaration,bridge,slot.IdentityName,
                         slot.PropertyAccessor,association,slot.Parameters,slot.Return);

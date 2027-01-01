@@ -140,14 +140,21 @@ static partial class SuspendColdLowering
             method.Overrides = markers;
             // Each entry implements the corresponding entry of the selected source
             // declaration. A generated carrier forwarder is not another source override.
-            if (_m.SourceCallableVirtual && !_physicalSlotBridge && _m.ExistentialCallable != ExistentialCallableRole.Forwarder
-                || DeclarationIdentityBinding.IsInheritedAwaitProjection(_declarationId))
+            var isSourceOverride = _m.SourceCallableVirtual && !_physicalSlotBridge
+                && _m.ExistentialCallable != ExistentialCallableRole.Forwarder
+                || DeclarationIdentityBinding.IsInheritedAwaitProjection(_declarationId);
+            // An inherited implementation forwarder is not an authored virtual.
+            // It still owns the selected relations explicitly recorded at synthesis.
+            var selected = markers.Where(edge => edge.DeclarationId.HasValue
+                && (isSourceOverride || !_physicalSlotBridge && _m.ExistentialCallable != ExistentialCallableRole.Forwarder
+                    && _m.SignatureOverrideDeclarations.OrEmpty().Contains(edge.DeclarationId.Value, StringComparer.Ordinal))).ToArray();
+            if (selected.Length != 0)
             {
-                method.SignatureOverrideDeclarations = markers.Where(edge => edge.DeclarationId.HasValue)
+                method.SignatureOverrideDeclarations = selected
                     .Select(edge => edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.Value)
                     .Distinct(StringComparer.Ordinal).ToArray();
                 if (coldEntry)
-                    method.OverrideRepresentationDeclarations = markers.Where(edge => edge.DeclarationId.HasValue)
+                    method.OverrideRepresentationDeclarations = selected
                         .Select(edge => (Slot: edge.PhysicalDeclarationId.Value, Source: edge.DeclarationId.Value))
                         .Distinct().ToDictionary(edge => edge.Slot, edge => edge.Source);
             }

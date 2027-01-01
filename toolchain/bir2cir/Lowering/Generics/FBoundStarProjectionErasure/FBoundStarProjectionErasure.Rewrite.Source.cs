@@ -234,7 +234,7 @@ static partial class FBoundStarProjectionErasure
             {
                 if (node is IBirTypeDeclaration declaration && (field is "base" or "interfaces"))
                     state.SupertypeProjections.Record(declaration.Name.Value, source, projected);
-                else if (node is BirOverride && field == "owner")
+                else if (node is BirOverride or BirInheritedOverrideTarget && field == "owner")
                     node.SourceOverrideApplication ??= source;
             }
             return node is BirTypeParameter row && field == "constraints" && !scope.RepresentationCompanion

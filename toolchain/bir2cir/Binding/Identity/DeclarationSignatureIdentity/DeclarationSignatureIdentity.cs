@@ -112,7 +112,7 @@ static partial class DeclarationSignatureIdentity
             node = node switch
             {
                 BirFunctionDeclaration method => method with {
-                    Params = CaptureParameters(method.Params, method.TypeParams),
+                    Params = CaptureParameters(method.Params, method.TypeParams, setter: method.PropertyAccessor.OrDefault() == "set"),
                     HasNativeOverrideSlot = method.Overrides.OrEmpty().Any(edge => edge.NativeMethodKey.HasValue),
                     SourceCallableVirtual = method.Virtual.OrDefault() || method.Override.OrDefault() || method.Abstract.OrDefault(),
                     OwnerDependentSourceSlots = OwnerDependentSlots(method.TypeParams.OrEmpty()),
@@ -173,7 +173,7 @@ static partial class DeclarationSignatureIdentity
     }
 
     static OptionalField<BirParameter[]> CaptureParameters(OptionalField<BirParameter[]> parameters,
-        OptionalField<BirTypeParameter[]> variables)
+        OptionalField<BirTypeParameter[]> variables, bool setter = false)
     {
         if (!parameters.HasValue) return parameters;
         var slots = parameters.Value;
@@ -182,7 +182,10 @@ static partial class DeclarationSignatureIdentity
         // Include indirect bounds through variables not in the value parameters.
         var bounds = position < 0 ? [] : CaptureBounds(variables);
         return slots.Select((parameter, index) => {
-            if (!parameter.Type.HasValue) return parameter;
+            // Only index/receiver parameters discriminate a property. The
+            // assigned value has the property type, just like the getter's
+            // return; a setter-only modifier would split the CLR property.
+            if (!parameter.Type.HasValue || setter && index == slots.Length - 1) return parameter;
             var nominal = Encode(parameter.Type.Value);
             return parameter with { NominalParameterSignatureIdentity = nominal,
                 GenericParameterSignatureBounds = index == position && bounds.Length != 0 ? bounds : parameter.GenericParameterSignatureBounds };
@@ -248,6 +251,9 @@ static partial class DeclarationSignatureIdentity
         if (!Markers.ContainsKey(name))
             Markers[name] = (new BirClassDefinition {
                 Kind = "class", Name = name, Vis = "private", Generated = true,
+                // A selected custom modifier is a TypeDef operand too. Give both
+                // stdlib images the same definition key at the point of allocation.
+                DefinitionKey = DeclarationIdentityBinding.PhysicalOnlyId(digest, "signature-marker"),
                 // A signature marker is never constructible. Without an explicit
                 // static shape Reflection.Emit synthesizes a non-stub .ctor in
                 // the reference image, outside the declared method inventory.
