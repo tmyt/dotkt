@@ -988,6 +988,9 @@ sealed partial class ReferenceMetadataIndex
             using var index = Build([typeof(object).Assembly.Location, reference, runtime, initial]);
             var owner = index.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
             var referenceOnly = index.ResolveRefTypeIn("ReferenceOnly", "DotKt.Private.Stdlib");
+            var members = StdlibLinkMap.LoadDefinitions(reference, owner.Module.ModuleVersionId).Keys;
+            if (members.ContainsKey(owner.MetadataToken) || !members.ContainsKey(owner.GetField("Original").MetadataToken))
+                throw new InvalidOperationException("Portable member operands must be separate from type twins");
             PortableExecutableOperand(directory, index, owner.GetMethod("ContinueRead"), runtime);
             var mapPath = StdlibLinkMap.PathFor(reference);
             var good = File.ReadAllBytes(mapPath);
@@ -1267,6 +1270,9 @@ sealed partial class ReferenceMetadataIndex
             !producer.TrySelectedStdlibDefinitionKey(before, out var key) ||
             !consumer.TrySelectedStdlibDefinitionKey(after, out var selectedKey) || key != selectedKey)
             throw new InvalidOperationException("A portable definition key did not follow its exact compiler declaration");
+        // V1 MethodDef tag (06), followed by UTF-8 "selected-callable|cold".
+        if (key.TokenText() != "AF6062CDC5AB31C83FA04D3B4A554D154E04F15860839251E6BFE9918D2685F9")
+            throw new InvalidOperationException("The portable stdlib member encoding changed");
 
         var type = new TypeNode.Fqn("kotlin.String");
         BirCallStatic Call(string id, string owner = "CarrierScanSubject") => new() {

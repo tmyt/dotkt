@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <Target Name="CheckPackages" DependsOnTargets="CollectApiCompatInputs">
+    <!-- Check compatible assets within each candidate as well as old -> new.
+         A deliberate absence of a baseline is expected only before V1. -->
+    <ItemGroup>
+      <Package Include="$(Candidate)/DotKt.Stdlib.nupkg">
+        <Frozen Condition="'$(Previous)' != ''">$(Previous)/DotKt.Stdlib.nupkg</Frozen>
+      </Package>
+      <Package Include="$(Candidate)/packages/AbiProducer.$(Writer).nupkg">
+        <Frozen Condition="'$(Previous)' != ''">$(Previous)/packages/AbiProducer.$(BaselineVersion).nupkg</Frozen>
+      </Package>
+      <Package Include="$(Candidate)/packages/AbiMiddle.$(Writer).nupkg">
+        <Frozen Condition="'$(Previous)' != ''">$(Previous)/packages/AbiMiddle.$(BaselineVersion).nupkg</Frozen>
+      </Package>
+    </ItemGroup>
+    <Message Importance="high" Text="Checking package %(Package.Identity) against %(Package.Frozen)" />
+    <Microsoft.DotNet.ApiCompat.Task.ValidatePackageTask
+        PackageTargetPath="%(Package.Identity)" BaselinePackageTargetPath="%(Package.Frozen)"
+        RuntimeGraph="$(RuntimeIdentifierGraphPath)" RunApiCompat="true"
+        RoslynAssembliesPath="$(RoslynAssembliesPath)" />
+  </Target>
+</Project>

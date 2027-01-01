@@ -76,6 +76,16 @@
            Text="DotKt SDK $(DotKtVersion) does not support target framework '$(TargetFramework)'. Supported targets use $(DotKtSupportedTargetFrameworkIdentifier) with versions @(_DotKtSupportedVersion, ', '), including platform-qualified targets." />
   </Target>
 
+  <!-- Both SDKs are selected by the SDK resolver, not by an ordinary PackageReference.
+       Check their actual pins, including when restore used a pre-existing assets file. -->
+  <Target Name="_DotKtValidateSdkVersions" BeforeTargets="PrepareForBuild;DotKtResolveReferenceSets"
+          Condition="'$(IsCrossTargetingBuild)' != 'true'">
+    <Error Code="DOTKTSDK003"
+           Condition="'$(DotKtVersion)' != '$(_DotKtSdkVersion)' or
+                      ('$(_DotKtMppSdkVersion)' != '' and '$(_DotKtMppSdkVersion)' != '$(_DotKtSdkVersion)')"
+           Text="DotKt.Sdk $(_DotKtSdkVersion) requires matching SDK versions for $(TargetFramework) (DotKt.Sdk.Mpp='$(_DotKtMppSdkVersion)', DotKtVersion='$(DotKtVersion)'). Align the SDK pins in global.json, remove conflicting DotKtVersion overrides and restore." />
+  </Target>
+
   <!-- Register after the .NET SDK, package targets and Directory.Build.targets
        have registered their own launch customizations. -->
   <!-- Check actual run-protocol items, not inherited environment variables.

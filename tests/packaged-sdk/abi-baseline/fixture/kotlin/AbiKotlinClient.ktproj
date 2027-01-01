@@ -1,0 +1,10 @@
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup Condition="'$(BaselineRefs)' == ''">
+    <PackageReference Include="AbiMiddle" Version="$(PackageVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BaselineRefs)' != ''">
+    <Reference Include="AbiProducer" HintPath="$(BaselineRefs)/AbiProducer.dll" Private="false" />
+    <Reference Include="AbiMiddle" HintPath="$(BaselineRefs)/AbiMiddle.dll" Private="false" />
+  </ItemGroup>
+</Project>
