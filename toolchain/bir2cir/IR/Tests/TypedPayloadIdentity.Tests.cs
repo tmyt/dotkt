@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -31,15 +32,14 @@ static partial class LexicalDeclarationIds
         };
         var first = (BirValueBlock)original.DeepClone();
         var second = (BirValueBlock)original.DeepClone();
-        var protocol = (BirCallStatic)ExecutableBirCodec.ReadExpression(BirCarrier.JsonV1,
-            """{"k":"callStatic","target":{"kind":"await","owner":null,"declarationId":"lifted:1","awaitProtocol":"task","awaitResult":{"t":"fqn","name":"Result"}},"method":"await","args":[]}"""u8.ToArray());
+        var reader = new Utf8JsonReader(
+            """{"k":"callStatic","target":{"kind":"await","owner":null,"declarationId":"lifted:1","awaitProtocol":"task","awaitResult":{"t":"fqn","name":"Result"}},"method":"await","args":[]}"""u8);
+        if (!reader.Read()) throw new FormatException();
+        var protocol = (BirCallStatic)BirGraphJson.ReadBirExpression(ref reader);
         Freshen(first, protocol);
-        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
-        {
-            var restored = (BirCallStatic)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, protocol));
-            if (restored.Target.Kind.Value != "await" || restored.DeclarationId.Value != id)
-                throw new InvalidOperationException("Freshening captured an await protocol as a local lift");
-        }
+        var restored = (BirCallStatic)ExecutableBirCodec.ReadExpression(ExecutableBirCodec.EncodeExpression(protocol));
+        if (restored.Target.Kind.Value != "await" || restored.DeclarationId.Value != id)
+            throw new InvalidOperationException("Freshening captured an await protocol as a local lift");
         Freshen(second);
         BirLocalFunction Local(BirValueBlock block) => (BirLocalFunction)block.Stmts.Value[0];
         var local = Local(first);

@@ -221,11 +221,11 @@ internal static class DeclarationIdentityCodec
         if (value.NullableFrame is { } frame) { writer.Write(8); WriteFrame(ref writer, frame); }
     }
 
-    internal static DeclarationIdentityMetadata Decode(string codec, byte[] content, int physicalArity, bool constructor, string selected = "")
+    internal static DeclarationIdentityMetadata Decode(byte[] content, int physicalArity, bool constructor, string selected = "")
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.DotKtAbiV1));
+            var reader = new MessagePackReader(content);
             var count = reader.ReadMapHeader();
             if (count > 8) throw new FormatException("invalid field count");
             string? name = null;

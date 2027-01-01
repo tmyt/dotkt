@@ -22,7 +22,7 @@ internal static class MetadataProjectionProbe
         object Attributes(Image image) => Activator.CreateInstance(attributes, image.Reader)!;
         object? Find(object instance, EntityHandle owner) => find.Invoke(instance, [owner, Nullable, false]);
 
-        using (var image = Build(tool))
+        using (var image = Build())
         {
             var instance = Attributes(image);
             Parallel.For(0, 256, _ =>
@@ -34,11 +34,11 @@ internal static class MetadataProjectionProbe
             Check(Owner(image) == image.Owner,
                 "static carrier did not retain its exact generic owner");
         }
-        using (var image = Build(tool, nullableNamespace: "Other"))
+        using (var image = Build(nullableNamespace: "Other"))
             Check(Find(Attributes(image), image.Owner) is null, "constructor cache leaked across metadata readers");
         foreach (var mode in new[] { (Compiler: false, Generated: true), (Compiler: true, Generated: false) })
         {
-            using var image = Build(tool, compiler: mode.Compiler, generated: mode.Generated);
+            using var image = Build(compiler: mode.Compiler, generated: mode.Generated);
             Check(Owner(image).IsNil, "untrusted static carrier changed ownership");
         }
         Console.WriteLine("Metadata attribute trust, reader isolation and static ownership: PASS");
@@ -287,7 +287,7 @@ internal static class MetadataProjectionProbe
         Console.WriteLine("Concurrent owned/borrowed decoder sources and failed-source cleanup: PASS");
     }
 
-    private static Image Build(Assembly tool, bool compiler = true, bool generated = true,
+    private static Image Build(bool compiler = true, bool generated = true,
         string nullableNamespace = "System.Runtime.CompilerServices")
     {
         var md = new MetadataBuilder();
@@ -318,9 +318,9 @@ internal static class MetadataProjectionProbe
         var nullableCtor = Ctor(md.AddTypeReference(runtime, S(nullableNamespace), S("NullableAttribute")),
             0x20, 1, 1, 0x05);
         var foreignCtor = Ctor(md.AddTypeReference(runtime, S("DotKt.Runtime.CompilerServices"),
-            S("KotlinDotKtAbiAttribute")), 0x20, 2, 1, 0x0e, 0x1d, 0x05);
+            S("KotlinDotKtAbiAttribute")), 0x20, 1, 1, 0x1d, 0x05);
         var carrierCtor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
-            MethodImplAttributes.Runtime, S(".ctor"), B(0x20, 2, 1, 0x0e, 0x1d, 0x05), 0, MetadataTokens.ParameterHandle(1));
+            MethodImplAttributes.Runtime, S(".ctor"), B(0x20, 1, 1, 0x1d, 0x05), 0, MetadataTokens.ParameterHandle(1));
         if (compiler)
         {
             md.AddCustomAttribute(assembly, metadataCtor, Blob(blob =>
@@ -338,8 +338,6 @@ internal static class MetadataProjectionProbe
         md.AddCustomAttribute(semantic, nullableCtor, B(0));
         md.AddCustomAttribute(semantic, nullableCtor, B(1, 0, 2, 0, 0));
         md.AddCustomAttribute(physical, foreignCtor, B(0));
-        var carrier = tool.GetType("DotKt.Bir.BirCarrier", true)!;
-        var version = (string)carrier.GetField("DotKtAbiV1")!.GetRawConstantValue()!;
         var content = new ArrayBufferWriter<byte>();
         var writer = new MessagePack.MessagePackWriter(content);
         writer.WriteMapHeader(1);
@@ -351,8 +349,8 @@ internal static class MetadataProjectionProbe
         writer.Flush();
         md.AddCustomAttribute(physical, carrierCtor, Blob(blob =>
         {
-            Text(blob, version);
-            blob.WriteInt32(content.WrittenCount);
+            blob.WriteInt32(content.WrittenCount + 1);
+            blob.WriteByte(0);
             blob.WriteBytes(content.WrittenSpan.ToArray());
         }));
         var image = new BlobBuilder();

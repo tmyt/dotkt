@@ -8,7 +8,6 @@ static class SlotMetadataCodecTests
 {
     internal static void Run()
     {
-        const string codec = BirCarrier.DotKtAbiV1;
         const SlotMetadataTarget parameter = SlotMetadataTarget.Parameter;
         const SlotMetadataTarget result = SlotMetadataTarget.Return;
         var owner = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
@@ -23,14 +22,12 @@ static class SlotMetadataCodecTests
 
         var exact = new TypeNode.Fn(false, owner, [method]);
         var alternate = exact with { Ctx = [] };
-        var checkedCanonical = SlotMetadataCodec.Decode(codec,
-            SlotMetadataCodec.Encode(new(Exact: exact, Erased: alternate), parameter), parameter);
+        var checkedCanonical = SlotMetadataCodec.Decode(SlotMetadataCodec.Encode(new(Exact: exact, Erased: alternate), parameter), parameter);
         if (!ReferenceEquals(checkedCanonical.Exact, checkedCanonical.Erased))
             throw new InvalidOperationException("Pool equality must use the canonical TypeNode encoding");
 
         var suspend = new TypeNode.Fn(true, owner, [], method);
-        var distinct = SlotMetadataCodec.Decode(codec,
-            SlotMetadataCodec.Encode(new(owner, suspend, method, DeclarationSlotRole.ContextParameter), parameter), parameter);
+        var distinct = SlotMetadataCodec.Decode(SlotMetadataCodec.Encode(new(owner, suspend, method, DeclarationSlotRole.ContextParameter), parameter), parameter);
         if (!TypeNodeDataEquality.Equal(distinct.Exact, owner) || !TypeNodeDataEquality.Equal(distinct.SuspendFunction, suspend)
             || !TypeNodeDataEquality.Equal(distinct.Erased, method) || distinct.Role != DeclarationSlotRole.ContextParameter)
             throw new InvalidOperationException("Scoped types or declaration role were not preserved");
@@ -42,11 +39,11 @@ static class SlotMetadataCodecTests
             writer.Write(1); writer.WriteArrayHeader(1);
             TypeNodeMessagePack.Write(ref writer, type);
         });
-        var reordered = SlotMetadataCodec.Decode(codec, unsorted, SlotMetadataTarget.Field);
+        var reordered = SlotMetadataCodec.Decode(unsorted, SlotMetadataTarget.Field);
         if (!TypeNodeDataEquality.Equal(reordered.Exact, owner) || !ReferenceEquals(reordered.Exact, reordered.Erased))
             throw new InvalidOperationException("Slot maps must decode independently of field order");
         var bottom = SlotMetadataCodec.Encode(new(Bottom: true), result);
-        if (!SlotMetadataCodec.Decode(codec, bottom, result).Bottom)
+        if (!SlotMetadataCodec.Decode(bottom, result).Bottom)
             throw new InvalidOperationException("Native fallback return lost bottom role");
 
         SignatureReferences(owner, method, suspend);
@@ -113,8 +110,7 @@ static class SlotMetadataCodecTests
             if (variant == "direct" && !suspend)
             {
                 var binding = method.Attrs.Value.Single();
-                var signatureRow = MemberMetadataCodec.Decode(BirCarrier.DotKtAbiV1,
-                    ((BirOpaqueBytes)binding.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, 1).Callable.Signature;
+                var signatureRow = MemberMetadataCodec.Decode(((BirOpaqueBytes)binding.Args.Value[0]).Bytes.Value, MemberMetadataTarget.Method, 1).Callable.Signature;
                 if (method.RetAttrs.OrEmpty().Length != 0 || method.Params.Value.Any(p => p.Attrs.OrEmpty().Length != 0)
                     || !TypeNodeDataEquality.Equal(signatureRow.DirectSlot(0), methodType)
                     || !TypeNodeDataEquality.Equal(signatureRow.DirectSlot(1), ownerType)
@@ -152,8 +148,7 @@ static class SlotMetadataCodecTests
                 throw new InvalidOperationException($"Incorrect signature reference eligibility: {variant}");
             var member = method.Attrs.Value.Single(attribute =>
                 attribute.Attr.OrDefault() is TypeNode.Fqn { Name: MemberMetadataCodec.AttributeName });
-            var logicalResult = MemberMetadataCodec.Decode(BirCarrier.DotKtAbiV1,
-                ((BirOpaqueBytes)member.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, 1).SuspendResult;
+            var logicalResult = MemberMetadataCodec.Decode(((BirOpaqueBytes)member.Args.Value[0]).Bytes.Value, MemberMetadataTarget.Method, 1).SuspendResult;
             if (!suspend)
             {
                 if (logicalResult != null) throw new InvalidOperationException("ordinary method acquired a suspend result");
@@ -166,12 +161,11 @@ static class SlotMetadataCodecTests
         }
 
         static SlotMetadata Read(BirAttribute attribute, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode> resolve) =>
-            SlotMetadataCodec.Decode(BirCarrier.DotKtAbiV1, ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target, resolve);
+            SlotMetadataCodec.Decode(((BirOpaqueBytes)attribute.Args.Value[0]).Bytes.Value, target, resolve);
     }
 
     private static void SignatureReferences(TypeNode owner, TypeNode method, TypeNode suspend)
     {
-        const string codec = BirCarrier.DotKtAbiV1;
         const SlotMetadataTarget parameter = SlotMetadataTarget.Parameter;
         const SlotMetadataTarget result = SlotMetadataTarget.Return;
         var sourceParameter = new SlotSourceOccurrence(2);
@@ -184,16 +178,16 @@ static class SlotMetadataCodecTests
             calls++;
             return owner;
         }
-        var decoded = SlotMetadataCodec.Decode(codec, shared, parameter, Resolve);
+        var decoded = SlotMetadataCodec.Decode(shared, parameter, Resolve);
         if (calls != 1 || !ReferenceEquals(decoded.Exact, owner) || !ReferenceEquals(decoded.Erased, owner))
             throw new InvalidOperationException("The same source occurrence was lost or resolved twice");
-        var mixed = SlotMetadataCodec.Decode(codec, SlotMetadataCodec.Encode(new(owner, suspend, method),
+        var mixed = SlotMetadataCodec.Decode(SlotMetadataCodec.Encode(new(owner, suspend, method),
             parameter, reference), parameter, Resolve);
         if (!ReferenceEquals(mixed.Exact, owner) || !TypeNodeDataEquality.Equal(mixed.Erased, method)
             || !TypeNodeDataEquality.Equal(mixed.SuspendFunction, suspend))
             throw new InvalidOperationException("Matching and nonmatching scopes did not retain independent references");
         var returned = SlotMetadataCodec.Encode(new(Erased: method), result, new(SlotSourceOccurrence.Return, method));
-        var exactReturn = SlotMetadataCodec.Decode(codec, returned, result, occurrence =>
+        var exactReturn = SlotMetadataCodec.Decode(returned, result, occurrence =>
             occurrence == SlotSourceOccurrence.Return ? method : throw new FormatException());
         if (!ReferenceEquals(exactReturn.Erased, method) || exactReturn.Exact is not null)
             throw new InvalidOperationException("Sharing an erased return added or removed a semantic role");
@@ -204,7 +198,7 @@ static class SlotMetadataCodecTests
 
         static void Reject(byte[] bytes, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode>? resolve = null)
         {
-            try { _ = SlotMetadataCodec.Decode(BirCarrier.DotKtAbiV1, bytes, target, resolve); }
+            try { _ = SlotMetadataCodec.Decode(bytes, target, resolve); }
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Malformed current source occurrence was accepted");
         }

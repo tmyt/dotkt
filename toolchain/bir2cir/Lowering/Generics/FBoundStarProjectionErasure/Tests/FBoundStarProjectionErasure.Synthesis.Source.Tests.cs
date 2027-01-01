@@ -144,7 +144,7 @@ static partial class FBoundStarProjectionErasure
 
             var defaultCarrier = DefaultBirCarrier.Create(1, new BirConstant {
                 Type = text, Value = new BirLiteral.TextLiteral("opaque") });
-            var bytes = ((BirOpaqueBytes)defaultCarrier.Args.Value[2]).Bytes.Value;
+            var bytes = ExecutableBirCodec.Content(defaultCarrier).Bytes.Value;
             var savedBytes = bytes.ToArray();
             var value = new BirParameter { Name = "value", Type = use };
             var method = new BirFunctionDeclaration { Name = "apply", KotlinSourceMember = "authoredApply", DeclarationId = "apply", Ret = use,
@@ -218,9 +218,9 @@ static partial class FBoundStarProjectionErasure
                 && call.Args.Value[0] is BirCast { _exactBridgeCast.Value: true, E.Value: BirLocal }
                 && call.Sig.Value[0] == use && row.FrozenSignature[0] == use && call.SuspendCall.Value
                 && !ReferenceEquals(((TypeNode.Fqn)row.FrozenSignature[0]).Args, use.Args)
-                && ReferenceEquals(((BirOpaqueBytes)defaultCarrier.Args.Value[2]).Bytes.Value, bytes)
+                && ReferenceEquals(ExecutableBirCodec.Content(defaultCarrier).Bytes.Value, bytes)
                 && bytes.AsSpan().SequenceEqual(savedBytes)
-                && !ReferenceEquals(((BirOpaqueBytes)slot.Params.Value[1].Attrs.Value[0].Args.Value[2]).Bytes.Value, bytes),
+                && !ReferenceEquals(ExecutableBirCodec.Content(slot.Params.Value[1].Attrs.Value[0]).Bytes.Value, bytes),
                 "bridge target, exact casts or independent frozen source signature changed");
             var count = root.Types.Value.Length;
             SynthesizeSource(selected, context);

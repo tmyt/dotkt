@@ -8,9 +8,8 @@ using System.Runtime.CompilerServices;
 namespace DotKt.Runtime.CompilerServices
 {
     [CompilerGenerated]
-    internal sealed class KotlinDotKtAbiAttribute(string codec, byte[] content) : Attribute
+    internal sealed class KotlinDotKtAbiAttribute(byte[] content) : Attribute
     {
-        public string Codec { get; } = codec;
         public byte[] Content { get; } = content;
     }
 }
@@ -20,7 +19,7 @@ namespace DotKt.Tests
     // This assembly is a compiler-owned reference-metadata fixture, not a supported user-authored annotation use.
     // It consumes the compiler stdlib's actual binding-annotation definitions and states which TypeDefs own
     // Kotlin ABI, as a current compiler-authored reference does.
-    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 0, 1 })]
+    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi(new byte[] { 0, 0x81, 0, 1 })]
     public interface IntrinsicPhysicalSlots : IntrinsicBaseSurface
     {
         void Numeric(int value);
@@ -36,7 +35,7 @@ namespace DotKt.Tests
         void Generic<T>(int value);
     }
 
-    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 0, 1 })]
+    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi(new byte[] { 0, 0x81, 0, 1 })]
     public interface IntrinsicBaseSurface
     {
         [System.ComponentModel.Description("G")]
@@ -48,7 +47,7 @@ namespace DotKt.Tests
     }
 
     [kotlin.clr.ClrTypeAlias("DotKt.Tests.IntrinsicPhysicalSlots", "DotKt.Tests.ExactIntrinsicOverloads")]
-    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 0, 1 })]
+    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi(new byte[] { 0, 0x81, 0, 1 })]
     public interface IntrinsicDerivedSurface : IntrinsicBaseSurface
     {
         [System.ComponentModel.Description("A")]
@@ -68,7 +67,7 @@ namespace DotKt.Tests
         new void transform<T>(int value);
     }
 
-    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 0, 1 })]
+    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi(new byte[] { 0, 0x81, 0, 1 })]
     public interface GenericPhysicalSlots<T> : GenericBaseSurface<T>
     {
         void Value(T value);
@@ -77,7 +76,7 @@ namespace DotKt.Tests
         void Text(string value);
     }
 
-    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 0, 1 })]
+    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi(new byte[] { 0, 0x81, 0, 1 })]
     public interface GenericBaseSurface<T>
     {
         [System.ComponentModel.Description("I")]
@@ -86,7 +85,7 @@ namespace DotKt.Tests
     }
 
     [kotlin.clr.ClrTypeAlias("DotKt.Tests.GenericPhysicalSlots", "DotKt.Tests.ExactIntrinsicOverloads")]
-    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 0, 1 })]
+    [DotKt.Runtime.CompilerServices.KotlinDotKtAbi(new byte[] { 0, 0x81, 0, 1 })]
     public interface GenericDerivedSurface<T> : GenericBaseSurface<T>
     {
         [System.ComponentModel.Description("E")]

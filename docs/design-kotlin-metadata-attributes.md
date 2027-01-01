@@ -519,7 +519,7 @@ being present. An executable payload belongs to its own MethodDef. A saved
 constructor call selects its module and MethodDef directly; no supplemental
 constructor entry or primary/secondary marker is needed in ordinary DLLs.
 
-Member key 20 is a callable delta (`dotkt-abi/1`), not a serialized ID. Keys 1
+Member key 20 is a callable delta, not a serialized ID. Keys 1
 (name), 3 (constructor kind) and 5 (reification) are unnecessary on FIR-linked
 methods. Unlinked methods may still need names and reification. The separately built stdlib
 uses its own declaration source and reference/runtime map. Key 2 concerns override allocation. Keys 4 (signature for
@@ -583,8 +583,10 @@ define the default leading parameter roles. A companion extension's classifier
 does not consume a parameter. Diverging physical layouts and unlinked methods
 retain explicit roles. Physical bridges, visibility differences, placement, and parameter/return
 transformations not represented by native rows retain their own deltas.
-Executable defaults and inline bodies use `bir-msgpack/1`. Each format gains
-`+deflate` before `/1` only when the shared Release policy actually compresses it.
+The assembly's `DotKt.Abi` profile defines the schemas of both
+`KotlinDotKtAbi(byte[])` and `KotlinBody(int, byte[])`. V1 uses MessagePack.
+As in the FIR resource, the first byte distinguishes an uncompressed payload
+(0) from one raw DEFLATE stream (1); it is not a second version selector.
 
 For a native CLR attribute, [the projected annotation view](design-dll2klib.md#clr-annotation-constructors)
 links the supplied fixed arguments to one exact public instance constructor.

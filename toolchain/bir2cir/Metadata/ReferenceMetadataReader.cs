@@ -608,7 +608,7 @@ static class ReferenceMetadataReader
                         if (executableOwner is string declarationId
                             && ExecutableCarrier(method.Module, method.MetadataToken, CompilerCarrierCatalog.Body) is { } inline)
                         {
-                            var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!,
+                            var decoded = ExecutableBirCodec.ReadInline(inline.BytesValue!,
                                 method.Module.ModuleVersionId, scan.DefinitionImports);
                             OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!,
                                 method.Module.ModuleVersionId, scan.DefinitionImports);
@@ -924,7 +924,7 @@ static class ReferenceMetadataReader
         if (carrier == null) return null;
         try
         {
-            return ConstructorAdapterCarrier.Import(carrier.StringValue!, carrier.BytesValue!,
+            return ConstructorAdapterCarrier.Import(carrier.BytesValue!,
                 ctor.Module.Assembly.GetName().Name!, $"constructor adapter of {ctor.DeclaringType!.FullName}",
                 ctor.Module.ModuleVersionId, imports);
         }
@@ -1571,7 +1571,7 @@ static class ReferenceMetadataReader
         return result;
     }
 
-    // Parameter metadata owns the argument position, codec and bytes. Decode once at this boundary; consumers clone
+    // Parameter metadata owns the argument position and bytes. Decode once at this boundary; consumers clone
     // the raw source expression before splicing rather than serializing it between compiler passes.
     static Dictionary<int, IBirExpression> KotlinDefaultsOf(MethodBase method, DefinitionImports imports)
     {
@@ -1580,7 +1580,7 @@ static class ReferenceMetadataReader
         {
             var a = ExecutableCarrier(method.Module, p.MetadataToken, CompilerCarrierCatalog.Body);
             if (a == null) continue;
-            var bir = DefaultBirCarrier.Import(a.StringValue!, a.BytesValue!, method.Module.Assembly.GetName().Name!,
+            var bir = DefaultBirCarrier.Import(a.BytesValue!, method.Module.Assembly.GetName().Name!,
                 $"default payload of {method.DeclaringType!.FullName}.{method.Name} parameter {p.Position}",
                 method.Module.ModuleVersionId, imports);
             (map ??= new()).Add(a.Int32Value!.Value, bir);
