@@ -46,9 +46,9 @@ static partial class ClrMemberResolution
                     var ownerArguments = (reference.DeclaringType.OrDefault() as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>();
                     var methodArguments = direct.TypeArgs.OrEmpty();
                     var natural = BirTypeLowering.PhysicalDelegate(
-                        PhysicalReferencedDelegateSlot(reference.ReturnType.Value, ownerArguments, methodArguments),
+                        CloseDelegateArgumentSlot(reference.ReturnType.Value, ownerArguments, methodArguments),
                         reference.ParameterTypes.Value.Select(type =>
-                            PhysicalReferencedDelegateSlot(type, ownerArguments, methodArguments)).ToArray());
+                            CloseDelegateArgumentSlot(type, ownerArguments, methodArguments)).ToArray());
                     Reconcile(direct, natural, requested);
                 }
                 return;
@@ -96,8 +96,4 @@ static partial class ClrMemberResolution
         }
         foreach (var root in roots) Walk(root);
     }
-
-    static TypeNode PhysicalReferencedDelegateSlot(TypeNode type, TypeNode[] ownerArguments, TypeNode[] methodArguments)
-        => type is TypeNode.Mod modifier ? PhysicalReferencedDelegateSlot(modifier.Of, ownerArguments, methodArguments)
-            : CloseDelegateArgumentSlot(type, ownerArguments, methodArguments);
 }
