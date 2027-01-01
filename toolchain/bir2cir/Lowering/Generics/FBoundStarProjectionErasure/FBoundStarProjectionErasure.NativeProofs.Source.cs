@@ -91,9 +91,20 @@ static partial class FBoundStarProjectionErasure
                 {
                     owner = declarations.GetSource(node);
                     method = null;
+                    // The physical enclosing frame is already a declaration-
+                    // ordered prefix. Carry its requirements even when only
+                    // a lifted static call uses the enclosing type.
+                    if (OuterCount(owner) > 0 && type.SemanticOwner.HasValue &&
+                        definitions.TryGetValue(type.SemanticOwner.Value, out var enclosing))
+                        foreach (var (position, bounds) in Rows(enclosing))
+                            foreach (var bound in bounds)
+                                changed |= Add(owner, position, bound);
                 }
                 else if (OwnCallableContext(node)) method = declarations.GetSource(node);
                 var construction = node switch {
+                    // Capturing the lexical receiver applies its exact type
+                    // even if this body never constructs the outer instance.
+                    BirFieldDeclaration field when field.Outer.OrDefault() => field.Type.OrDefault() as TypeNode.Fqn,
                     BirNew value => value.Type.OrDefault() as TypeNode.Fqn,
                     BirNewClr value => value.Type.OrDefault() as TypeNode.Fqn,
                     BirNewClosure value => value.ClosureType.OrDefault() as TypeNode.Fqn,

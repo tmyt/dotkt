@@ -24,7 +24,17 @@ static partial class NullableRepresentationMaterialization
         // Proofs here already contain the materialized local arguments, even
         // before the compiler's own alias declarations exist in a reference DLL.
         var context = new BirTypeLowering.PhysicalTypeContext(references, nullableFrames: applicationFrames);
-        TypeNode ProofKey(TypeNode proof) => references?.WitnessConstraintKey(proof, context) ?? proof;
+        TypeNode ProofKey(TypeNode proof)
+        {
+            // A scoped source storage bound can still be an existential application,
+            // while a selected imported formal already names its physical carrier.
+            // Compare the selected carrier without changing the bound we retain.
+            if (proof is TypeNode.Fqn { Assembly: null, Args.Length: > 0 } source
+                && source.DeclarationAssembly != null && source.Args.All(argument => argument is TypeNode.Star)
+                && references?.TryReferenceExistentialCarrier(source, out var carrier) == true)
+                proof = carrier;
+            return references?.WitnessConstraintKey(proof, context) ?? proof;
+        }
         void Register(BirTypeParameter[] rows, NullableRepresentationFrame frame, string scope)
         {
             foreach (var index in frame.StorageIndices)

@@ -595,11 +595,13 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
             {
                 var source = map.SourcePosition(map.PhysicalSlot(i).SourceIndex);
                 if (source == i) continue;
-                var bounds = original[i].Constraints.OrEmpty();
-                if (bounds.Length != 1) continue;
-                var bound = Closed(bounds[0]);
-                if (lexicalProof(actual[source], bound, [bound]) is { } proof) arguments[i] = proof;
-                else if (!declares(actual[i], bound) && declares(actual[source], bound)) arguments[i] = actual[source];
+                var bounds = original[i].Constraints.OrEmpty().Select(Closed).ToArray();
+                if (bounds.Length == 0) continue;
+                // A companion is one CLR type argument. Its witness must
+                // satisfy the whole conjunction, not just one interface.
+                if (lexicalProof(actual[source], bounds[0], bounds) is { } proof) arguments[i] = proof;
+                else if (!bounds.All(b => declares(actual[i], b)) && bounds.All(b => declares(actual[source], b)))
+                    arguments[i] = actual[source];
             }
         var proofs = Facets.Select(Facet).ToArray();
         if (proofs.All(p => p == null) && !requireProjectedEntry) return new(false, arguments);

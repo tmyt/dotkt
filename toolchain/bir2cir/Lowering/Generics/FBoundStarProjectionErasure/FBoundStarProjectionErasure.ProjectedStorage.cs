@@ -171,7 +171,10 @@ static partial class FBoundStarProjectionErasure
                 a.Attr.OrDefault() is TypeNode.Fqn { Name: RoundtripMetadata.RuntimeClassifierAttribute }).ToArray();
             if (exact.DefinitionKey.HasValue)
                 RoundtripMetadata.RecordTypeDefinition(storage, plan.Exact, "stdlib-projected-storage");
-            storage.Methods = storage.Methods.OrEmpty().Where(m => !m.Static.OrDefault()).ToArray();
+            // A lifted instance body is static only as an implementation
+            // detail. Keep it with the receiver whose frame it captures.
+            static bool CapturesOwner(BirFunctionDeclaration m) => m.LocalBodyEntry?.CapturedOwnerStart != null;
+            storage.Methods = storage.Methods.OrEmpty().Where(m => !m.Static.OrDefault() || CapturesOwner(m)).ToArray();
             storage.Fields = storage.Fields.OrEmpty().Where(f => !f.Static.OrDefault()).ToArray();
             foreach (var field in storage.Fields.Value) field.DeclarationId = default;
             var count = fullFrame.Length;
@@ -229,6 +232,10 @@ static partial class FBoundStarProjectionErasure
                 // A self-receiver now belongs to the private implementation, not to
                 // an exact instantiation of the original Kotlin class. Other
                 // instances and unrelated calls keep their original physical owner.
+                if (node is BirCallStatic call && call.LocalMethodDefinition is { } selected &&
+                    copiedMethods.TryGetValue(selected, out var copy) && CapturesOwner(copy))
+                    call.RewriteOwnTypeFieldsInPlace((field, _, t) => field == "owner"
+                        ? RuntimeMethodDefinitions.RelocateExecutableOwner(call, field, t, Instance("type"), copiedMethods) : t);
                 if (UsesThis(node)) node.RewriteOwnTypeFieldsInPlace((field, _, t) =>
                     field == "ownerType" && t is TypeNode.Fqn { DeclarationAssembly: null } owner && owner.Name == plan.Exact
                         ? RuntimeMethodDefinitions.RelocateExecutableOwner(node, field, t, Instance("type"), copiedMethods) : t);

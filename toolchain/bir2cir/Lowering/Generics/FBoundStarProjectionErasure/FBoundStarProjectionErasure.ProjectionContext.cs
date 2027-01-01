@@ -519,7 +519,7 @@ static partial class FBoundStarProjectionErasure
                     && Values.IsMethodProofBound(bound) && Values.StorageConstraint(bound) is TypeNode.Fqn storage
                     && Values.HasOpenStorageInterfaceProof(storage))
                 .Select(slot => slot.OwnerIndex).ToHashSet();
-            frame = frame.WithMaterialReferences(layout, i => interfaceProofs.Contains(i)
+            frame = frame.WithMaterialReferences(layout, Values, i => interfaceProofs.Contains(i)
                 && parameters[i].Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(bound =>
                     SelectedBound(i, bound) is ({ } physical, "class")
                     && References.PhysicalConstraintType(physical) is TypeNode.Fqn selected
