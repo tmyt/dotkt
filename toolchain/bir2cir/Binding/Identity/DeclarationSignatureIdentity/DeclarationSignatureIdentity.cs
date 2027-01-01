@@ -111,14 +111,7 @@ static partial class DeclarationSignatureIdentity
             MarkerOwner = owner;
             node = node switch
             {
-                BirFunctionDeclaration method => method with {
-                    Params = CaptureParameters(method.Params, method.TypeParams, setter: method.PropertyAccessor.OrDefault() == "set"),
-                    HasNativeOverrideSlot = method.Overrides.OrEmpty().Any(edge => edge.NativeMethodKey.HasValue),
-                    SourceCallableVirtual = method.Virtual.OrDefault() || method.Override.OrDefault() || method.Abstract.OrDefault(),
-                    OwnerDependentSourceSlots = OwnerDependentSlots(method.TypeParams.OrEmpty()),
-                    SignatureOverrideDeclarations = method.Params.HasValue && method.Overrides.HasValue
-                        ? OverrideIds(method.Overrides.Value) : method.SignatureOverrideDeclarations,
-                },
+                BirFunctionDeclaration method => CaptureMethod(method),
                 // Annotation arguments are serialized by CustomAttribute
                 // readers using the constructor's element types. There is one
                 // primary constructor, not a Kotlin overload family. Keep its
@@ -150,6 +143,26 @@ static partial class DeclarationSignatureIdentity
         if (rootList.Length != 0)
             rootList[0] = rootList[0] with { Types = rootList[0].Types.OrEmpty().Concat(Markers.Values.Select(marker => marker.Definition)).ToArray() };
         return rootList;
+    }
+
+    static BirFunctionDeclaration CaptureMethod(BirFunctionDeclaration method)
+    {
+        var captured = method with {
+            Params = CaptureParameters(method.Params, method.TypeParams, setter: method.PropertyAccessor.OrDefault() == "set"),
+            OwnerDependentSourceSlots = OwnerDependentSlots(method.TypeParams.OrEmpty()),
+        };
+        CaptureSourceOverrideFacts(captured);
+        return captured;
+    }
+
+    internal static void CaptureSourceOverrideFacts(BirFunctionDeclaration method)
+    {
+        method.SourceCallableVirtual |= method.Virtual.OrDefault() || method.Override.OrDefault() || method.Abstract.OrDefault();
+        method.HasNativeOverrideSlot |= method.Overrides.OrEmpty().Any(edge => edge.NativeMethodKey.HasValue);
+        if (!method.Params.HasValue || !method.Overrides.HasValue) return;
+        var selected = OverrideIds(method.Overrides.Value);
+        method.SignatureOverrideDeclarations = method.SignatureOverrideDeclarations.OrDefault() is { } existing
+            ? existing.Union(selected, StringComparer.Ordinal).ToArray() : selected;
     }
 
     internal static string[] OverrideIds(IEnumerable<BirOverride> overrides) => overrides.Select(edge => edge.DeclarationId.OrDefault())
