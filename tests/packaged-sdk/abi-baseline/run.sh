@@ -12,10 +12,12 @@ version="$2"
 mkdir -p "$3"
 work="$(realpath "$3")"
 current="$work/current"
+export DOTKT_ABI_BASELINE_FIXTURE_FEED="$current/packages"
 shift 3
 previous=("$current")
 for snapshot in "$@"; do previous+=("$(realpath "$snapshot")"); done
 mkdir "$current" "$work/reader" "$work/replay" "$work/results" "$work/tmp"
+mkdir "$DOTKT_ABI_BASELINE_FIXTURE_FEED"
 cp -R "$fixture/fixture" "$work/projects"
 cp "$fixture/nuget.config" "$work/"
 cp "$fixture/fixture/Directory.Build.props" "$work/reader/"
@@ -39,15 +41,43 @@ compare_output() {
     diff -u "$expected" "$output"
 }
 
-build projects/kotlin/AbiKotlinClient.ktproj
-build projects/csharp/AbiClrClient.csproj
+# Build the two libraries once through the middle's project reference; clients
+# consume only the resulting packages, not this source graph.
+build projects/middle/AbiMiddle.ktproj
 for project in producer/AbiProducer middle/AbiMiddle; do
     dotnet pack "projects/$project.ktproj" -c Release --no-build -p:PackageVersion="$version" \
-        --output "$current/packages" -m:1 --disable-build-servers --nologo
+        --output "$DOTKT_ABI_BASELINE_FIXTURE_FEED" -m:1 --disable-build-servers --nologo
 done
+build projects/kotlin/AbiKotlinClient.ktproj
+build projects/csharp/AbiClrClient.csproj
+
+check_package_closure() {
+    local project="$1" assets="projects/$1/obj/project.assets.json"
+    if ! jq -e --arg tfm "$tfm" --arg project "$project" '
+        def has_dll($id; $compile_dir):
+            .type == "package"
+            and ((.compile // {}) | has($compile_dir + "/" + $tfm + "/" + $id + ".dll"))
+            and ((.runtime // {}) | has("lib/" + $tfm + "/" + $id + ".dll"));
+        (.targets[$tfm] | with_entries(.key |= split("/")[0])) as $graph
+        | .project.frameworks[$tfm].dependencies as $direct
+        | ($direct | has("AbiMiddle") and (has("AbiProducer") | not))
+          and ($graph.AbiMiddle.dependencies | has("AbiProducer"))
+          and all("AbiProducer", "AbiMiddle"; . as $id | $graph[$id] | has_dll($id; "ref"))
+          and ($graph["DotKt.Stdlib"] | has_dll("DotKt.Stdlib"; "lib"))
+          and (if $project == "csharp" then
+              ($direct | has("DotKt.Stdlib") | not)
+              and (any($graph | keys[]; test("^DotKt\\.(Toolchain|Sdk)(\\.|$)"; "i")) | not)
+          else true end)
+    ' "$assets" >/dev/null; then
+        echo "Unexpected ABI package closure for $project ($tfm): $assets" >&2
+        return 1
+    fi
+}
 
 for tfm in net8.0 net10.0; do
     echo "ABI fixture: $tfm"
+    check_package_closure kotlin
+    check_package_closure csharp
     images="$current/$tfm"
     mkdir -p "$images/ref" "$images/expected"
     for owner in producer middle; do
@@ -60,6 +90,12 @@ for tfm in net8.0 net10.0; do
     cp "$kotlin/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json,DotKt.Stdlib.dll} "$images/"
     cp "$csharp/"{AbiClrClient.dll,AbiClrClient.runtimeconfig.json} "$images/"
     cp "$fixture/expected/"*.txt "$images/expected/"
+    # The packaged builds must deploy the same images that the replay supplies.
+    for client in "$kotlin" "$csharp"; do
+        for dll in AbiProducer.dll AbiMiddle.dll DotKt.Stdlib.dll; do
+            cmp "$images/$dll" "$client/$dll"
+        done
+    done
 
     for i in "${!previous[@]}"; do
         # A newly supported target has no obligations in an earlier cohort.

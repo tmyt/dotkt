@@ -13,6 +13,12 @@ NuGet packages, including their runtime and reference images. Pass each
 compiler or package cache is used. Without one, the script verifies the
 candidate against its own snapshot.
 
+Both candidate clients restore only `AbiMiddle` from `WORK/current/packages`.
+They must receive producer reference and runtime assets through that package
+dependency. The plain C# app also receives the stdlib transitively without
+receiving the SDK or Toolchain. Kotlin exercises the producer call hidden in
+the middle's imported inline body and default argument.
+
 The reader check uses each snapshot's own `Client.kt` and expected output.
 It compiles against both the original producer and its replacement, each
 time using the frozen middle, with reference DLLs and with implementations.
