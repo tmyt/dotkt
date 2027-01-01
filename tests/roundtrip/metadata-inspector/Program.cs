@@ -2701,7 +2701,11 @@ static void VerifyOwnershipDll(string path)
     Require((capturedAccessor.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Private &&
             (capturedAccessor.Attributes & MethodAttributes.Static) != 0 && capturedAccessor.RelativeVirtualAddress == 0,
         "captured-owner caller did not receive a private static extern UnsafeAccessor");
-    Require(md.GetTypeDefinition(capturedCaller).GetGenericParameters().Count == 2,
+    var capturedCallerType = md.GetTypeDefinition(capturedCaller);
+    var capturedOuterArity = md.GetTypeDefinition(capturedCallerType.GetDeclaringType()).GetGenericParameters().Count;
+    // Entry has no declared binders; its accessor is hosted in the exact outer
+    // frame, without the operands that belong to the private callback body.
+    Require(capturedOuterArity == 1 && capturedCallerType.GetGenericParameters().Count == capturedOuterArity,
         "captured-owner UnsafeAccessor host lost its enclosing generic frame");
 
     var facade = md.TypeDefinitions.Single(h => DefinitionName(md, h) == "roundtrip.ownership.NestedOwnershipKt");

@@ -694,6 +694,10 @@ static partial class FBoundStarProjectionErasure
         {
             var (nativeOwner, nativeArguments) = context.NativeArgumentLayout(context.NativeArgumentOwner(application));
             var frame = nativeOwner ? null : context.ClassApplicationLayout(application);
+            // A selected Kotlin declaration without companions has an
+            // implicit ordinary frame. Its exact construction arguments must
+            // not change when a body starts using a private companion.
+            var identityFrame = !nativeOwner && frame == null && context.Values.OwnsValueSlots(application);
             CarrierProjectionContext.PhysicalWitnessApplication? witnessFrame = null;
             CarrierProjectionContext.PhysicalWitnessApplication Selected() =>
                 witnessFrame ??= context.SelectPhysicalClassApplication(application);
@@ -703,8 +707,10 @@ static partial class FBoundStarProjectionErasure
             var physical = application.Args.Select((argument, index) =>
             {
                 var role = frame?.PhysicalSlot(index).Representation;
-                var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NonNull;
+                var ordinary = identityFrame || role is NullableRepresentationFrame.Role.Ordinary
+                    or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NonNull;
                 var element = NullableRepresentationFrame.IsElement(role);
+                var projected = ContainsExistentialProjection(argument);
                 if (!boundDeclaration && !sourceOverrideOwner && (!nativeOwner || nativeArguments)
                     && refs.UnsignedView(argument) is { } unsigned
                     && context.UnsignedArrayWitness(Selected(), index, unsigned) is { } witness)
@@ -717,10 +723,12 @@ static partial class FBoundStarProjectionErasure
                 var nestedNative = nativeArguments && PreservesNestedNativeWitnessHead(argument, context);
                 // A variant Kotlin value keeps its carrier even as a nested ordinary witness.
                 return RewriteType(argument, context, boundDeclaration,
-                    preserveArrayShape: nativeOwner || ordinary || element,
-                    preserveConstructedHead: nestedNative || exact && !ContainsExistentialProjection(argument)
+                    // A Kotlin application with an existential component needs its
+                    // storage view (e.g. an open array can hold a value-type vector).
+                    preserveArrayShape: nativeOwner || !projected && (ordinary || element),
+                    preserveConstructedHead: nestedNative || !projected && (exact
                         || ordinary && !(StripSourceNullability(argument) is TypeNode.Fqn variant
-                            && context.ProjectionCanChangeConstruction(variant)),
+                            && context.ProjectionCanChangeConstruction(variant))),
                     sourceOverrideOwner: sourceOverrideOwner);
             }).ToArray();
             // Real CLR applications must satisfy their declared bounds too; a

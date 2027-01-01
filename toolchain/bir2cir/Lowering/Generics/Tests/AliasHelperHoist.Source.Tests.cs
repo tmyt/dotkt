@@ -21,6 +21,20 @@ static partial class AliasHelperHoist
             ["StorageAlias"] = "System.Collections.ObjectModel.ReadOnlyCollection" });
         Require(BuildHelper(storageAlias, "StorageAlias", ReferenceMetadataIndex.Build(Array.Empty<string>()), storagePolicy) == null,
             "an alias without any Rule3 body must not require a helper receiver frame");
+        var receiverBody = new BirFunctionDeclaration { Name = "receiverBody", DeclarationId = "alias-receiver",
+            Body = Array.Empty<IBirStatement>() };
+        var receivingAlias = storageAlias with { Methods = new[] { receiverBody } };
+        var ordinaryOwner = receivingAlias with { Name = "OrdinaryOwner" };
+        var rolePlan = NullableRepresentationDemand.Collect(
+            [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { receivingAlias, ordinaryOwner } }], policy: storagePolicy);
+        var aliasPlan = rolePlan.Single(owner => ReferenceEquals(owner.Declaration, receivingAlias));
+        var ordinaryPlan = rolePlan.Single(owner => ReferenceEquals(owner.Declaration, ordinaryOwner));
+        Require(aliasPlan.Frame.ElementIndices.SequenceEqual(new[] { 0 }) && !ordinaryPlan.Frame.RequiresMetadata,
+            "only the selected CLR receiver's argument belongs in the alias signature");
+        var receiverFrame = new NullableRepresentationFrame(1, new[] { 0 }, elementIndices: new[] { 0 });
+        var nativeReceiver = (TypeNode.Fqn)ReceiverType("StorageAlias", receiverFrame, storagePolicy);
+        Require(nativeReceiver.Args.Cast<TypeNode.Tv>().Select(type => type.I).SequenceEqual(new[] { 2, 1, 2 }),
+            "an unrelated Kotlin nullable companion changed the physical alias receiver");
         var ownerVariable = new TypeNode.Tv("type", 0);
         var methodVariable = new TypeNode.Tv("method", 0);
         var callback = new TypeNode.Fn(false, methodVariable, new TypeNode[] { new TypeNode.Tv("type", 1) });
@@ -32,11 +46,18 @@ static partial class AliasHelperHoist
         var suspend = new BirNewSuspendLambda { Arity = 0,
             Captures = new[] { new BirCaptureDescriptor { Name = "self", Outer = true, Type = receiver } }, CapValues = new IBirExpression[] { new BirThis() },
             Body = new IBirStatement[] { new BirReturn { Value = new BirThis() } } };
+        var closure = new BirNewClosure {
+            Captures = new IBirExpression[] { new BirThis() }, TypeArgs = new TypeNode[] { ownerVariable },
+            SynthClass = new BirClosureDefinition { Name = "Closure", Ret = ownerVariable, _syntheticFrameBound = true,
+                TypeParams = new[] { new BirTypeParameter { Name = "Captured" } },
+                Body = new IBirStatement[] { new BirReturn { Value = new BirThis() } } },
+        };
         var source = new BirFunctionDeclaration { Name = "Read", DeclarationId = "alias-test",
             DeclarationSourceName = "Read", TypeParams = new[] { new BirTypeParameter { Name = "R" } },
             Params = new[] { new BirParameter { Name = "callback", Type = callback, FunctionSignatureType = callback } },
             Ret = new TypeNode.Tv("type", 1), Body = new IBirStatement[] {
-                new BirExpressionStatement { Expr = construction }, new BirExpressionStatement { Expr = suspend } } };
+                new BirExpressionStatement { Expr = construction }, new BirExpressionStatement { Expr = suspend },
+                new BirExpressionStatement { Expr = closure } } };
         var parameters = new[] { "S0", "T0", "S1", "T1", "N0", "NS0" }
             .Select(name => new BirTypeParameter { Name = name }).ToArray();
         var helper = HoistMethod(source, parameters, receiver);
@@ -48,18 +69,54 @@ static partial class AliasHelperHoist
             "function signature frame was not moved");
         var hoistedNew = (BirNew)((BirExpressionStatement)helper.Body.Value[0]).Expr.Value;
         var hoistedSuspend = (BirNewSuspendLambda)((BirExpressionStatement)helper.Body.Value[1]).Expr.Value;
+        var hoistedClosure = (BirNewClosure)((BirExpressionStatement)helper.Body.Value[2]).Expr.Value;
         Require(hoistedNew.Type.Value is TypeNode.Fqn { KotlinAssembly: "KotlinProducer",
                 Classifier: { PackageName: "probe", OwnerPath: ["Outer"], Name: "Target" },
                 Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
             && hoistedNew.ArgTypes.Value[0] == new TypeNode.Tv("method", 0)
             && hoistedNew.MemberSignature.Value[0] == ownerVariable
             && hoistedNew.Args.Value[0] is BirLocal newReceiver && newReceiver.Binding.Value == helper.Params.Value[0].Binding.Value
+            && newReceiver.Sty.Value == helper.Params.Value[0].Type.Value
             && hoistedSuspend.CapValues.Value[0] is BirLocal suspendReceiver && suspendReceiver.Binding.Value == helper.Params.Value[0].Binding.Value
             && ((BirReturn)hoistedSuspend.Body.Value[0]).Value.Value is BirThis
             && construction.Args.Value[0] is BirThis && source.Ret.Value == new TypeNode.Tv("type", 1),
             "source identity, foreign descriptor or suspend receiver boundary changed");
+        Require(hoistedClosure.TypeArgs.Value[0] == methodVariable
+            && hoistedClosure.Captures.Value[0] is BirLocal capture && capture.Binding == helper.Params.Value[0].Binding
+            && hoistedClosure.SynthClass.Value.Ret.Value == ownerVariable
+            && ((BirReturn)hoistedClosure.SynthClass.Value.Body.Value[0]).Value.Value is BirThis,
+            "a lifted capture must not rewrite the synthesized closure's receiver or type binder");
 
-        var nativeArray = new TypeNode.Array(new TypeNode.Fqn("Target", [ownerVariable]) { Assembly = "NativeProducer" },
+        // An implementation chain is a graph of selected definitions, not
+        // overloads on the BCL type replacing the alias.
+        BirFunctionDeclaration Private(string id, params IBirStatement[] body) => new() {
+            Name = id, DeclarationId = id, Vis = "private", Static = true, Body = body,
+            LocalBodyEntry = new LocalBodyBinding(id, new NullableRepresentationFrame(2, []), 1),
+        };
+        BirReturn Forward(BirFunctionDeclaration next) => new() { Value = OptionalField<IBirExpression>.Of(
+            new BirCallStatic { Method = next.Name, LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(next),
+                Target = BirStaticTarget.Kotlin(next.DeclarationId, owner: new TypeNode.Fqn("Alias")),
+                TypeArgs = new TypeNode[] { methodVariable, ownerVariable } }) };
+        var last = Private("last");
+        var first = Private("first", Forward(last));
+        var entry = HoistMethod(source with { Body = new IBirStatement[] { Forward(first) },
+            Mods = new BirModifiers { Suspend = true } }, parameters, receiver);
+        var moved = new List<BirFunctionDeclaration> { entry };
+        MovePrivateBodies(new BirClassDefinition { Methods = new[] { last, Private("unused"), first } }, moved, "Host");
+        Require(moved.Count == 3 && entry.Mods.Value.Suspend.Value, "lost suspend entry or moved unreachable body");
+        for (var i = 0; i < 2; i++)
+        {
+            var call = (BirCallStatic)((BirReturn)moved[i].Body.Value.Single()).Value.Value;
+            var selected = moved[i + 1];
+            Require(call.LocalMethodDefinition == RuntimeMethodDefinitions.IdentityOf(selected)
+                && call.DeclarationId.Value == selected.DeclarationId.Value
+                && selected.LocalBodyEntry.Value.Id == selected.DeclarationId.Value
+                && call.Owner.Value == new TypeNode.Fqn("Host"), "alias private dispatch lost its selected target");
+            if (i == 0) Require(call.TypeArgs.Value.SequenceEqual(new TypeNode[] { new TypeNode.Tv("method", 6), methodVariable }),
+                "alias forwarding argument did not move from owner to method frame");
+        }
+
+        var nativeArray = new TypeNode.Array(new TypeNode.Fqn("Target", [new TypeNode.Tv("method", 1)]) { Assembly = "NativeProducer" },
             Rank: 2, SzArray: false);
         const string liftId = "dotkt-lifted-v1:Facade:lifted";
         var target = new BirFunctionDeclaration { Name = "lifted", DeclarationId = liftId, Generated = true,
@@ -70,7 +127,7 @@ static partial class AliasHelperHoist
         var lexicalOwner = new TypeNode.Fqn("kotlin.Array");
         var foreignOwner = lexicalOwner with { KotlinAssembly = "ForeignProducer" };
         var edge = new BirNewDelegate { Method = "liftedSourceName", DeclarationId = liftId, CalleeOwner = lexicalOwner,
-            TypeArgs = new TypeNode[] { methodVariable, ownerVariable } };
+            TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1), new TypeNode.Tv("method", 2) } };
         var namesake = edge with { Method = target.Name, DeclarationId = "different-lift",
             TypeArgs = new TypeNode[] { ownerVariable, methodVariable } };
         var foreign = namesake with { DeclarationId = liftId, CalleeOwner = foreignOwner };

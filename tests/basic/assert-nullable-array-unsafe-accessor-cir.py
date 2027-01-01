@@ -42,14 +42,16 @@ captured = [node for node in objects(root) if node.get("k") == "setField" and no
 assert len(captured) == 1, "Captured property must close its companion before the ref-cell store"
 closure, = [owner for owner in root["types"] if owner.get("nestedIn") == "NgProtectedMethodText"]
 target, = [method for method in types["NgProtectedMethodBase"]["methods"] if method["name"] == "pick"]
-assert len(target["typeParams"]) == 2
+# The protected Kotlin slot carries R, its nullable representation and its array component.
+method_frame = [string, string, string]
+assert len(target["typeParams"]) == len(method_frame)
 assert target["typeParams"][0]["constraints"] == [{"t": "tv", "scope": "method", "i": 1}]
 target_signature = [param["type"] for param in target["params"]]
 assert target["ret"] == storage and [signature_value_type(slot) for slot in target_signature] == [storage]
 method_call, = [node for node in objects(closure["methods"]) if node.get("k") == "callInstance"
                 and node.get("method") == "pick"]
 assert method_call["ownerType"] == {"t": "fqn", "name": "NgProtectedMethodBase"}
-assert method_call["sig"] == [storage] and method_call["typeArgs"] == [string, string]
+assert method_call["sig"] == [storage] and method_call["typeArgs"] == method_frame
 assert method_call["localMethodDefinitionSlot"] == target["localMethodDefinitionSlot"]
 assert method_call.get("calleeParams", method_call["sig"]) == target_signature
 assert method_call["ret"] == method_call["calleeRet"] == storage

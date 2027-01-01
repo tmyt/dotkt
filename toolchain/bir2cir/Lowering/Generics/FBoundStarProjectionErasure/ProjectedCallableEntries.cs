@@ -636,6 +636,26 @@ sealed partial class ProjectedCallableEntries
                     .Concat(p.Facets.Where(f => f.OwnerIndex == i).Select(f => f.Bound))).Distinct().ToArray();
             frame = Frame(parameters, true);
         }
+        if (frame != null && owner != null && method.LocalBodyEntry is { CapturedOwnerStart: int start } bodyFrame)
+        {
+            // A lifted receiver is already constructed. Splitting a constraint
+            // onto an independent interface witness cannot weaken its primary
+            // TypeDef argument (including an inner class's captured prefix).
+            var projection = storageOwners.GetValueOrDefault(owner.Name.Value);
+            var layout = (owner as BirClassDefinition)?.RoundtripSupertypesPre.OrDefault()?.NullableFrame;
+            frame = frame.WithForwardedPrimaryBounds(slot => {
+                var source = bodyFrame.Frame.SourceIndex(slot.OwnerIndex);
+                if (source is not int index || index < start) return [];
+                if (projection == null) return [slot.Bound];
+                var primary = layout?.SourcePosition(index - start) ?? index - start;
+                return projection.Entry.PrimaryParameters[primary].Constraints.OrEmpty()
+                    .Select(t => TypedExecutableFrames.RewriteType(t, v => {
+                        if (v.Scope != "type") return null;
+                        var captured = layout?.PhysicalSlot(v.I) ?? new NullableRepresentationFrame.Slot(v.I, NullableRepresentationFrame.Role.Ordinary);
+                        return bodyFrame.Frame.Variable(new TypeNode.Tv("method", start + captured.SourceIndex), captured.Representation);
+                    }));
+            });
+        }
         return declarationPlans[method] = frame == null ? null : ProjectedMethodPlan.Declare(frame, method.Params.OrEmpty(), references,
             RepresentationsFor(method),
             method.Ret.OrDefault(), Nominal, values,
@@ -1210,8 +1230,14 @@ sealed partial class ProjectedCallableEntries
     TypeNode Proof(TypeNode ordinary, TypeNode bound, Scope ownerScope, Scope methodScope, TypeNode[] required = null)
     {
         var evidence = Scope.For(ordinary, ownerScope, methodScope).ToArray();
-        return evidence.OrderByDescending(e => e.Slot.Bound == bound).FirstOrDefault(e =>
-            (required ?? [bound]).All(c => e.Slot.Proves(c, Proves))).Variable;
+        var bounds = required ?? [bound];
+        var facet = evidence.OrderByDescending(e => e.Slot.Bound == bound).FirstOrDefault(e =>
+            bounds.All(c => e.Slot.Proves(c, Proves))).Variable;
+        if (facet != null) return facet;
+        // A material argument, unlike separate interface facets, can
+        // witness a conjunction inherited through the nominal class.
+        return Scope.MaterialFact(ordinary, ownerScope, methodScope) is { } material &&
+            bounds.All(c => material.Formal.Constraints.OrEmpty().Any(b => Proves(b, c))) ? material.Variable : null;
     }
 
     bool Proves(TypeNode source, TypeNode target) =>

@@ -11,17 +11,16 @@ static partial class NullableRepresentationDemand
     {
         internal BirGraphValue Declaration => View.Node;
         internal BirInheritedImplementation Implementation => View.Implementation;
-        // A declared method can derive a nullable representation from its
+        // A declared method can derive a body-only representation from its
         // enclosing binder when invoked. Its uses do not shape the TypeDef.
         internal bool CanCaptureOwner => !IsLocal && View.Body != null
             && !View.Function.PayloadLift.OrDefault() && View.Function.Mods.OrDefault()?.Inline.OrDefault() != true;
         internal BirTypeParameter[] TypeParameters => View.Parameters.OrEmpty();
         internal bool OwnsBodyFrame => IsLocal || !View.HasDispatchContract;
-        // A separately callable entry supplies body-only value storage through
-        // the same private helper as a virtual slot. Array components are still
-        // chosen by the caller, not derived from the erased storage type.
+        // An actual declared array slot still receives its caller's component
+        // proof. Do not make that proof part of the entry merely for its body.
         bool Carries(RepresentationRole role) => OwnsBodyFrame && (IsLocal || View.IsImplementationOrInline ||
-            role is not (RepresentationRole.Nullable or RepresentationRole.Storage or RepresentationRole.NullableStorage));
+            !BodyDispatchRole(role));
         IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
             .Concat(Carries(role) ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
         internal NullableRepresentationFrame Frame => new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
@@ -29,6 +28,14 @@ static partial class NullableRepresentationDemand
                 elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
                 nonNullElementIndices: Indices(RepresentationRole.NonNullElement), nonNullIndices: Indices(RepresentationRole.NonNull));
     }
+
+    static bool BodyDispatchRole(RepresentationRole role) => role is RepresentationRole.Nullable
+        or RepresentationRole.Storage or RepresentationRole.NullableStorage
+        or RepresentationRole.Element or RepresentationRole.NullableElement;
+
+    static bool HasKotlinArraySignature(MethodView method, GenericRepresentationPolicy policy) =>
+        method.Function is { } function && !function._physicalDeclarationSignature.OrDefault()
+        && policy?.HasNativeMethodSignature(function) != true;
 
     internal sealed record SourceOwnerDemand(OwnerView View, Variables Signature, Variables Body, List<SourceMethodDemand> Methods)
     {
@@ -40,7 +47,7 @@ static partial class NullableRepresentationDemand
             get {
                 var enclosing = CapturedOwner?.Frame;
                 IEnumerable<int> Indices(RepresentationRole role) => Signature.For("type", role).Concat(Body.For("type", role))
-                    .Concat(Methods.SelectMany(method => role == RepresentationRole.Nullable && method.CanCaptureOwner
+                    .Concat(Methods.SelectMany(method => BodyDispatchRole(role) && method.CanCaptureOwner
                         ? method.Signature.For("type", role)
                         : method.Signature.For("type", role).Concat(method.Body.For("type", role))))
                     .Concat(enclosing?.Companions.Where(slot => slot.Representation == role)
@@ -86,6 +93,21 @@ static partial class NullableRepresentationDemand
                 LexicalOwner(owner, method).Methods.Add(new SourceMethodDemand(new MethodView(method), new(), new()));
             owner.Methods.AddRange(owner.View.Inherited.Select(method => new SourceMethodDemand(method, new(), new())));
         }
+        // A bound alias has no runtime TypeDef of its own. A rule-3 helper's
+        // explicit receiver consumes the binding's selected ordinary argument.
+        // Its projected role is declaration evidence, not a demand of the body.
+        if (policy != null)
+            foreach (var owner in declarations.Values)
+            {
+                if (owner.Declaration is not BirClassDefinition declaration) continue;
+                var head = new TypeNode.Fqn(owner.View.Name);
+                var role = policy.ApplicationRole(head, RepresentationRole.Ordinary);
+                if (role == RepresentationRole.Ordinary
+                    || !owner.View.Methods.OrEmpty().Any(method => AliasHelperHoist.HasSourceReceiver(declaration, head.Name, method)))
+                    continue;
+                for (var index = 0; index < owner.View.Parameters.OrEmpty().Length; index++)
+                    owner.Signature.Add(new TypeNode.Tv("type", index), role);
+            }
         foreach (var owner in owners)
             owner.View.Node.VisitChildren(child => {
                 if (child is not (IBirTypeDeclaration or BirRefTypeDeclaration))
@@ -167,6 +189,13 @@ static partial class NullableRepresentationDemand
                     throw new InvalidOperationException("Published method frame has a different source arity");
                 foreach (var slot in declared.Companions) method.Signature.Add(new TypeNode.Tv("method", slot.SourceIndex), slot.Representation);
             }
+            if (HasKotlinArraySignature(method.View, policy) && method.View.Overrides.Length == 0
+                && !method.View.Function.Override.OrDefault())
+            {
+                foreach (var parameter in method.View.ValueParameters)
+                    DemandDeclaredMethodArrayElements(parameter.KotlinType.OrDefault() ?? parameter.Type.OrDefault(), method.Signature);
+                DemandDeclaredMethodArrayElements(method.View.SourceReturn ?? method.View.Return, method.Signature);
+            }
         }
         bool changed;
         do
@@ -230,6 +259,15 @@ static partial class NullableRepresentationDemand
                 }
                 foreach (var method in owner.Methods)
                 {
+                    if (HasKotlinArraySignature(method.View, policy))
+                        foreach (var edge in method.View.Overrides)
+                            if (edge.DeclarationId.OrDefault() is string id && methods.TryGetValue(id, out var inherited))
+                                // A covariant return can expose a more specific array type
+                                // without changing the selected virtual calling convention.
+                                foreach (var slot in inherited.Companions)
+                                    if (slot.Representation is RepresentationRole.Element or RepresentationRole.NullableElement
+                                        or RepresentationRole.NonNullElement)
+                                        method.Signature.Add(new TypeNode.Tv("method", slot.SourceIndex), slot.Representation);
                     if (method.View.Function is { } factory && factory.Attrs.OrEmpty().Any(attribute =>
                             attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrArrayFactory" })
                         && method.View.Return is TypeNode.Array resultArray)

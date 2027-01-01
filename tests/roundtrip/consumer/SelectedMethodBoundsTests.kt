@@ -103,6 +103,17 @@ class StoredEcho<K>(val stored: K, val gate: IntGate) : SuspendEcho<K>
 
 class SelectedMethodBoundsTests {
     @TestAttribute
+    fun ordinaryOwnerArgumentsRetainProjectedStorage() {
+        val leaf = Leaf<Int>()
+        val bounded = JointlyBoundedValue(leaf)
+        val nested: ProjectedArgumentBox<JointlyBoundedValue<*>> = NestedStarBox(bounded)
+        check(nested.value === bounded && nested.value.item === leaf)
+
+        val vectors: ProjectedArgumentBox<Array<*>> = ProjectedVectorBox(arrayOf(1))
+        check(vectors.retainsBoth(arrayOf("text")))
+    }
+
+    @TestAttribute
     fun inheritedMethodBoundDoesNotStrengthenOnAStarProjectedOwnerArgument() {
         val view: IdentityView<SplitLeaf<*>> = StarIdentity()
         val first = SplitLeaf<Int>()

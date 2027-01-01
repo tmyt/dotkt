@@ -62,6 +62,17 @@ open class SuspendParent : SuspendFactory<Concrete> {
 open class Concrete : Base(), ILeft, IRight
 class Item : Concrete()
 class Leaf<T> : Concrete()
+open class ProjectedArgumentBox<T>(val value: T) {
+    fun retainsBoth(next: T): Boolean {
+        val values = ArrayList<T>()
+        values.add(value)
+        values.add(next)
+        return values[0] === value && values[1] === next
+    }
+}
+class JointlyBoundedValue<T>(val item: T) where T : Base, T : ILeft
+class NestedStarBox(value: JointlyBoundedValue<*>) : ProjectedArgumentBox<JointlyBoundedValue<*>>(value)
+class ProjectedVectorBox(value: Array<*>) : ProjectedArgumentBox<Array<*>>(value)
 interface Tagged { val tag: Int }
 class TaggedLeaf<T>(override val tag: Int) : Tagged
 interface TaggedIdentity<B : Tagged> { fun <A : B> keep(value: A): A }

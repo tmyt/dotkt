@@ -13,10 +13,6 @@ static partial class AliasHelperHoist
     internal static bool UsesNativeArrayObjectSlot(string owner, bool objectSlot) =>
         objectSlot && IsNativeArrayOwner(owner);
 
-    static TypeNode RemapTypeVariables(TypeNode type, IReadOnlyDictionary<(string Scope, int Index), int> frame) =>
-        TypedExecutableFrames.RewriteType(type, variable => frame.TryGetValue((variable.Scope, variable.I), out var index)
-            ? new TypeNode.Tv("method", index) : null);
-
     // The hoisted declaration and its call descriptor use the same lexical move.
     internal static TypeNode RebindRule3Type(TypeNode type, int ownerArity) =>
         TypedExecutableFrames.RewriteType(type, variable => variable.Scope switch {
@@ -37,16 +33,10 @@ static partial class AliasHelperHoist
         if (owner.Name == "kotlin.Array" && owner.DeclarationAssembly == null) return new TypeNode.Array(new TypeNode.Tv("type", 0));
         if (frame.SourceArity == 0) return owner with { Args = null };
         var source = Enumerable.Range(0, frame.SourceArity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
-        TypeNode Argument(TypeNode type, NullableRepresentationFrame.Role role) =>
-            frame.Variable((TypeNode.Tv)type, representations.ApplicationRole(owner, role));
-        return owner with { Args = frame.Close(source,
-            type => Argument(type, NullableRepresentationFrame.Role.Ordinary),
-            type => Argument(type, NullableRepresentationFrame.Role.Nullable),
-            type => Argument(type, NullableRepresentationFrame.Role.Storage),
-            type => Argument(type, NullableRepresentationFrame.Role.NullableStorage),
-            type => Argument(type, NullableRepresentationFrame.Role.Element),
-            type => Argument(type, NullableRepresentationFrame.Role.NullableElement),
-            type => Argument(type, NullableRepresentationFrame.Role.NonNullElement),
-            type => Argument(type, NullableRepresentationFrame.Role.NonNull)) };
+        var receiverRole = representations.ApplicationRole(owner, NullableRepresentationFrame.Role.Ordinary);
+        // Only the ordinary arguments reach the selected CLR TypeDef. Keep
+        // the other arguments in the Kotlin descriptor's existing frame.
+        return owner with { Args = frame.Close(source, (slot, type) => frame.Variable((TypeNode.Tv)type,
+            slot.Representation == NullableRepresentationFrame.Role.Ordinary ? receiverRole : slot.Representation)) };
     }
 }

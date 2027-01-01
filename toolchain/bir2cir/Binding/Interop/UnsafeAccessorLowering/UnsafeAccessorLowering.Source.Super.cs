@@ -279,6 +279,43 @@ static partial class UnsafeAccessorLowering
             throw new InvalidOperationException($"Inconsistent declaring application for super target '{target.Name}'");
         return selected;
     }
+
+    static TypeNode.Fqn PhysicalSuperOwner(SourceHost host, TypeNode.Fqn receiver, TypeNode.Fqn selected,
+        SourceAccessContext context, bool native)
+    {
+        var refs = context.References;
+        var local = selected.DeclarationAssembly == null ? context.Hierarchy.GetValueOrDefault(selected.Name) : null;
+        var definition = local != null ? null : refs.LinkedSlotType(refs.LinkedSlotDefinition(selected));
+        bool IsSelected(TypeNode.Fqn reached) => local != null
+            ? reached.DeclarationAssembly == null && reached.Name == selected.Name
+            : definition != null
+                && (reached.DeclarationAssembly != null || !context.Hierarchy.ContainsKey(reached.Name))
+                && refs.LinkedSlotType(refs.LinkedSlotDefinition(reached)) == definition;
+        var direct = new SupertypeGraph.Def {
+            Base = host.Type?.Base.OrDefault() as TypeNode.Fqn,
+            Interfaces = host.Type?.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().ToArray() ?? [],
+        };
+        var candidates = SupertypeGraph.Reachable(direct, context.Hierarchy, refs,
+                linkedDefinitions: true, includeInterfaces: local?.Kind == "interface" || definition?.IsInterface == true)
+            .Select(edge => edge.spec).Where(IsSelected).Select(reached => selected with { Args = reached.Args }).Distinct();
+        // Compare applications in the moved call's frame using the explicit
+        // receiver construction. This can distinguish different constructions
+        // of an interface without reselecting the member or solving for its arguments.
+        var receiverArgs = receiver.Args ?? [];
+        // A native key can carry Kotlin type vocabulary and a linked reference
+        // already carries CLR types. Use the same owner projection for both and
+        // keep the physical graph's original application for the lexical caller.
+        TypeNode[] Key(TypeNode[] arguments) => (native
+                ? ClrMemberReferences.PhysicalOwnerArguments(refs, null, definition, arguments) : arguments ?? [])
+            .Select(type => ClrMemberResolution.SelectedPhysicalSlotKey(type, refs, linkedDefinition: true)).ToArray();
+        var selectedArguments = Key(selected.Args);
+        var applications = candidates.Where(candidate => Key(candidate.Args?
+                .Select(arg => SubstituteOwnerSlots(arg, receiverArgs)).ToArray()).SequenceEqual(selectedArguments))
+            .DistinctBy(candidate => native ? candidate with { Args = Key(candidate.Args) } : candidate).ToArray();
+        return applications is [var owner] ? owner : throw new InvalidOperationException(
+            $"bir2cir: selected super declaration '{selected.Name}' has {applications.Length} matching physical applications on '{host.Name}'");
+    }
+
     static BirGraphValue RewriteSourceSuper(BirGraphValue node, SourceMethodEdge edge, SourceHost caller, SourceAccessContext context)
     {
         if (edge.Receiver is not BirGraphNode receiver
@@ -314,14 +351,35 @@ static partial class UnsafeAccessorLowering
         }
         var suspends = publishedIdentity != null && (node is BirCallInstance c && c.SuspendCall.OrDefault()
             || node is BirNativeInstance n && n.SuspendCall.OrDefault() || node is BirGenericInstance g && g.SuspendCall.OrDefault());
-        // An exact CLR operand already includes its declaring TypeSpec. Only a
-        // source-selected declaration may need its application carried from the base edge.
-        var resolvedOwner = nativeTarget != null ? targetOwner : SourceConstructedAncestor(host, targetOwner, context) ?? targetOwner;
-        var ownerArgs = context.SourceOrder?.DeclarationArguments(resolvedOwner) ?? resolvedOwner.Args ?? [];
-        var declarationSignature = edge.MemberSignature
+        // The selected owner application belongs to the old caller's frame
+        // whether or not this operand has been linked yet. Move only that
+        // application to the lexical host, not the declaration or its header.
+        var relocate = context.SourceOrder == null && targetOwner.Args is { Length: > 0 }
+            && receiverType.Args is { Length: > 0 } receiverFrame
+            && (nativeTarget != null || nativeKey != null || edge.Identity != null || node.LocalMethodDefinition != null)
+            && !receiverFrame.SequenceEqual(SourceSelfType(host).Args ?? []);
+        var resolvedOwner = relocate ? PhysicalSuperOwner(host, receiverType, targetOwner, context, nativeTarget != null || nativeKey != null)
+            : nativeTarget != null ? targetOwner : SourceConstructedAncestor(host, targetOwner, context) ?? targetOwner;
+        var arity = edge.TypeArgs.OrEmpty().Length;
+        var relocatedReference = relocate ? nativeTarget : null;
+        var selectedNative = relocate && nativeTarget == null && nativeKey != null
+            ? BindSourceNativeKey(context.References, resolvedOwner, arity, instance: true, nativeKey) : default;
+        if (relocatedReference != null)
+        {
+            var declaring = (TypeNode.Fqn)relocatedReference.DeclaringType.Value;
+            var refs = context.References;
+            relocatedReference = (BirMemberReference)relocatedReference.DeepClone();
+            relocatedReference.DeclaringType = declaring with { Args = ClrMemberReferences.PhysicalOwnerArguments(
+                refs, null, refs.LinkedSlotDefinition(resolvedOwner), resolvedOwner.Args) };
+        }
+        // A selected key can supply the forwarder's declaration header
+        // without doing the normal call-specific binding ahead of its pass.
+        var physicalHeader = relocatedReference ?? selectedNative.Reference;
+        var ownerArgs = physicalHeader?.DeclaringType.OrDefault() is TypeNode.Fqn physicalOwner
+            ? physicalOwner.Args ?? [] : context.SourceOrder?.DeclarationArguments(resolvedOwner) ?? resolvedOwner.Args ?? [];
+        var declarationSignature = physicalHeader?.ParameterTypes.OrDefault() ?? edge.MemberSignature
             ?? (edge.Signature.Length == edge.Arguments.Length ? edge.Signature : nativeTarget?.ParameterTypes.OrDefault())
             ?? throw new InvalidOperationException("Kotlin super call is missing its declaration signature");
-        var arity = edge.TypeArgs.OrEmpty().Length;
         BirFunctionDeclaration target = null;
         if (nativeTarget == null && nativeKey == null && targetOwner.DeclarationAssembly == null
             && context.Hosts.TryGetValue(targetOwner.Name, out var targetHost))
@@ -345,10 +403,16 @@ static partial class UnsafeAccessorLowering
         }
         var signature = declarationSignature.Select(type => SubstituteOwnerSlots(type
             ?? throw new InvalidOperationException($"Kotlin super call '{edge.Method}' has an untyped parameter"), ownerArgs)).ToArray();
-        var declarationReturn = edge.MemberReturn ?? edge.DynamicReturn ?? edge.Return ?? edge.Stamp ?? new TypeNode.Fqn("kotlin.Unit");
+        var declarationReturn = physicalHeader?.ReturnType.OrDefault()
+            ?? edge.MemberReturn ?? edge.DynamicReturn ?? edge.Return ?? edge.Stamp ?? new TypeNode.Fqn("kotlin.Unit");
         var result = SubstituteOwnerSlots(declarationReturn, ownerArgs);
-        var parametersOfTarget = referenced?.TypeParams ?? SourceMethodParameters(target, edge.MethodParameters);
-        if (arity != 0 && parametersOfTarget == null && nativeKey != null)
+        if (physicalHeader != null)
+        {
+            signature = signature.Select(SignatureValueTypes.Of).ToArray();
+            result = SignatureValueTypes.Of(result);
+        }
+        var parametersOfTarget = selectedNative.MethodParameters.OrDefault() ?? referenced?.TypeParams ?? SourceMethodParameters(target, edge.MethodParameters);
+        if (arity != 0 && parametersOfTarget == null && nativeKey != null && selectedNative.Method == null)
         {
             // The key already selects the open MethodDef. Read its constraints
             // without resolving the overload again from applied argument types.
@@ -382,15 +446,18 @@ static partial class UnsafeAccessorLowering
             var args = parameters.Select(p => (IBirExpression)SourceLocal(p)).ToArray();
             var typeArgs = arity == 0 ? default : OptionalField<TypeNode[]>.Of(Enumerable.Range(0, arity)
                 .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray());
-            var targetRef = nativeTarget != null ? OptionalField<BirMemberReference>.Of((BirMemberReference)nativeTarget.DeepClone()) : default;
+            var bound = relocatedReference ?? nativeTarget;
+            var targetRef = bound != null ? OptionalField<BirMemberReference>.Of((BirMemberReference)bound.DeepClone()) : default;
             IBirExpression targetCall = node switch {
                 BirNativeInstance native => native with {
                     Recv = self, Type = CopySourceType(resolvedOwner), Args = args, TypeArgs = typeArgs,
                     Ret = CopySourceType(result), Sty = CopySourceType(result), MemberRef = targetRef,
+                    ResolvedMemberReturn = selectedNative.Method == null ? native.ResolvedMemberReturn : default,
                 },
                 BirGenericInstance native => native with {
                     Recv = self, Type = CopySourceType(resolvedOwner), Args = args, TypeArgs = typeArgs,
                     Ret = CopySourceType(result), Sty = CopySourceType(result), MemberRef = targetRef,
+                    ResolvedMemberReturn = selectedNative.Method == null ? native.ResolvedMemberReturn : default,
                 },
                 BirPropertyGet property => property with {
                     Recv = self, Type = CopySourceType(resolvedOwner), Ret = CopySourceType(result), Sty = CopySourceType(result),

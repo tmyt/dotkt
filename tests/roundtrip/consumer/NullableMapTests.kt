@@ -10,6 +10,8 @@ class NullableMapTests {
         check(map[null] == "null" && map.containsKey("key") && map["key"] == null)
         check(map.put(null, "changed") == "null" && map.size == 2)
         val ordered = makeOrderedNullableMap()
+        with(MapInsert<String?, String?>()) { ordered.insert(null, "inserted") }
+        check(ordered[null] == "inserted")
         val keys = ordered.keys
         ordered.remove(null)
         ordered["new"] = "new"

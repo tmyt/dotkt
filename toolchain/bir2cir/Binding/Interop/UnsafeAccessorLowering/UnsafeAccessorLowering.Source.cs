@@ -40,7 +40,9 @@ static partial class UnsafeAccessorLowering
         internal readonly ReferenceMetadataIndex References;
         internal readonly ModuleNames Names;
         internal readonly InnerApplicationOrder SourceOrder;
+        internal readonly IReadOnlyDictionary<string, SupertypeGraph.Def> Hierarchy;
         internal readonly SuspendColdLowering.SourceDeclarationTransitions Transitions;
+        internal readonly ILookup<string, FBoundStarProjectionErasure.PrivateAccessSlot> PrivateCarrierSlots;
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), SourceAccessor> Accessors = new();
         internal readonly Dictionary<(MethodDefinitionIdentity Target, bool Virtual), BirFunctionDeclaration> MethodRelays = new();
         internal readonly Dictionary<FieldDefinitionIdentity, BirFunctionDeclaration> FieldRelays = new();
@@ -53,12 +55,14 @@ static partial class UnsafeAccessorLowering
 
         internal SourceAccessContext(IReadOnlyList<BirFileDeclaration> roots, Dictionary<string, SourceHost> hosts,
             ReferenceMetadataIndex refs, SuspendColdLowering.SourceDeclarationTransitions transitions, ModuleNames names,
-            bool sourceFrames = false)
+            bool sourceFrames = false, IEnumerable<FBoundStarProjectionErasure.PrivateAccessSlot> privateSlots = null)
         {
             Hosts = hosts; References = refs; Transitions = transitions; Names = names;
+            PrivateCarrierSlots = privateSlots?.ToLookup(slot => slot.Carrier, StringComparer.Ordinal);
             if (sourceFrames) SourceOrder = new(roots, refs);
             _physicalType = TypedPhysicalValueCoercion.ResultTypeOracle(roots);
-            _family = new(hosts, SupertypeGraph.CollectSource(roots), refs, h => h.Name, h => h.NestedIn,
+            Hierarchy = SupertypeGraph.CollectSource(roots);
+            _family = new(hosts, Hierarchy, refs, h => h.Name, h => h.NestedIn,
                 h => h.Type?.Vis.OrDefault(), SourceSelfType,
                 (caller, target) => SourcePrivateAccess(caller, target, hosts));
         }
@@ -86,12 +90,13 @@ static partial class UnsafeAccessorLowering
     // Returns the holder types this module synthesized. They are local declarations: a reference built by this
     // compiler may declare a holder of the same name, which the unscoped spelling must not select.
     internal static IReadOnlyList<string> ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
-        SuspendColdLowering.SourceDeclarationTransitions transitions, ModuleNames names)
+        SuspendColdLowering.SourceDeclarationTransitions transitions, ModuleNames names,
+        IEnumerable<FBoundStarProjectionErasure.PrivateAccessSlot> privateSlots = null)
     {
         ArgumentNullException.ThrowIfNull(transitions);
         var callers = CollectSourceHosts(roots, out var hosts);
         if (hosts.Count == 0) return [];
-        var context = new SourceAccessContext(roots, hosts, refs, transitions, names);
+        var context = new SourceAccessContext(roots, hosts, refs, transitions, names, privateSlots: privateSlots);
         RewriteSourceHosts(callers, context);
         return context.Holders;
     }

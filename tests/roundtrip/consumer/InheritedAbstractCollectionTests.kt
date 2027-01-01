@@ -10,6 +10,17 @@ private class ImportedEntries : ErasedEntries()
 private class ImportedErasedMutableEntries : ErasedMutableEntries()
 private class ImportedMutableEntries : MutableEntries()
 private class ImportedBase : LibraryBase()
+private class SetElementProbe<T>(val value: T)
+private class DelegatingSet<E>(private val source: Set<E>) : AbstractSet<E>() {
+    override val size: Int get() = source.size
+    override fun iterator(): Iterator<E> = source.iterator()
+    override fun containsAll(elements: Collection<E>): Boolean {
+        val first = SetElementProbe<E?>(source.firstOrNull())
+        if (first.value == null && source.isEmpty()) return elements.isEmpty()
+        return super.containsAll(elements)
+    }
+}
+
 private class MutationHost<U> {
     fun remove(rows: IndexedRows<Int, U>): U = rows.removeAt(0)
     fun pop(): (U, IndexedRows<Int, String>) -> String = { _, rows -> rows.removeAt(0) }
@@ -62,6 +73,8 @@ class InheritedAbstractCollectionTests {
         check(LibrarySet().contains("x"))
         val keyed = KeyedLibraryList<Int, String>(listOf("keyed"))
         check(keyed.contains("keyed") && !keyed.contains("different"))
+        val delegating = DelegatingSet(setOf(1, 2))
+        check(delegating.containsAll(listOf(1)) && !delegating.containsAll(listOf(3)))
     }
 
     @TestAttribute

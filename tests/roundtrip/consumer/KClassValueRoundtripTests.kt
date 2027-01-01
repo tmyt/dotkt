@@ -21,8 +21,10 @@ import roundtrip.kclassvalues.matches
 import roundtrip.kclassvalues.ImportedPlainBase
 import roundtrip.kclassvalues.ImportedDefault
 import roundtrip.kclassvalues.ClassLookup
+import roundtrip.kclassvalues.AllocatingLookup
 import roundtrip.kclassvalues.ImportedToken
 import roundtrip.kclassvalues.capturedName
+import GenericValueInterop.ClrLookup
 import GenericValueInterop.ObservedClassLookup
 
 private class ManualToken<Noise, Value : Any>(value: Noise) : ImportedToken<Noise, Value>(value)
@@ -135,7 +137,9 @@ class KClassValueRoundtripTests {
         assertTrue(matches<KClass<*>>(value))
         assertTrue(matches<KClassifier>(value))
         assertEquals(false, matches<KClass<*>>("other"))
-        val lookup: ClassLookup = ObservedClassLookup()
+        assertTrue(ClrLookup.Verify())
+        val implementation = ObservedClassLookup()
+        val lookup: ClassLookup = implementation
         val custom = ManualToken<Int, String>(42)
         assertEquals("System.Int32", capturedName(lookup, Int::class))
         val native: Any = ArrayList<Int>()
@@ -145,8 +149,13 @@ class KClassValueRoundtripTests {
         assertEquals("System.String", capturedNameHere(lookup, custom))
         assertEquals("System.String", subtypeName(lookup, custom))
         assertEquals("System.Int32", presentName(lookup, Int::class))
-        assertTrue(ObservedClassLookup.SameRuntimeType(lookup.emptyValues(String::class), capturedValues(lookup, String::class)))
-        assertTrue(ObservedClassLookup.SameRuntimeType(lookup.emptyValues(Int::class), capturedValues(lookup, Int::class)))
+        val strings = arrayOfNulls<String>(1)
+        implementation.UseValues(strings)
+        assertTrue(lookup.emptyValues(String::class) === strings && capturedValues(lookup, String::class) === strings)
+        val ints = arrayOfNulls<Int>(1)
+        implementation.UseValues(ints)
+        assertTrue(lookup.emptyValues(Int::class) === ints && capturedValues(lookup, Int::class) === ints)
+        assertTrue(ObservedClassLookup.NullableComponents(AllocatingLookup(), Int::class, String::class))
     }
 
     @TestAttribute

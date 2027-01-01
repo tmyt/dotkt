@@ -8,7 +8,7 @@
 // `main` + golden -> one @TestAttribute method (values 1:1).
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
-import System.Type
+import System.Reflection.BindingFlags
 import dotkt.support.blockOn
 
 abstract class GenericReceiverSuspendBaseSink<T> {
@@ -61,12 +61,26 @@ class GenericReceiverSuspendLambdaTests {
         assertEquals(42, blockOn { genericReceiverSuspendRunSource(s2) })          // 42
         val s3 = GenericReceiverSuspendBox(40, 2).make()
         assertEquals(42, blockOn { genericReceiverSuspendRunSource(s3) })          // 42
-        val s4 = GenericReceiverSuspendHolder(41).make(1)
+        val holder = GenericReceiverSuspendHolder(41)
+        val s4 = holder.make(1)
         assertEquals(42, blockOn { genericReceiverSuspendRunSource(s4) })          // 42
-        // The SM closes only over M and E, including their physical storage companions.
-        // Before #74 the two foreign sig frames added a spurious source parameter.
-        // #225: the state machine keeps its lexical owner instead of being lifted to the file facade. CLR nested
-        // metadata names carry the generic outer arity and the nested declaration's own arity separately.
-        assertEquals(4, Type.GetType("GenericReceiverSuspendHolder`2+GenericReceiverSuspendHolder_make_lambda3\$sm`2")!!.GetGenericArguments().size)
+        // The lexical owner and `make` supply E and M, respectively. The private body
+        // carries another E and its storage companion; the foreign call signatures must
+        // not add any parameters of their own.
+        val owner = (holder as System.Object).GetType().GetGenericTypeDefinition()
+        val outerArity = owner.GetGenericArguments().size
+        val memberArity = owner.GetMethod("make")!!.GetGenericArguments().size
+        val machine = owner.GetNestedTypes(BindingFlags.Public or BindingFlags.NonPublic).single {
+            it.BaseType?.FullName == "kotlin.coroutines.clr.internal.SuspendLambda"
+        }
+        val frame = machine.GetGenericArguments()
+        assertEquals(1, outerArity)
+        assertEquals(2, memberArity)
+        assertEquals(outerArity + memberArity + 2, frame.size)
+        val receiver = machine.GetConstructors(BindingFlags.Instance or BindingFlags.Public or BindingFlags.NonPublic)
+            .single().GetParameters()[0].ParameterType
+        assertEquals(owner, receiver.GetGenericTypeDefinition())
+        // The private method frame begins with M then E, after the lexical prefix.
+        assertEquals(frame[outerArity + 1], receiver.GetGenericArguments().single())
     }
 }

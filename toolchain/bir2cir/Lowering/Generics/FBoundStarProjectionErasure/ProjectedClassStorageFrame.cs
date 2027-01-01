@@ -65,7 +65,8 @@ sealed class ProjectedClassStorageFrame
         return parameters[storage.I].Constraints.OrEmpty();
     }
 
-    internal ProjectedClassStorageFrame WithMaterialReferences(NullableRepresentationFrame layout, Func<int, bool> required)
+    internal ProjectedClassStorageFrame WithMaterialReferences(NullableRepresentationFrame layout, GenericRepresentationPolicy values,
+        Func<int, bool> required)
     {
         var material = Interfaces.GroupBy(s => s.OwnerIndex).Where(g => required(g.Key))
             .ToDictionary(g => g.Key, g => g.ToArray());
@@ -73,6 +74,11 @@ sealed class ProjectedClassStorageFrame
         return new(original, Interfaces.Select(s => material.TryGetValue(s.OwnerIndex, out var group) && s == group[0]
             ? s with { MaterialReference = true, NativeArgument = true,
                 Evidence = (s.Evidence ?? []).Concat(group.Select(f => f.Bound))
+                    // The material value also carries storage-safe interfaces of
+                    // the bound class, even without a dedicated storage binder.
+                    .Concat(original[s.OwnerIndex].Constraints.OrEmpty().OfType<TypeNode.Fqn>()
+                        .Select(values.StorageConstraint).OfType<TypeNode.Fqn>().SelectMany(values.StorageBoundRows)
+                        .Where(row => !row.Erased).Select(row => row.Bound))
                     .Concat(StorageProofs(layout, original, new TypeNode.Tv("type", s.OwnerIndex))).Distinct().ToArray() } : s).ToArray());
     }
 

@@ -24,16 +24,28 @@ static partial class NullableRepresentationMaterialization
         // Proofs here already contain the materialized local arguments, even
         // before the compiler's own alias declarations exist in a reference DLL.
         var context = new BirTypeLowering.PhysicalTypeContext(references, nullableFrames: applicationFrames);
-        TypeNode ProofKey(TypeNode proof) => references?.WitnessConstraintKey(proof, context) ?? proof;
+        TypeNode ProofKey(TypeNode proof)
+        {
+            // A scoped source storage bound can still be an existential application,
+            // while a selected imported formal already names its physical carrier.
+            // Compare the selected carrier without changing the bound we retain.
+            if (proof is TypeNode.Fqn { Assembly: null, Args.Length: > 0 } source
+                && source.DeclarationAssembly != null && source.Args.All(argument => argument is TypeNode.Star)
+                && references?.TryReferenceExistentialCarrier(source, out var carrier) == true)
+                proof = carrier;
+            return references?.WitnessConstraintKey(proof, context) ?? proof;
+        }
         void Register(BirTypeParameter[] rows, NullableRepresentationFrame frame, string scope)
         {
             foreach (var index in frame.StorageIndices)
             {
                 var row = rows[frame.Variable(new TypeNode.Tv(scope, index), NullableRepresentationFrame.Role.Storage).I];
                 if (row.ErasedInnerConstraints.OrEmpty() is not { Length: > 0 } bounds) continue;
-                var proofs = new BirTypeParameter();
-                policy.SetStorageBounds(proofs, bounds);
-                var missing = proofs.Constraints.OrEmpty().ExceptBy(row.Constraints.OrEmpty().Select(ProofKey), ProofKey).ToArray();
+                // A forwarded formal may require a base interface of the declared
+                // proof. Only the selected callee's requirements are emitted.
+                var missing = bounds.SelectMany(bound => policy.StorageBoundRows(bound, includeInherited: true))
+                    .Where(proof => !proof.Erased).Select(proof => proof.Bound)
+                    .ExceptBy(row.Constraints.OrEmpty().Select(ProofKey), ProofKey).ToArray();
                 if (missing.Length != 0) allowed[row] = missing;
             }
         }

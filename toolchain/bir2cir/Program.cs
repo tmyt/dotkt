@@ -1354,7 +1354,8 @@ sealed class Pipeline
         if (referenceBuild) UnsafeAccessorLowering.DropFacts(captured);
         else
         {
-            var holders = UnsafeAccessorLowering.ApplyAll(captured, refs, suspendTransitions, accessNames);
+            var holders = UnsafeAccessorLowering.ApplyAll(captured, refs, suspendTransitions, accessNames,
+                carrierRealization.Declarations.PrivateAccessSlots.Values);
             if (holders.Count > 0)
             {
                 inventory.EmittedTypeFqns.UnionWith(holders);

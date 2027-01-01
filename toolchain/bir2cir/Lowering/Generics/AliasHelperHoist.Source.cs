@@ -34,7 +34,7 @@ static partial class AliasHelperHoist
         return root;
     }
 
-    static bool IsAliasTypeDef(string name, ReferenceMetadataIndex refs, out string fqn)
+    internal static bool IsAliasTypeDef(string name, ReferenceMetadataIndex refs, out string fqn)
     {
         fqn = null;
         if (name == null || !refs.OwnsStdlibRuntimeDeclaration(name)) return false;
@@ -76,28 +76,69 @@ static partial class AliasHelperHoist
         var frame = NullableRepresentationViews.TypeFacts((BirGraphValue)declaration)?.NullableFrame
             ?? new NullableRepresentationFrame(declaration.TypeParams.OrEmpty().Length, Array.Empty<int>());
         TypeNode receiver = null;
-        var inlineValue = declaration.Mods.OrDefault()?.Value.OrDefault() == true;
         var methods = new List<BirFunctionDeclaration>();
         foreach (var method in declaration.Methods.OrEmpty())
         {
-            if (!method.Name.HasValue || method.Static.OrDefault() || !method.Body.HasValue) continue;
-            // An accessor reading erased backing state cannot become a static
-            // helper on the native representation.
-            if (KotlinPropertyAccessors.TryIdentity(method, out _, out _)
-                && method.Body.Value.Any(statement => BodyReadsBackingField((BirGraphValue)statement))) continue;
-            var objectSlot = method.ObjectOverride.OrDefault();
-            // Inline value object slots read their wrapper's erased data field;
-            // neither those nor native-array object slots use this helper ABI.
-            if (UsesNativeArrayObjectSlot(owner, objectSlot) || inlineValue && objectSlot) continue;
-            if (refs.IsRule3Declaration(method.DeclarationId.OrDefault(), new TypeNode.Fqn(declaration.Name.Value)))
+            if (HasReceiverBody(declaration, owner, method)
+                && refs.IsRule3Declaration(method.DeclarationId.OrDefault(), new TypeNode.Fqn(declaration.Name.Value)))
                 methods.Add(HoistMethod(method, declaration.TypeParams.OrDefault(),
                     receiver ??= ReceiverType(declaration.Name.Value, frame, representations)));
         }
         if (methods.Count == 0) return null;
-        return new BirClassDefinition { Name = ReferenceMetadataIndex.HelperTypeName(owner), Kind = "class",
+        var host = ReferenceMetadataIndex.HelperTypeName(owner);
+        MovePrivateBodies(declaration, methods, host);
+        return new BirClassDefinition { Name = host, Kind = "class",
             Generated = true, Abstract = false, Vis = "public", Base = OptionalField<TypeNode>.Null,
             Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(),
             Ctors = Array.Empty<BirConstructor>(), Methods = methods.ToArray() };
+    }
+
+    // Rule-3 entries move off the alias. Their implementation-only chain
+    // already has an explicit receiver and its own method frame. Move only
+    // bodies reached by a selected local definition; never rebind them as
+    // members of the CLR type replacing the alias.
+    static void MovePrivateBodies(IBirTypeDeclaration source, List<BirFunctionDeclaration> methods, string host)
+    {
+        var bodies = source.Methods.OrEmpty().Where(NullableRepresentationViews.IsPrivateBodyEntry)
+            .ToDictionary(RuntimeMethodDefinitions.IdentityOf);
+        if (bodies.Count == 0) return;
+        var moved = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>();
+        for (var i = 0; i < methods.Count; ++i)
+            VisitLive(methods[i], node => {
+                if (node is not BirCallStatic { LocalMethodDefinition: { } target } call
+                    || !bodies.TryGetValue(target, out var body)) return;
+                if (!moved.TryGetValue(target, out var physical))
+                {
+                    physical = RuntimeMethodDefinitions.CloneForNewDefinitions(body);
+                    physical.DeclarationId = DeclarationIdentity(body.DeclarationId.Value);
+                    physical.LocalBodyEntry = body.LocalBodyEntry.Value with { Id = physical.DeclarationId.Value };
+                    moved.Add(target, physical);
+                    methods.Add(physical);
+                }
+                call.Target = call.Target.Relocated(new TypeNode.Fqn(host)).WithDeclarationId(physical.DeclarationId);
+                call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(physical);
+            });
+    }
+
+    // The source declaration supplies the receiver obligation while building
+    // the reference image. Runtime hoisting also checks its selected row.
+    internal static bool HasSourceReceiver(IBirTypeDeclaration declaration, string owner, BirFunctionDeclaration method) =>
+        method.DeclarationId.HasValue && !method.Abstract.OrDefault() && !method.FakeOverride.OrDefault()
+        && !method.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn {
+            Name: "kotlin.clr.ClrIntrinsic" or "kotlin.clr.ClrProperty" or "kotlin.clr.ClrConv",
+        }) && HasReceiverBody(declaration, owner, method);
+
+    static bool HasReceiverBody(IBirTypeDeclaration declaration, string owner, BirFunctionDeclaration method)
+    {
+        if (!method.Name.HasValue || method.Static.OrDefault() || !method.Body.HasValue) return false;
+        // An accessor reading erased backing state cannot become a static
+        // helper on the native representation.
+        if (KotlinPropertyAccessors.TryIdentity(method, out _, out _)
+            && method.Body.Value.Any(statement => BodyReadsBackingField((BirGraphValue)statement))) return false;
+        var objectSlot = method.ObjectOverride.OrDefault();
+        // Neither inline value nor native-array object slots use this helper ABI.
+        return !UsesNativeArrayObjectSlot(owner, objectSlot)
+            && !(declaration.Mods.OrDefault()?.Value.OrDefault() == true && objectSlot);
     }
 
     static BirFunctionDeclaration HoistMethod(BirFunctionDeclaration source, BirTypeParameter[] ownerParameters,
@@ -113,10 +154,12 @@ static partial class AliasHelperHoist
         var self = new BirParameter { Name = "__self", Type = Rebind(receiver) };
         var result = new BirFunctionDeclaration { Name = method.Name, Static = true, Override = false,
             Virtual = false, Abstract = false, Vis = "public",
+            SuspendResult = method.SuspendResult, SuspendRet = method.SuspendRet,
             Params = new[] { self }
                 .Concat(method.Params.OrEmpty()).ToArray(),
             Ret = method.Ret.IsPresent ? method.Ret : OptionalField<TypeNode>.Null,
             Body = method.Body };
+        if (method.Mods.OrDefault()?.Suspend.OrDefault() == true) result.Mods = new BirModifiers { Suspend = true };
         if (all.Length != 0) result.TypeParams = all;
         foreach (var statement in result.Body.OrEmpty()) StaticBodyLift.RewriteThis((BirGraphValue)statement, self);
         if (source.DeclarationId.HasValue)
@@ -151,15 +194,10 @@ static partial class AliasHelperHoist
             var owner = method.SemanticOwner.Value;
             var identity = method.DeclarationId.OrDefault()
                 ?? throw new InvalidOperationException($"generated alias helper '{owner}.{method.Name.Value}' has no source declaration identity");
-            var frame = GeneratedMethodFrame(root, method, identity);
-            StaticBodyLift.RewriteLexicalTypes(method, type => RemapTypeVariables(type, frame));
+            // The lift owns a dense method frame. Its construction operands
+            // belong to the caller and must never renumber that declaration.
             method.SemanticOwner = root.FileClass;
-            VisitLive(method, node => {
-                if (node is BirNewClosure closure && closure.SynthClass.OrDefault() is { } ingredients
-                    && ingredients.SemanticOwner.OrDefault() == owner) ingredients.SemanticOwner = root.FileClass;
-                if (node is BirNewSam sam && sam.SynthClass.OrDefault() is { } implementation
-                    && implementation.SemanticOwner.OrDefault() == owner) implementation.SemanticOwner = root.FileClass;
-            });
+            PlaceSyntheticReceivers(method, owner, root.FileClass.Value);
             VisitLive(root, node => {
                 switch (node)
                 {
@@ -179,29 +217,15 @@ static partial class AliasHelperHoist
         !linkedTarget.HasValue && edge.DeclarationIdentityFact.OrDefault() == identity
         && calleeOwner.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true };
 
-    static Dictionary<(string Scope, int Index), int> GeneratedMethodFrame(BirFileDeclaration root,
-        BirFunctionDeclaration method, string identity)
-    {
-        var arity = method.TypeParams.OrEmpty().Length;
-        if (arity == 0) return new();
-        Dictionary<(string Scope, int Index), int> result = null;
-        VisitLive(root, node => {
-            if (node is not BirNewDelegate edge || !SelectsLocalLift(edge, edge.CalleeOwner, edge.MemberRef, identity)
-                || !edge.TypeArgs.HasValue || edge.TypeArgs.Value.Length != arity) return;
-            var candidate = new Dictionary<(string Scope, int Index), int>();
-            for (var index = 0; index < arity; index++)
-            {
-                if (edge.TypeArgs.Value[index] is not TypeNode.Tv variable) return;
-                candidate[(variable.Scope, variable.I)] = index;
-            }
-            if (candidate.Count != arity) throw new InvalidOperationException(
-                $"generated alias helper '{identity}' does not carry a one-to-one lexical generic frame");
-            if (result != null && !result.OrderBy(pair => pair.Key).SequenceEqual(candidate.OrderBy(pair => pair.Key)))
-                throw new InvalidOperationException($"generated alias helper '{identity}' carries inconsistent lexical generic frames");
-            result = candidate;
+    // A captured class belongs to the static implementation host, not the
+    // retired alias. Establish this before ownership adds a generic prefix.
+    internal static void PlaceSyntheticReceivers(BirFunctionDeclaration method, string owner, string host) =>
+        VisitLive(method, node => {
+            if (node is BirNewClosure closure && closure.SynthClass.OrDefault() is { } ingredients
+                && ingredients.SemanticOwner.OrDefault() == owner) ingredients.SemanticOwner = host;
+            if (node is BirNewSam sam && sam.SynthClass.OrDefault() is { } implementation
+                && implementation.SemanticOwner.OrDefault() == owner) implementation.SemanticOwner = host;
         });
-        return result ?? throw new InvalidOperationException($"generated alias helper '{identity}' has no newDelegate edge defining its generic frame");
-    }
 
     static void VisitLive(BirGraphValue root, Action<BirGraphValue> visit)
     {

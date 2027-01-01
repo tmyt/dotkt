@@ -15,7 +15,12 @@ static class StaticBodyLift
             or BirGenericFrameRole.ResolvedDeclaration or BirGenericFrameRole.OverrideDeclaration
             or BirGenericFrameRole.FrozenSourceFact or BirGenericFrameRole.StorageSourceType);
         node.RewriteGenericFrameInPlace((role, type) => Moves(role) ? rewrite(type) : type,
-            (role, child) => { if (Moves(role)) RewriteLexicalTypes(child, rewrite); });
+            (role, child) => {
+                // Unbound ingredients still name the enclosing lexical types;
+                // dense declarations have already bound their captured frame.
+                if (Moves(role) && (role != BirGenericFrameRole.SyntheticDeclaration || !ClosureSynthesis.HasPreboundFrame(child)))
+                    RewriteLexicalTypes(child, rewrite);
+            });
     }
 
     internal static void RewriteThis(BirGraphValue node, BirParameter self)
@@ -23,10 +28,18 @@ static class StaticBodyLift
         if (node is IBirExecutablePayload) return;
         void Rewrite(BirGraphSlot slot)
         {
-            if (slot.Value is BirThis) slot.Replace(new BirLocal { Binding = self.Binding, Outer = self.Outer });
+            // The explicit parameter already owns the lifted frame. A lexical
+            // super call needs that receiver type to build its nonvirtual relay.
+            if (slot.Value is BirThis) slot.Replace(new BirLocal {
+                Binding = self.Binding, Outer = self.Outer, Sty = BirGraphValue.CopyType(self.Type.Value),
+            });
             else RewriteThis(slot.Value, self);
         }
         if (node is BirNewSuspendLambda or BirInlineLambda) node.VisitCurrentFrameSlots(Rewrite);
-        else node.VisitChildSlots(Rewrite);
+        else node.VisitOwnChildSlots((_, role, slot) => {
+            // Capture operands belong to this receiver; the synthesized
+            // declaration has its own receiver and lexical bindings.
+            if (role != BirGenericFrameRole.SyntheticDeclaration) Rewrite(slot);
+        });
     }
 }

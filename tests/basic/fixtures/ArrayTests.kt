@@ -137,6 +137,19 @@ private inline fun <reified T> arrReifiedSafeCast(value: Any): Array<T>? = value
 private inline fun <reified T> arrCastTarget(value: Any): T? = value as? T
 
 private var arrStoreOrder = ""
+
+private fun <T> arrVararg(vararg values: T): Any = values
+
+@Suppress("UNCHECKED_CAST")
+internal fun <T> arrVectorAndList(value: Any): Array<Any> {
+    val item = value as T
+    return arrayOf(arrVararg<T>(item), ArrayList<T>().also { it.add(item) })
+}
+private class BoundStore<K, V, B : MutableMap<K, V>> {
+    fun put(builder: B, key: K, value: V) { builder[key] = value }
+    fun get(builder: B, key: K): V? = builder[key]
+}
+
 private fun <T> arrOrderedStore(values: Array<T>, value: T) {
     (run { arrStoreOrder += "a"; values })[run { arrStoreOrder += "i"; 0 }] = run { arrStoreOrder += "v"; value }
 }
@@ -219,6 +232,14 @@ fun <T : Enum<T>> arrayEnumName(value: T): String = value.name
 
 class ArrayTests {
     @TestAttribute
+    fun genericOwnerRetainsConstructedMapBound() {
+        val store = BoundStore<Int, String, MutableMap<Int, String>>()
+        val map = mutableMapOf<Int, String>()
+        store.put(map, 42, "value")
+        check(store.get(map, 42) == "value")
+    }
+
+    @TestAttribute
     fun genericArrayCastsPreserveBoundsShapeAndReifiedChecks() {
         arrCheckGenericCasts(ArrBoundedItem())
         arrCheckIntersection(ArrIntersectionItem())
@@ -254,6 +275,20 @@ class ArrayTests {
     fun genericArrayCastsEraseConstructedKotlinComponents() {
         arrCheckConstructedBound<String, ArrGenericNode<String>>()
         arrCheckConstructedElement<String>()
+
+        val first = ArrGenericBounded(42)
+        val mixed = arrVectorAndList<ArrGenericBounded<Int>>(first)
+        @Suppress("UNCHECKED_CAST")
+        val array = mixed[0] as Array<ArrGenericBounded<Int>>
+        @Suppress("UNCHECKED_CAST")
+        val list = mixed[1] as ArrayList<ArrGenericBounded<Int>>
+        check(array[0] === first && list[0] === first)
+        val other = ArrGenericBounded("text")
+        @Suppress("UNCHECKED_CAST")
+        val unchecked = other as ArrGenericBounded<Int>
+        array[0] = unchecked
+        list.add(unchecked)
+        check(array[0] === other && list[1] === other)
     }
 
     @TestAttribute

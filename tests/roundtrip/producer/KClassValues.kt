@@ -43,10 +43,31 @@ interface ImportedDefault : KClass<Any> {
     override fun isInstance(value: Any?): Boolean = value is Long
 }
 open class ImportedToken<Noise, Value : Any>(value: Noise) : ImportedPlainBase<Noise>(value), KClass<Value>
+interface LookupLeft { fun <T> produce(): Array<T?> }
+interface LookupRight { fun <T> produce(): Array<T?> }
+interface LookupBoth : LookupLeft, LookupRight
+abstract class LookupOwner<X,Y> {
+    abstract fun <T> lookup(key: Y): Array<out T?>
+    open fun <A,B> choose(a: Array<in A?>, b: Array<out B?>): Array<B?> {
+        a[0] = null
+        return copy<B?>(b[0])
+    }
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> copy(vararg items: T): Array<T> = items as Array<T>
+}
+
 abstract class ClassLookup {
     abstract fun <T : Any> typeName(key: KClass<T>): String
     abstract fun <T : Any> presentName(key: KClass<T>?): String
     abstract fun <T : Any> emptyValues(key: KClass<T>): Array<T?>
+}
+class AllocatingLookup : ClassLookup() {
+    override fun <T : Any> typeName(key: KClass<T>) = "allocated"
+    override fun <T : Any> presentName(key: KClass<T>?) = "allocated"
+    override fun <T : Any> emptyValues(key: KClass<T>): Array<T?> = values<T?>(null)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> values(vararg items: T): Array<T> = items as Array<T>
 }
 fun capturedName(lookup: ClassLookup, key: KClass<*>): String = lookup.typeName(key)
 fun makeTyped(): ImportedTyped = ImportedTyped(String::class)

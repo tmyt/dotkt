@@ -200,7 +200,52 @@ static partial class NullableRepresentationDemand
             "managed reference referent is a direct scalar slot");
         Check(file.StructurallyEquals(original), "analysis must preserve all source facts");
 
-        // Static implementation demand propagates through calls without changing a fixed instance/virtual slot.
+        var t = new TypeNode.Tv("method", 0);
+        var declaredArray = Method("declaredArray", new TypeNode.Array(new TypeNode.Array(new TypeNode.Nullable(t))));
+        declaredArray.Params = new[] { new BirParameter { Type = new TypeNode.Array(t) } };
+        var selectedArray = Method("selectedArray", new TypeNode.Fqn("System.Array"));
+        selectedArray.RetKotlinType = Applied("Box", new TypeNode.Array(t with { DefinitelyNotNull = true }));
+        var notAComponent = Method("notAComponent", new TypeNode.Array(Applied("Box", t)));
+        var nativeArray = Method("nativeArray", new TypeNode.Array(t));
+        nativeArray.Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Native") { Assembly = "Interop" } } };
+        var arrayOwner = Owner("ArrayMethods", Tv());
+        arrayOwner.Fields = System.Array.Empty<BirFieldDeclaration>();
+        var publicOwnerArray = Method("publicOwnerArray", new TypeNode.Fqn("kotlin.Unit"));
+        publicOwnerArray.Vis = "public";
+        publicOwnerArray.Params = new[] { new BirParameter { Type = new TypeNode.Array(Tv()) } };
+        var privateOwnerArray = Method("privateOwnerArray", new TypeNode.Array(Tv()));
+        privateOwnerArray.Vis = "private";
+        var baseOpaque = Method("baseOpaque", new TypeNode.Fqn("kotlin.Any"));
+        var covariantOverride = Method("covariantOverride", new TypeNode.Array(t));
+        covariantOverride.Overrides = new[] {
+            new BirOverride { Owner = new TypeNode.Fqn("ArrayMethods"), DeclarationId = baseOpaque.DeclarationId },
+        };
+        var arrayOverride = Method("arrayOverride", new TypeNode.Fqn("System.Array"));
+        arrayOverride.Overrides = new[] {
+            new BirOverride { Owner = new TypeNode.Fqn("ArrayMethods"), DeclarationId = declaredArray.DeclarationId },
+        };
+        arrayOwner.Methods = new[] { declaredArray, selectedArray, notAComponent, nativeArray, baseOpaque, covariantOverride, arrayOverride,
+            publicOwnerArray, privateOwnerArray };
+        var arrayRoots = new[] { new BirFileDeclaration { FileClass = "DeclarationArrays", Types = new IBirTypeDeclaration[] { arrayOwner } } };
+        var arrayPolicy = new GenericRepresentationPolicy(new Dictionary<string, string>());
+        arrayPolicy.RegisterCurrentPhysicalOwners(["ArrayMethods"], new Dictionary<string, string>());
+        var arrayDemands = Collect(arrayRoots, policy: arrayPolicy).Single(owner => ReferenceEquals(owner.Declaration, arrayOwner));
+        NullableRepresentationFrame ArrayFrame(BirFunctionDeclaration method) =>
+            arrayDemands.Methods.Single(demand => ReferenceEquals(demand.Declaration, method)).Frame;
+        Check(ArrayFrame(declaredArray).ElementIndices.SequenceEqual([0])
+            && ArrayFrame(declaredArray).NullableElementIndices.SequenceEqual([0]),
+            "untouched parameter arrays and nested result arrays publish their component roles");
+        Check(ArrayFrame(selectedArray).NonNullElementIndices.SequenceEqual([0]),
+            "selected semantic result supplies a nested definitely-not-null component");
+        Check(ArrayFrame(arrayOverride).ElementIndices.SequenceEqual([0])
+            && ArrayFrame(arrayOverride).NullableElementIndices.SequenceEqual([0])
+            && !ArrayFrame(covariantOverride).RequiresMetadata, "selected Kotlin override owns its array frame");
+        Check(!ArrayFrame(notAComponent).RequiresMetadata && !ArrayFrame(nativeArray).RequiresMetadata
+            && !ArrayFrame(publicOwnerArray).RequiresMetadata && !ArrayFrame(privateOwnerArray).RequiresMetadata
+            && arrayDemands.Frame.PhysicalArity == 1,
+            "native signatures and declared arrays of owner variables add no method or owner element slots");
+
+        // A body-only allocation needs a private operand, not a caller obligation.
         var freeArray = Method("freeArray", new TypeNode.Fqn("kotlin.Unit"), new BirNewArraySized { Elem = NullableTv("method") });
         freeArray.Static = true;
         var freeCaller = Method("freeCaller", new TypeNode.Fqn("kotlin.Unit"), new BirCallStatic {
@@ -214,19 +259,18 @@ static partial class NullableRepresentationDemand
         fixedCaller.Virtual = true;
         var freeFile = new BirFileDeclaration { FileClass = "FreeFrame", Methods = new[] { fixedCaller, freeCaller, freeArray } };
         var freeDemands = Collect(new[] { freeFile }).Single().Methods;
-        Check(freeDemands.Single(m => ReferenceEquals(m.Declaration, freeArray)).Frame.PhysicalArity == 2,
-            "static body-only demand owns a method frame");
-        Check(freeDemands.Single(m => ReferenceEquals(m.Declaration, freeCaller)).Frame.PhysicalArity == 2,
-            "static body-only call demand reaches a fixed point");
-        var fixedDemand = freeDemands.Single(m => ReferenceEquals(m.Declaration, fixedCaller));
-        Check(fixedDemand.Frame.PhysicalArity == 1
-            && fixedDemand.Body.For("method", NullableRepresentationFrame.Role.NullableElement).SetEquals(new[] { 0 }),
-            "static body-only propagation must not grow an instance dispatch slot");
+        var allocation = freeDemands.Single(m => ReferenceEquals(m.Declaration, freeArray));
+        Check(allocation.Frame.PhysicalArity == 1
+            && allocation.Body.For("method", NullableRepresentationFrame.Role.NullableElement).SetEquals([0]),
+            "only the allocating body requests a nullable array component");
+        Check(freeDemands.Where(m => !ReferenceEquals(m, allocation)).All(m =>
+                m.Frame.PhysicalArity == 1 && m.Body.Count == 0),
+            "the private component is not propagated to a static or virtual caller");
         freeCaller.Static = false;
         var instanceDemand = Collect(new[] { freeFile }).Single().Methods
             .Single(m => ReferenceEquals(m.Declaration, freeCaller));
-        Check(instanceDemand.Frame.PhysicalArity == 2,
-            "independent instance body owns its frame without a private dispatch helper");
+        Check(instanceDemand.Frame.PhysicalArity == 1 && instanceDemand.Body.Count == 0,
+            "a nonvirtual caller sees the same declaration as a static or virtual caller");
 
         var importedUse = Owner("ImportedUse", Applied("ForeignProducer", Tv()));
         var publishedThin = Method("publishedThin", new TypeNode.Fqn("kotlin.Unit"));

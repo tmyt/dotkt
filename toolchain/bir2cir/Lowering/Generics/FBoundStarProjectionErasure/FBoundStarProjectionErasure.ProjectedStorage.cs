@@ -79,10 +79,7 @@ static partial class FBoundStarProjectionErasure
         ClrGenericScalarFacades.TaskInputs taskInputs = null)
     {
         var storageOwners = new Dictionary<string, ProjectedStorageOwner>(StringComparer.Ordinal);
-        var callables = new ProjectedCallableEntries(documents, references, referenceBuild, invocations, storageOwners, carriers.Values, delegates, taskInputs);
-        callables.RetireReplacedOverrides(documents, emittedTypes);
-        if (carriers.ProjectedStorage.Count == 0) { callables.Finish(documents, emittedTypes); return; }
-        var declarations = documents.SelectMany(file => file.Types.OrEmpty().Select(type => (file, type)))
+        var declarations = carriers.ProjectedStorage.Count == 0 ? null : documents.SelectMany(file => file.Types.OrEmpty().Select(type => (file, type)))
             .ToLookup(row => row.type.Name.OrDefault(), StringComparer.Ordinal);
         // All overloads were declared with the same factory type parameters. Use
         // that entry's lowered formals, not the exact TypeDef: weakening an inner
@@ -100,6 +97,11 @@ static partial class FBoundStarProjectionErasure
             }).ToArray();
             storageOwners.Add(p.Exact, p with { Slots = slots, Entry = ProjectedConstructorPlan.From(frame, p.Entry.Captured, slots) });
         }
+        // Lifted bodies capture the owning TypeDef's primary constraints.
+        // Establish the owner's actual projection before planning those methods.
+        var callables = new ProjectedCallableEntries(documents, references, referenceBuild, invocations, storageOwners, carriers.Values, delegates, taskInputs);
+        callables.RetireReplacedOverrides(documents, emittedTypes);
+        if (carriers.ProjectedStorage.Count == 0) { callables.Finish(documents, emittedTypes); return; }
         var implementations = new Dictionary<string, BirClassDefinition>(StringComparer.Ordinal);
         var baseEdges = new Dictionary<string, TypeNode.Fqn>(StringComparer.Ordinal);
         var copiedStorage = new List<IBirTypeDeclaration>();
@@ -171,7 +173,10 @@ static partial class FBoundStarProjectionErasure
                 a.Attr.OrDefault() is TypeNode.Fqn { Name: RoundtripMetadata.RuntimeClassifierAttribute }).ToArray();
             if (exact.DefinitionKey.HasValue)
                 RoundtripMetadata.RecordTypeDefinition(storage, plan.Exact, "stdlib-projected-storage");
-            storage.Methods = storage.Methods.OrEmpty().Where(m => !m.Static.OrDefault()).ToArray();
+            // A lifted instance body is static only as an implementation
+            // detail. Keep it with the receiver whose frame it captures.
+            static bool CapturesOwner(BirFunctionDeclaration m) => m.LocalBodyEntry?.CapturedOwnerStart != null;
+            storage.Methods = storage.Methods.OrEmpty().Where(m => !m.Static.OrDefault() || CapturesOwner(m)).ToArray();
             storage.Fields = storage.Fields.OrEmpty().Where(f => !f.Static.OrDefault()).ToArray();
             foreach (var field in storage.Fields.Value) field.DeclarationId = default;
             var count = fullFrame.Length;
@@ -229,6 +234,10 @@ static partial class FBoundStarProjectionErasure
                 // A self-receiver now belongs to the private implementation, not to
                 // an exact instantiation of the original Kotlin class. Other
                 // instances and unrelated calls keep their original physical owner.
+                if (node is BirCallStatic call && call.LocalMethodDefinition is { } selected &&
+                    copiedMethods.TryGetValue(selected, out var copy) && CapturesOwner(copy))
+                    call.RewriteOwnTypeFieldsInPlace((field, _, t) => field == "owner"
+                        ? RuntimeMethodDefinitions.RelocateExecutableOwner(call, field, t, Instance("type"), copiedMethods) : t);
                 if (UsesThis(node)) node.RewriteOwnTypeFieldsInPlace((field, _, t) =>
                     field == "ownerType" && t is TypeNode.Fqn { DeclarationAssembly: null } owner && owner.Name == plan.Exact
                         ? RuntimeMethodDefinitions.RelocateExecutableOwner(node, field, t, Instance("type"), copiedMethods) : t);
