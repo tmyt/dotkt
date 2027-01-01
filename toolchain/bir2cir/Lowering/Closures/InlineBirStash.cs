@@ -68,7 +68,6 @@ sealed class InlineBirIndex
     static IEnumerable<BirFunctionDeclaration> Capture(IReadOnlyList<BirFileDeclaration> roots, Action<BirFunctionDeclaration, BirInlinePayload> consume)
     {
         var generated = PayloadLifts(roots);
-        var helpers = new SourceHelperBinder(roots, references);
         foreach (var root in roots)
         {
             var fileClass = root.FileClass.OrDefault();
