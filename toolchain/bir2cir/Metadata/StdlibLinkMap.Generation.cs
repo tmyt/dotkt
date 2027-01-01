@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -32,6 +33,8 @@ internal sealed partial class StdlibLinkMap
         using var target = new PEReader(File.OpenRead(runtime), PEStreamOptions.PrefetchMetadata);
         var from = source.GetMetadataReader();
         var to = target.GetMetadataReader();
+        if (!AssemblyAbiProfile.IsDotKt(from) || !AssemblyAbiProfile.IsDotKt(to))
+            throw new InvalidDataException("The stdlib link map requires two DotKt assemblies");
         var shipped = DefinitionRows.Read(runtime, Mvid(to))
             .ToDictionary(pair => (MetadataTokens.EntityHandle(pair.Token).Kind, pair.Key), pair => pair.Token);
         var bridges = new Dictionary<int, int>();

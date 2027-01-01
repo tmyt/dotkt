@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking:** DotKt assemblies now declare their binary format independently
+  of their package version. Rebuild Kotlin libraries and their dependents
+  together for the first stable ABI. Ordinary .NET libraries are unaffected.
+
 - C# can use ordinary bracket syntax for supported public Kotlin member
   `get` and `set` operators. Their original methods and override slots remain
   callable.

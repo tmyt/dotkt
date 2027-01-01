@@ -1440,6 +1440,7 @@ sealed partial class ReferenceMetadataIndex
     static void AssemblyProfileAdmission()
     {
         var fixture = Directory.CreateTempSubdirectory("dotkt-profile-");
+        var payload = SlotMetadataCodec.Encode(new(Exact: new TypeNode.Fqn("kotlin.String")), SlotMetadataTarget.Return);
         try
         {
             var path = Path.Combine(fixture.FullName, "ProfileSubject.dll");
@@ -1453,8 +1454,7 @@ sealed partial class ReferenceMetadataIndex
             })
             {
                 File.WriteAllBytes(path, CarrierScanImage("ProfileSubject", BirCarrier.DotKtAbiV1,
-                    SlotMetadataCodec.Encode(new(Exact: new TypeNode.Fqn("kotlin.String")), SlotMetadataTarget.Return),
-                    marked: provenance, generated: true, profiles: profiles));
+                    payload, marked: provenance, generated: true, profiles: profiles));
                 using (var pe = new PEReader(File.OpenRead(path)))
                     Check(() => new MetadataAttributes(MetadataAttributes.ReadImage(pe)).IsDotKtAssembly);
                 Check(() =>
@@ -1470,6 +1470,29 @@ sealed partial class ReferenceMetadataIndex
                     catch (InvalidDataException) when (accepted == null) { return; }
                     throw new InvalidOperationException("Kotlin assembly provenance/profile admission mismatch");
                 }
+            }
+
+            // The runtime twin is absent from the ordinary reference scan, but
+            // its profile still has to be admitted when linking or opening it physically.
+            var reference = Path.Combine(fixture.FullName, "DotKt.Private.Stdlib.dll");
+            var runtime = Path.Combine(fixture.FullName, "DotKt.Stdlib.dll");
+            CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.DotKtAbiV1, payload, marked: true, generated: true,
+                physicalType: "profile-subject", linkedPath: reference);
+            CarrierScanImage("DotKt.Stdlib", BirCarrier.DotKtAbiV1, payload, marked: true, generated: true,
+                physicalType: "profile-subject", linkedPath: runtime, profiles: ["2"]);
+
+            Reject(() => GenerateTestMap(reference, runtime));
+            if (File.Exists(StdlibLinkMap.PathFor(reference)))
+                throw new InvalidOperationException("Incompatible stdlib pair wrote a link map");
+            using var pair = Build([typeof(object).Assembly.Location, reference, runtime]);
+            Reject(() => _ = pair._snapshot.Universe.PhysicalStdlib, physical: true);
+
+            static void Reject(Action read, bool physical = false)
+            {
+                try { read(); }
+                catch (InvalidDataException) when (!physical) { return; }
+                catch (InvalidOperationException error) when (physical && error.InnerException is InvalidDataException) { return; }
+                throw new InvalidOperationException("A paired runtime with an unsupported Kotlin assembly profile was admitted");
             }
         }
         finally { fixture.Delete(recursive: true); }

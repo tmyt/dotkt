@@ -177,7 +177,11 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
             try
             {
                 physicalContext = catalog.CreatePhysicalStdlibMetadataLoadContext();
-                physicalStdlib = physicalContext.LoadFromAssemblyPath(path);
+                var image = physicalContext.LoadFromAssemblyPath(path);
+                // The catalog collapses this twin before the ordinary scan.
+                // Apply the same admission to marked images before exposing it.
+                _ = AssemblyAbiProfile.IsDotKt(ModuleMetadata(image.ManifestModule));
+                physicalStdlib = image;
                 physicalInitialized = true;
             }
             catch (Exception error)
