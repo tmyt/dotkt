@@ -194,9 +194,16 @@ private fun allocateVector(element: StarProjectionType, size: Int): ProjectedArr
 // once, at allocation. In particular, nullable value elements stay boxed.
 @PublishedApi
 internal fun allocateProjectedArray(ordinary: StarProjectionType, element: StarProjectionType, size: Int): ProjectedArrayVector {
-    val exact = ordinary != element && !ordinary.isValueType &&
-        (ordinary.isGenericType && runtimeKClass(ordinary) == element ||
-            ordinary.isSzArray && element == (ProjectedArrayVector::class as StarProjectionType))
+    val exact = when {
+        ordinary == element || ordinary.isValueType -> false
+        ordinary.isGenericType -> {
+            val classifier = runtimeKClass(ordinary)
+            // An erased element used by a collection body does not discard
+            // the linked Kotlin classifier of the actual array component.
+            classifier == element || classifier != ordinary && element == (Any::class as StarProjectionType)
+        }
+        else -> ordinary.isSzArray && element == (ProjectedArrayVector::class as StarProjectionType)
+    }
     val result = allocateVector(if (exact) ordinary else element, size)
     if (ordinary.hasTextLeaf())
         projectedArrays.add(result, ProjectedArrayState(element, ordinary))
