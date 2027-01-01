@@ -9,6 +9,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   now determine how a method passes a projected type to another generic
   operation. Forwarding a call instead of constructing the value directly
   no longer changes that type or publishes the callee's storage parameters.
+  C# callers can pass ordinary type arguments for supported nominal
+  generic methods. For split virtual methods with a typed override point,
+  override the protected core rather than supplying compiler-specific type
+  arguments. See [the override contract](docs/design-projected-generic-constraints.md#clr-overrides-of-split-virtual-methods).
 
 - Reimported Kotlin DLLs retain the producer's KLIB metadata version.
   Opt-in requirements and deprecations remain visible across DLLs even

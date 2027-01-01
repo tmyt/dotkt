@@ -150,12 +150,7 @@ sealed partial class ProjectedCallableEntries
                     var descriptor = new BirMethodImpl { Owner = constructed, Member = slot.Name, Arity = slot.Arity,
                         Params = slot.Parameters.Select(Close).ToArray(), Ret = Close(slot.Return) };
                     SelectProjectedSlot(descriptor, slot);
-                    if (!local && !slot.IsInterface)
-                    {
-                        var selected = slot.RequireReference();
-                        descriptor.MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references,
-                            selected, "method", selected.DeclaringType, constructed.Args));
-                    }
+                    if (!local && !slot.IsInterface) BindBaseSlot(descriptor, slot.RequireReference());
                     if (local && slot.IsInterface && !localSlot.Ordinary.Virtual.OrDefault())
                         RetireSlotForwarder(owner, constructed, new ReferencedDeclarationSlot.Local(slot.Owner, localSlot.Ordinary, true), id);
                     else if (!local && references.TryDeclarationSignatureSlot(id, out var facade)
@@ -205,6 +200,10 @@ sealed partial class ProjectedCallableEntries
             }
         }
     }
+
+    void BindBaseSlot(BirMethodImpl descriptor, System.Reflection.MethodInfo selected) =>
+        descriptor.MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references,
+            selected, "method", selected.DeclaringType, ((TypeNode.Fqn)descriptor.Owner.Value).Args));
 
     static void SelectProjectedSlot(BirMethodImpl descriptor, ReferencedDeclarationSlot slot)
     {
@@ -291,6 +290,8 @@ sealed partial class ProjectedCallableEntries
         // The MethodImpl keeps the selected declaration's ABI. Dispatch to the
         // Kotlin body with its own value parameters and witness ordering.
         var bridge = NewSlotForwarder(owner, target, descriptor, contract.CloneParameters(), isInterface);
+        if (customizations.ContainsKey(RuntimeMethodDefinitions.IdentityOf(target)))
+            customizationForwarders.Add((owner, target, descriptor, isInterface));
         bridge.HasProjectedAddressFrame = contract.AddressOperands.Length != 0;
         bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) :
             NeedsTaskView(target, descriptor.Ret.Value, arguments)
@@ -669,6 +670,7 @@ sealed partial class ProjectedCallableEntries
                 {
                     exactFacades.Add(id);
                     MakeExactFacade(owner, m, copy, entry.Plan);
+                    PlanCustomization(owner, m, copy, entry, id);
                     (exactCalls ??= []).Add(m);
                     if (owner.Kind.OrDefault() == "interface" && m.TypeParams.Value.Any(p => p.Constraints.OrEmpty().Any(HasMethodVariable)))
                         result.Add(DeclareConstrainedSlot(owner, m, names, id));
@@ -789,12 +791,17 @@ sealed partial class ProjectedCallableEntries
             .Concat(plan.UpperArguments((i, _) => original[i])).ToArray();
     }
 
+    static TypeNode.Fqn OpenOwner(IBirTypeDeclaration owner)
+    {
+        var arity = TypeParameterFrame.Count(owner);
+        return new TypeNode.Fqn(owner.Name.Value, arity == 0 ? null :
+            Enumerable.Range(0, arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
+    }
+
     static IBirStatement[] ForwardBody(IBirTypeDeclaration owner, BirFunctionDeclaration exact,
         BirFunctionDeclaration implementation, TypeNode[] arguments)
     {
-        var ownerArity = TypeParameterFrame.Count(owner);
-        var ownerType = new TypeNode.Fqn(owner.Name.Value, ownerArity == 0 ? null :
-            Enumerable.Range(0, ownerArity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
+        var ownerType = OpenOwner(owner);
         var call = ClrMemberResolution.SelectedPhysicalInstanceCall(ownerType, implementation, new BirThis(),
             ForwardArguments(exact), implementation.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(), exact.Ret);
         return ForwardBody(call, exact, implementation.Ret.Value, arguments);
@@ -1034,7 +1041,7 @@ sealed partial class ProjectedCallableEntries
         emittedTypes.UnionWith(operationTypes);
         // Even a consumer with no locally projected declaration can select an
         // imported weak slot. Close it in the caller's actual lexical frame.
-        if (referenceBuild) { BindRemainingApplications(files); return; }
+        if (referenceBuild) { BindRemainingApplications(files); PublishCustomizations(files, emittedTypes); return; }
         foreach (var file in files)
         {
             var generated = new List<IBirTypeDeclaration>();
@@ -1067,6 +1074,7 @@ sealed partial class ProjectedCallableEntries
             if (generated.Count != 0) file.Types = file.Types.OrEmpty().Concat(generated).ToArray();
         }
         BindRemainingApplications(files);
+        PublishCustomizations(files, emittedTypes);
     }
 
     static TypeNode[] AddressSignature(ProjectedMethodPlan plan, BirFunctionDeclaration declaration) =>
@@ -1414,6 +1422,9 @@ sealed partial class ProjectedCallableEntries
         var selected = member == null ? null : references.SelectedPhysicalMethod(references.ProjectedEntry(id)) as System.Reflection.MethodInfo;
         if (member != null && selected == null)
             throw new InvalidOperationException("Selected projected MethodDef is absent");
+        if (selected != null && node is BirCallInstance request && request.Super.OrDefault()
+            && references.GeneratedMember(selected, MethodRole.KotlinBase) is { } implementation)
+            selected = implementation;
         var reference = selected == null ? default(OptionalField<BirMemberReference>) :
             OptionalField<BirMemberReference>.Of(BirMemberReference.FromPhysical(ClrMemberReferences.MethodOnPhysicalOwner(
                 references, null, selected, selected.DeclaringType, ownerArgs)));
@@ -1421,7 +1432,7 @@ sealed partial class ProjectedCallableEntries
         switch (node) {
             case BirCallStatic s: s.Method = target.Name; if (reference.HasValue) s.Target = s.Target.Bound(reference.Value); break;
             case BirCallInstance c:
-                c.Method = target.Name;
+                c.Method = selected?.Name ?? target.Name;
                 if (reference.HasValue)
                 {
                     c.MemberRef = reference;

@@ -409,9 +409,11 @@ sealed partial class ClrGenericScalarFacades
     }
 
     static (string Owner, string Name, string Signature) Key(Owner owner, BirFunctionDeclaration method, string name,
-        ReferenceMetadataIndex refs) => (owner.Name, name,
-            DeclarationIdentityBinding.PhysicalSignature(method.TypeParams.OrEmpty().Length,
-                method.Params.OrEmpty().Select(parameter => SignatureValueTypes.Of(parameter.Type.OrDefault())), null, refs));
+        ReferenceMetadataIndex refs) => (owner.Name, name, CallSignature(method, refs));
+
+    internal static string CallSignature(BirFunctionDeclaration method, ReferenceMetadataIndex refs) =>
+        DeclarationIdentityBinding.PhysicalSignature(method.TypeParams.OrEmpty().Length,
+            method.Params.OrEmpty().Select(parameter => SignatureValueTypes.Of(parameter.Type.OrDefault())), null, refs);
 
     internal void Publish(Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> admit,
         Action<IBirTypeDeclaration, BirFunctionDeclaration, BirFunctionDeclaration> publicMethod = null)
@@ -536,7 +538,7 @@ sealed partial class ClrGenericScalarFacades
             if (constraints.Any(c => c == Variable(i))) return null;
             var special = ordinary.SpecialConstraints;
             var nonNullable = false;
-            foreach (var bound in sourceBounds.OrDefault()?.Bounds.GetValueOrDefault(i) ?? [])
+            foreach (var bound in sourceBounds.OrDefault()?.DeclarationBounds.GetValueOrDefault(i) ?? [])
             {
                 if (bound is TypeNode.Fqn { Name: "kotlin.Any", Args: null } any && BirTypeLowering.UsesCompilerVocabulary(any))
                 {

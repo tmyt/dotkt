@@ -147,7 +147,7 @@ static partial class OpaqueCarrierTypeBinding
                 value.MethodTypeParameterBoundsPre = Map(value.MethodTypeParameterBoundsPre, Bounds);
                 value.NullableGenericRet = Map(value.NullableGenericRet, rewrite); break;
             case BirFunctionDeclaration value:
-                value.MethodTypeParameterBoundsPre = Map(value.MethodTypeParameterBoundsPre, Bounds);
+                value.MethodTypeParameterBoundsPre = Map(value.MethodTypeParameterBoundsPre, b => b.ForPublication(rewrite));
                 value.NullableGenericRet = Map(value.NullableGenericRet, rewrite); break;
             case BirInheritedClassMethod value:
                 value.MethodTypeParameterBoundsPre = Map(value.MethodTypeParameterBoundsPre, Bounds);
