@@ -20,8 +20,11 @@ internal enum CarrierMode { Ordinary = 1, Runtime = 2, StdlibReference = 4, Both
 internal enum CarrierArgument { String, Bytes, Int32, Type, Boolean }
 
 internal sealed record CompilerCarrier(string Name, ImmutableArray<CarrierArgument> Arguments,
-    CarrierSite Sites, CarrierMode Mode, int CodecSlot = -1, bool Repeated = false,
-    (int Slot, DynamicallyAccessedMemberTypes Members)? Retain = null);
+    CarrierSite Sites, CarrierMode Mode, bool Repeated = false,
+    (int Slot, DynamicallyAccessedMemberTypes Members)? Retain = null)
+{
+    internal int PayloadSlot => Arguments.IndexOf(CarrierArgument.Bytes);
+}
 
 // The wire grammar only. Semantic payloads are interpreted by their owners;
 // a descriptor never decodes BIR or grants an assembly Kotlin ABI ownership.
@@ -41,18 +44,17 @@ internal static class CompilerCarrierCatalog
     internal const string BasicEnumOrdinal = Namespace + "KotlinBasicEnumOrdinalAttribute";
     internal const string EnumRuntimeApi = Namespace + "KotlinEnumRuntimeApiAttribute";
 
-    private static readonly ImmutableArray<CarrierArgument> Payload = [CarrierArgument.String, CarrierArgument.Bytes];
     internal static readonly ImmutableArray<CompilerCarrier> Definitions = [
         new(StdlibCallable, [], CarrierSite.Method | CarrierSite.Constructor, CarrierMode.StdlibReference),
         // The CLR row determines the schema. A field owns one member record including its slot.
-        new(DotKtAbi, Payload, CarrierSite.Type | CarrierSite.Method | CarrierSite.Constructor |
-            CarrierSite.Field | CarrierSite.LiteralField | CarrierSite.Parameter | CarrierSite.Return, CarrierMode.Both, CodecSlot: 0),
+        new(DotKtAbi, [CarrierArgument.Bytes], CarrierSite.Type | CarrierSite.Method | CarrierSite.Constructor |
+            CarrierSite.Field | CarrierSite.LiteralField | CarrierSite.Parameter | CarrierSite.Return, CarrierMode.Both),
         new(ClassifierIdentity, [CarrierArgument.Type, CarrierArgument.Type, CarrierArgument.String, CarrierArgument.Boolean],
             CarrierSite.Type, CarrierMode.Both, Retain: (1, DynamicallyAccessedMemberTypes.Interfaces)),
         new(CompanionInstance, [CarrierArgument.Type], CarrierSite.Type, CarrierMode.Both,
             Retain: (0, DynamicallyAccessedMemberTypes.PublicFields)),
-        new(Body, [CarrierArgument.Int32, CarrierArgument.String, CarrierArgument.Bytes],
-            CarrierSite.Method | CarrierSite.Constructor | CarrierSite.Parameter, CarrierMode.Ordinary, CodecSlot: 1),
+        new(Body, [CarrierArgument.Int32, CarrierArgument.Bytes],
+            CarrierSite.Method | CarrierSite.Constructor | CarrierSite.Parameter, CarrierMode.Ordinary),
         new(EnumRuntimeApi, [CarrierArgument.String, CarrierArgument.String],
             CarrierSite.Type, CarrierMode.Both),
         new(BasicEnum, [CarrierArgument.Type], CarrierSite.Type, CarrierMode.Both,

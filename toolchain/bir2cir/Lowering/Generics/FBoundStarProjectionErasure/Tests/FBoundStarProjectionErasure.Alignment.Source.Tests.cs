@@ -71,8 +71,8 @@ static partial class FBoundStarProjectionErasure
         var constructorReturn = new BirReturn { Value = new BirLocal { Binding = new BirLocalBinding() } };
         var constructor = new BirConstructor { Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { constructorReturn } };
         var inlineParameter = new BirParameter { Name = "inner", Type = innerType };
-        var metadata = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, new BirInlinePayload {
-            V = 1, Fqn = "Functions.inline", Owner = "Functions", Static = true,
+        var metadata = ExecutableBirCodec.EncodeInline(new BirInlinePayload {
+            Fqn = "Functions.inline", Owner = "Functions", Static = true,
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Params = new[] { inlineParameter }, Ret = baseType,
             Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = inlineParameter.Binding } } } });

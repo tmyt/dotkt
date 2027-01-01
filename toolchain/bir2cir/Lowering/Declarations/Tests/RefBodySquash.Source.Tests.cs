@@ -23,12 +23,12 @@ static partial class RefBodySquash
         var defaultAttribute = DefaultBirCarrier.Create(0, new BirConstant {
             Type = new TypeNode.Nullable(any), Value = new BirLiteral.NullLiteral() });
         var payloadInput = new BirParameter { Name = "value", Type = new TypeNode.Nullable(any) };
-        var payload = new BirInlinePayload { V = 1, Fqn = "ReferenceOwner.read", Owner = "ReferenceOwner", Recv = "none", Static = false,
+        var payload = new BirInlinePayload { Fqn = "ReferenceOwner.read", Owner = "ReferenceOwner", Recv = "none", Static = false,
             TypeParams = new[] { new BirTypeParameter { Name = "M" } },
             Params = new[] { payloadInput }, Ret = variable,
             Body = new IBirStatement[] { new BirReturn { Value = new BirCast { Type = variable,
                 E = new BirLocal { Binding = payloadInput.Binding, Sty = new TypeNode.Nullable(any) } } } } };
-        var payloadBytes = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, payload);
+        var payloadBytes = ExecutableBirCodec.EncodeInline(payload);
         var method = new BirFunctionDeclaration { Name = "read", DeclarationId = "reference-read", Static = false,
             Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Nullable(any), Attrs = new[] { defaultAttribute } } },
             TypeParams = new[] { new BirTypeParameter { Name = "M" } }, Ret = variable,
@@ -92,7 +92,7 @@ static partial class RefBodySquash
         Check(method.Body.Value is [BirThrow { Value.Value: BirNewClr { Type.Value: TypeNode.Fqn { Name: "System.NotImplementedException" }, Args.Value.Length: 0, ArgTypes.Value.Length: 0 } }]
             && empty.Body.Value.Length == 1 && abstractBody.Body.Value.Length == 0 && !absent.Body.IsPresent && nullBody.Body.IsNull,
             "stub shape or abstract/empty/absent/null distinction changed");
-        Check(ReferenceEquals(method.InlineBir.Value, payloadBytes) && payloadBytes.AsSpan().SequenceEqual(ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, payload))
+        Check(ReferenceEquals(method.InlineBir.Value, payloadBytes) && payloadBytes.AsSpan().SequenceEqual(ExecutableBirCodec.EncodeInline(payload))
             && ReferenceEquals(method.Params.Value[0].Attrs.Value[0], defaultAttribute), "opaque source payload was rewritten");
         var uncheckedIndex = pending.SourceDeclarations;
         transitions.Projection.SealSourceContinuations();

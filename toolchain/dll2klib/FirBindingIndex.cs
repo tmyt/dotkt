@@ -164,11 +164,7 @@ internal sealed partial class MetadataAttributes
     // existing row in the declaration's string, type or qualified-name tables moves.
     internal static FirModule DecodeDeclarations(byte[] resource)
     {
-        ReadOnlyMemory<byte> content = resource[0] switch {
-            0 => resource.AsMemory(1),
-            1 => BirCarrier.Inflate(resource[1..]),
-            _ => throw new InvalidDataException("Unknown DotKt metadata resource encoding"),
-        };
+        ReadOnlyMemory<byte> content = resource[0] == 0 ? resource.AsMemory(1) : BirCarrier.Unframe(resource);
         var reader = new MessagePackReader(content);
         reader.ReadArrayHeader();
         var count = reader.ReadArrayHeader() - 1;

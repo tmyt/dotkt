@@ -802,7 +802,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             : throw new InvalidOperationException($"'{id}' is not a definition of the selected private stdlib");
 
     internal StdlibDefinitionKey OwnedStdlibDefinitionKey(HandleKind kind, string sourceDeclaration) =>
-        CompilesStdlib ? StdlibDefinitionKey.FromCompilerKey(kind, sourceDeclaration)
+        CompilesStdlib ? StdlibDefinitionKey.ForMember(kind, sourceDeclaration)
             : throw new InvalidOperationException("Only the stdlib producer owns its source definition keys");
 
     ReferenceMetadataIndex(List<ReferenceAssembly> assemblies, ManagedReferenceCatalog compileRefs, bool metadataBuild = false)
@@ -4338,10 +4338,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             || FramedSlot(new TypeNode.Nullable(returnSource), objectReturn, true, false).Node
                 != new TypeNode.Nullable(returnSource))
             throw new InvalidOperationException("Materialized frame stole closed return ownership or lost scalar/open slots");
-        var allocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1,
-            DeclarationIdentityCodec.Encode(new("allocated-slot", "accept", SignatureAllocated: true)), 0, constructor: false);
-        var unallocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1,
-            DeclarationIdentityCodec.Encode(new("function-slot", "accept")), 0, constructor: false);
+        var allocatedIdentity = DeclarationIdentityCodec.Decode(DeclarationIdentityCodec.Encode(new("allocated-slot", "accept", SignatureAllocated: true)), 0, constructor: false);
+        var unallocatedIdentity = DeclarationIdentityCodec.Decode(DeclarationIdentityCodec.Encode(new("function-slot", "accept")), 0, constructor: false);
         if (!allocatedIdentity.SignatureAllocated || unallocatedIdentity.SignatureAllocated)
             throw new InvalidOperationException("Declaration signature allocation lost its explicit owning role");
         var signatureFixture = Directory.CreateTempSubdirectory("dotkt-signature-allocation-");
@@ -4600,7 +4598,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var framePayload = new DeclarationIdentityMetadata("frame-test", "sourceMethod",
             Signature: new([], sourceReturn), Reified: [0], NullableWitness: [0], NullableFrame: nullableFrame);
         static DeclarationIdentityMetadata ReadIdentity(DeclarationIdentityMetadata record, int arity) =>
-            DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1, DeclarationIdentityCodec.Encode(record), arity, constructor: false);
+            DeclarationIdentityCodec.Decode(DeclarationIdentityCodec.Encode(record), arity, constructor: false);
         var parsedFrame = ReadIdentity(framePayload, 2);
         if (!SameFrame(parsedFrame.NullableFrame, nullableFrame) || parsedFrame.Signature?.ReturnType != sourceReturn)
             throw new InvalidOperationException("Reference metadata reader lost nullable frame or original signature");
@@ -4617,8 +4615,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (ReadIdentity(linkedFrame, 2).Projection != positional)
             throw new InvalidOperationException("A linked frame lost its explicit positional FIR signature");
         static NullableRepresentationFrame ReadTypeFrame(NullableRepresentationFrame frame, int arity) =>
-            TypeMetadataCodec.Decode(BirCarrier.DotKtAbiV1,
-                TypeMetadataCodec.Encode(new TypeMetadata(Hierarchy: new(NullableFrame: frame))), arity).Hierarchy.NullableFrame;
+            TypeMetadataCodec.Decode(TypeMetadataCodec.Encode(new TypeMetadata(Hierarchy: new(NullableFrame: frame))), arity).Hierarchy.NullableFrame;
         if (!SameFrame(ReadTypeFrame(nullableFrame, 2), nullableFrame))
             throw new InvalidOperationException("Type frame metadata reader lost explicit correspondence");
         var storageFrame = new NullableRepresentationFrame(1, new[] { 0 }, storageIndices: new[] { 0 },

@@ -55,8 +55,7 @@ static partial class ForeignStarProjectionBinding
             var countAccessor = refs.ResolveSelectedType(mappedOwner).GetProperty("Count")!.GetMethod!;
             var expected = RuntimeMethodDefinitions.SelectExternal(countAccessor, refs).MemberRef.Value;
             property.Name = "diagnostic-only";
-            var codec = ExecutableBirCodec.Codec;
-            var roundTrip = (BirPropertyGet)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, property));
+            var roundTrip = (BirPropertyGet)ExecutableBirCodec.ReadExpression(ExecutableBirCodec.EncodeExpression(property));
             DeclarationSelectionCustody.Admit(roundTrip, "mapped property payload");
             var tokens = new List<BirGraphValue>();
             ((BirGraphValue)RewriteSourceCall(roundTrip, refs, ingredients)).Visit(node => {

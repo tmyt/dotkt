@@ -254,9 +254,10 @@ resolution rules, including references through derived types. A new member
 can intercept such a reference even if the old base declaration still exists.
 
 For generated names, stdlib and irreducible semantic-only keys specify a versioned
-canonical grammar, independent of the current [BIR-derived ID](../toolchain/kotc/src/main/kotlin/kotc/backend/BirEmitter.kt).
+canonical grammar, independent of BIR serialization. For source callables see
+[the positional V1 grammar](../toolchain/kotc/src/main/kotlin/kotc/backend/SourceCallableKey.kt).
 Use a scoped declaration path and kind, binder counts and positions, receiver
-kinds, ordered semantic argument and result types (including nullability,
+kinds, ordinary versus vararg parameters, ordered semantic argument and result types (including nullability,
 projections, function kind, context and byref roles), and any actual overload
 discriminator. Distinguish owner `!i` and method `!!i`. A synthetic key derives
 from its owning exported key + defined role + semantic slot, never traversal
@@ -283,11 +284,15 @@ fixed by making the final emitter search harder.
    update the writer and runtime reader together for V1. The current string
    has no compatibility status. Add a single assembly-level
    ABI descriptor (use standard AssemblyMetadata, not a per-symbol carrier).
-   Proposed `DotKt.Abi=1` selects a complete, specified profile. V1 fixes the
+   `DotKt.Abi=1` selects a complete, specified profile. V1 fixes the
    common runtime protocol, metadata envelope and row/operand schemas, Kotlin
    metadata dialect and published executable dialect. Record the actual
    upstream metadata version once if not already in the selected header.
    Package version, target and compiler build number are not reader selectors.
+   Choose the schema once for the assembly. Attribute identity and target
+   select the payload role within that profile; neither individual attributes
+   nor inline bodies carry a second version. The leading byte in each binary
+   payload selects compression only (0 = none, 1 = raw DEFLATE).
    Both ordinary images advertise the same profile. Runtime-only and private
    stdlib modes retain their different documented payload sets.
 2. Read provenance and profile **before** either reader decodes any payload.
@@ -330,6 +335,9 @@ fixed by making the final emitter search harder.
 5. Keep exact `.links` MVID checks. Keys for aliases/intrinsics and callable
    equality must survive rebuilding and reordering the stdlib. Keep compile-only
    selections in the private index even where the runtime has no row.
+   The [V1 member key](architecture.md#standard-library-artifacts) must not depend on
+   a compiler graph serializer. A lifted or generated role that escapes needs
+   a stable owner and role, not the producer's source coordinates.
    Never use a producer's private KLIB, link file or SDK cache as the solution.
 
 ## 3. Make the published shape independent of the implementation
@@ -824,10 +832,11 @@ signatures**. Examples, not an allowlist:
 
 Use the [.NET assembly version guidance](https://learn.microsoft.com/en-us/dotnet/standard/library-guidance/versioning)
 for stable identity; it does not solve a NuGet downgrade or a missing helper.
-At restore use an exact private Toolchain. For Stdlib separate build selection
-from published dependency constraints: keep the normal minimum, check the actual
-resolved build asset against the selected SDK tuple before use. Compare
-evaluated MPP and base SDK versions too. Keep explicit no-stdlib mode separate.
+The SDK pins its private Toolchain at restore. For Stdlib, the published
+dependency is a minimum. The SDK checks the separately evaluated MPP and
+base versions and [checks the selected assets](../toolchain/msbuild/ValidateSdkAssets.cs)
+against the loaded Toolchain version and the module identities in the shipped
+link file. Explicit no-stdlib mode skips the stdlib pair check only.
 Reject a mixed tuple with actionable version/target information, not a late
 missing row. Run checks per target even for multi-target projects and direct
 references, including compile and runtime winners that differ. No synthesis of

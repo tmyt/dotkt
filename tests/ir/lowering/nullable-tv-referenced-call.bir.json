@@ -20,7 +20,7 @@
             "target": {
               "kind": "kotlin",
               "ownerType": { "t": "fqn", "name": "kotlin.Pair", "args": [{ "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Int" } }, { "t": "fqn", "name": "kotlin.String" }] },
-              "declarationId": "dotkt-declaration-v1:93a24bd657e76ff4a33c18f2df3740a4b04504f1158e206ddd5bc25f85663383"
+              "declarationId": "dotkt-declaration-v1:fa0fec034d8a121fedf27c885d623a8863096bfc146dc5c3c64ca7ef03c10bc3"
             },
             "method": "first",
             "prop": "get",

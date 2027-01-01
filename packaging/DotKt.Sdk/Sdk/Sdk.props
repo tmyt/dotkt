@@ -5,13 +5,10 @@
   <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
 
   <PropertyGroup>
-    <!-- MUST track the release version (drives the implicit DotKt.Toolchain + DotKt.Stdlib PackageReferences below).
-         This is copied verbatim into the package (nuspec `$version$` does NOT reach it), so a stale value silently
-         pulls an OLD toolchain — the 0.9.5 release shipped with 0.9.3 here and pulled the pre-2.4.0 compiler.
-         GUARD (#131 durable): scripts/pack-nuget.sh dies if this default != the release version CORE
-         (DotKtVersionPrefix, plus -DotKtVersionSuffix when pre-release — e.g. 0.9.6-rc7; both in
-         packaging/DotKt.Versions.props), so a stale value can never silently ship — bump both together. -->
-    <DotKtVersion Condition="'$(DotKtVersion)' == ''">0.9.45</DotKtVersion>
+    <!-- Ship the SDK's own identity even when the project sets DotKtVersion.
+         NuGet resolves the nested base SDK independently of the MPP SDK. -->
+    <_DotKtSdkVersion>0.9.45</_DotKtSdkVersion>
+    <DotKtVersion Condition="'$(DotKtVersion)' == ''">$(_DotKtSdkVersion)</DotKtVersion>
     <!-- Target capabilities use the framework identifier and version, independently of the platform suffix
          and the runtime that hosts the compiler tools. -->
     <DotKtSupportedTargetFrameworkIdentifier Condition="'$(DotKtSupportedTargetFrameworkIdentifier)' == ''">.NETCoreApp</DotKtSupportedTargetFrameworkIdentifier>
@@ -31,9 +28,9 @@
        with <KotlinClrStdlibRef>false</KotlinClrStdlibRef>.
        These versions are SDK-owned, not entries in the project's Directory.Packages.props. -->
   <ItemGroup>
-    <PackageReference Include="DotKt.Toolchain" Version="$(DotKtVersion)" IsImplicitlyDefined="true" PrivateAssets="all"
+    <PackageReference Include="DotKt.Toolchain" Version="[$(_DotKtSdkVersion)]" IsImplicitlyDefined="true" PrivateAssets="all"
                       IncludeAssets="build" />
-    <PackageReference Include="DotKt.Stdlib" Version="$(DotKtVersion)" IsImplicitlyDefined="true"
+    <PackageReference Include="DotKt.Stdlib" Version="$(_DotKtSdkVersion)" IsImplicitlyDefined="true"
                       Condition="'$(KotlinClrStdlibRef)' != 'false'" />
   </ItemGroup>
 

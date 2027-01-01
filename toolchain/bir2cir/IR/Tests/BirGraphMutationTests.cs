@@ -219,8 +219,8 @@ internal static class BirGraphMutationTests
             Result = new BirLocal { Binding = saved.Binding, Sty = target },
         };
         Require(expression.StructurallyEquals(expression.DeepClone()), "deep-clone logical equality");
-        var decoded = (BirGraphValue)ExecutableBirCodec.ReadExpression(ExecutableBirCodec.Codec,
-            ExecutableBirCodec.EncodeExpression(ExecutableBirCodec.Codec, expression));
+        var decoded = (BirGraphValue)ExecutableBirCodec.ReadExpression(
+            ExecutableBirCodec.EncodeExpression(expression));
         Require(ExecutableLocalBindings.AlphaEquivalent(expression, decoded) && !expression.StructurallyEquals(decoded),
             "codec logical equality with an independently decoded binder");
         var absent = new BirValueBlock();

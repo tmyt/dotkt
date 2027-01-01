@@ -50,8 +50,8 @@ static partial class RoundtripMetadata
                 record = record with { Hierarchy = hierarchy.PartCount == 0 ? null : hierarchy };
                 if (record.IsEmpty) continue;
                 var attribute = new AttributeApplication(new TypeNode.Fqn(TypeMetadataCodec.AttributeName),
-                    [new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte"))],
-                    [new A.TextValue(BirCarrier.DotKtAbiV1), new A.BytesValue(TypeMetadataCodec.Encode(record))],
+                    [new TypeNode.Array(new TypeNode.Fqn("System.Byte"))],
+                    [new A.BytesValue(TypeMetadataCodec.Encode(record))],
                     LocalCtorIndex: CompilerCarrierConstructorIndex);
                 updated ??= physical.Types.ToArray();
                 updated[i] = type with { Attrs = type.Attrs.OrEmpty().Append(SelectCarrierTransport(attribute, release)).ToArray() };

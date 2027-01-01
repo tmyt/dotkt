@@ -1,12 +1,12 @@
 # Offscreen Compose watch probe
 
 Run with a NuGet configuration that contains a compatible DotKtX Compose
-runtime and its dependencies. Pass the runtime version and, if different from
-the repository SDK default, the matching DotKt toolchain version. Use a fresh
-output directory outside the probe project:
+runtime and its dependencies. The repository's `global.json` selects the SDK and its matching
+toolchain. Pass the runtime version and a fresh output directory outside the
+probe project:
 
 ```sh
-bash run.sh <Compose-runtime-version> <NuGet.Config> <output-directory> [DotKt-toolchain-version]
+bash run.sh <Compose-runtime-version> <NuGet.Config> <output-directory>
 ```
 
 This is an explicit development probe, not part of the generic packaged SDK

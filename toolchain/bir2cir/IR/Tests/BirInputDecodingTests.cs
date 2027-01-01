@@ -22,7 +22,7 @@ static class BirInputDecodingTests
         };
         byte[] Json(int index)
         {
-            var json = BirCarrier.EncodeBody(BirCarrier.JsonV1, File(index), (writer, value) => value.WriteJson(writer));
+            var json = BirCarrier.WriteJsonBody(File(index), (writer, value) => value.WriteJson(writer));
             // Include a nontrivial input-byte workload even for simple declarations.
             var padded = new byte[64 * 1024];
             padded.AsSpan().Fill((byte)' ');

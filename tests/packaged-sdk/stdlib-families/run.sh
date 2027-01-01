@@ -109,6 +109,17 @@ cat > "$project/App.ktproj" <<EOF
     <WriteLinesToFile File="\$(IntermediateOutputPath)selected-refs.txt"
         Lines="@(_DotKtCompileReference->'%(FullPath)')" Overwrite="true" />
   </Target>
+  <!-- A direct reference can win conflict resolution independently on either side. -->
+  <Target Name="SwapStdlibAsset" AfterTargets="FindReferenceAssembliesForReferences" Condition="'\$(SwapRole)' != ''">
+    <ItemGroup Condition="'\$(SwapRole)' == 'compile'">
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'DotKt.Stdlib'" />
+      <ReferencePathWithRefAssemblies Include="\$(SwapPath)" />
+    </ItemGroup>
+    <ItemGroup Condition="'\$(SwapRole)' == 'runtime'">
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)' == 'DotKt.Stdlib'" />
+      <ReferenceCopyLocalPaths Include="\$(SwapPath)" />
+    </ItemGroup>
+  </Target>
 </Project>
 EOF
 cat > "$project/App.kt" <<'EOF'
@@ -189,6 +200,18 @@ producer_dll="$producer/bin/Debug/net8.0/FamilyProducer.dll"
 packages="$(jq -er '.packageFolders | keys[0]' "$work/extensions/project.assets.json")"
 packages="${packages%/}"
 toolchain="$packages/dotkt.toolchain/$version/tools"
+# Use the inner build without a project reference. Same package and assembly
+# version; only the selected image differs. No recompilation needed.
+for role in compile runtime; do
+    if dotnet msbuild "$project/App.ktproj" -nologo -t:DotKtResolveReferenceSets -p:TargetFramework=net11.0 \
+        -p:SwapRole="$role" -p:SwapPath="$packages/dotkt.stdlib/$version/lib/net8.0/DotKt.Stdlib.dll" \
+        >"$work/swap-$role.log" 2>&1; then
+        echo "Accepted the wrong stdlib $role image" >&2
+        exit 1
+    fi
+    grep -Fq "DOTKTSDK004" "$work/swap-$role.log"
+    grep -Fq "$role selected" "$work/swap-$role.log"
+done
 classpath_args=()
 for tfm in net8.0 net9.0 net10.0 net11.0; do
     case "$tfm" in
@@ -258,6 +281,14 @@ grep -Eq 'UNRESOLVED_REFERENCE.*toClrOrderedDictionary' "$work/absence.log"
 
 # A RID-specific classpath can legally contain only the stdlib KLIB. Design mode uses the same target,
 # and incremental compilation must see a switch to identical KLIB content at an older path.
+# Relocate the packaged tools together so both KLIB paths are within the selected SDK tool root.
+empty_toolchain="$work/stdlib-only-tools"
+cp -a --reflink=auto "$toolchain" "$empty_toolchain"
+frontend="$empty_toolchain/stdlib/net8.0/kotlin-stdlib-clr-frontend.klib"
+older="$empty_toolchain/older frontend.klib"
+cp "$frontend" "$older"
+touch -t 200001010000 "$older"
+cmp "$frontend" "$older"
 empty="$work/stdlib-only"
 mkdir "$empty"
 cat > "$empty/Empty.ktproj" <<'EOF'
@@ -275,19 +306,19 @@ cat > "$empty/Empty.ktproj" <<'EOF'
 EOF
 dotnet restore "$empty/Empty.ktproj" --configfile "$work/nuget.config" --nologo
 compile_empty() {
-    dotnet msbuild "$empty/Empty.ktproj" -t:'CaptureClasspath;KotlinCompile' -p:DesignTimeBuild=true -nologo "$@"
+    dotnet msbuild "$empty/Empty.ktproj" -t:'CaptureClasspath;KotlinCompile' -p:DesignTimeBuild=true \
+        -p:DotKtToolchainDir="$empty_toolchain/" -nologo "$@"
 }
 empty_obj="$empty/obj/Debug/net8.0/linux-x64"
 compile_empty
 before="$(stat -c %y "$empty_obj/bir/.stamp")"
+grep -Fxq "net8.0|linux-x64|Stdlib|$frontend|" "$empty_obj/classpath.txt"
 python3 "$root/tests/packaged-sdk/assert-frontend-classpath.py" "$empty" "$empty_obj/classpath.txt" \
     net8.0@linux-x64 "$empty_obj/dotkt-kotc.rsp"
 test "$(wc -l < "$empty_obj/classpath.txt")" -eq 1
 compile_empty
 test "$(stat -c %y "$empty_obj/bir/.stamp")" = "$before"
-older="$work/older frontend.klib"
-cp "$toolchain/stdlib/net8.0/kotlin-stdlib-clr-frontend.klib" "$older"
-touch -t 200001010000 "$older"
+test "$older" -ot "$empty_obj/bir/.stamp"
 compile_empty "-p:_DotKtFrontendStdlibKlib=$older"
 test "$(stat -c %y "$empty_obj/bir/.stamp")" != "$before"
 grep -Fxq "net8.0|linux-x64|Stdlib|$older|" "$empty_obj/classpath.txt"
