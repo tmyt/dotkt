@@ -13,3 +13,6 @@ inline fun transform(
 
 fun route(step: Step, combine: Combine, value: Int): Int =
     dispatch(step, combine, value)
+
+fun updateSharedTexts(values: NullableTexts, update: (String?) -> String?): NullableTexts =
+    replaceTexts(values, update)

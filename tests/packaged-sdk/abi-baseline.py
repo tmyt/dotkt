@@ -121,12 +121,14 @@ def main():
     parser.add_argument("--release", action="store_true")
     args = parser.parse_args()
     version = args.version.partition("+")[0]
-    pins = json.loads((HERE / "abi-baselines.json").read_text())
-    required = list(baselines(version, pins))
     if args.release and ("-" in version or core(version) < core(FIRST)):
         # Previews exercise the same pins in Verify, never become baselines.
         return
-    previous = [restore(tag, sha, args.work / "previous") for tag, sha in required if not args.release]
+    pins = json.loads((HERE / "abi-baselines.json").read_text())
+    required = list(baselines(version, pins))
+    # Replay the same required pins against the exact feed supplied by Verify or
+    # by the release pack job before capturing a new baseline.
+    previous = [restore(tag, sha, args.work / "previous") for tag, sha in required]
     subprocess.run(["bash", HERE / "abi-baseline/run.sh", args.feed, version, args.work,
                     *previous], check=True)
     graph = args.work / "current"
