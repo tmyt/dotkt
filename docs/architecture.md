@@ -122,7 +122,7 @@ For V1, the member key is SHA-256 over the ECMA-335 table byte (Field 0x04,
 MethodDef 0x06) and the UTF-8 definition key. For a source callable,
 [`SourceCallableKey`](../toolchain/kotc/src/main/kotlin/kotc/backend/SourceCallableKey.kt)
 encodes the already selected declaration in its own frame. The grammar uses
-explicit role and type tags, ordered parameters and bounds, owner and method
+explicit role and type tags (including a distinct vararg role), ordered parameters and bounds, owner and method
 binder **positions**, and length-prefixed names with their scopes. It does
 not hash BIR JSON, the spelling of a type parameter, a metadata row number
 or an enumeration order. This is neither a lookup by signature nor a second

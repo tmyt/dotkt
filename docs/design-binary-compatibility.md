@@ -254,9 +254,10 @@ resolution rules, including references through derived types. A new member
 can intercept such a reference even if the old base declaration still exists.
 
 For generated names, stdlib and irreducible semantic-only keys specify a versioned
-canonical grammar, independent of the current [BIR-derived ID](../toolchain/kotc/src/main/kotlin/kotc/backend/BirEmitter.kt).
+canonical grammar, independent of BIR serialization. For source callables see
+[the positional V1 grammar](../toolchain/kotc/src/main/kotlin/kotc/backend/SourceCallableKey.kt).
 Use a scoped declaration path and kind, binder counts and positions, receiver
-kinds, ordered semantic argument and result types (including nullability,
+kinds, ordinary versus vararg parameters, ordered semantic argument and result types (including nullability,
 projections, function kind, context and byref roles), and any actual overload
 discriminator. Distinguish owner `!i` and method `!!i`. A synthetic key derives
 from its owning exported key + defined role + semantic slot, never traversal

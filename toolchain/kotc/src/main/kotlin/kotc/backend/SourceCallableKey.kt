@@ -82,7 +82,9 @@ internal fun BirEmitter.sourceCallableKey(fn: IrFunction, module: String?, compa
 			IrParameterKind.DispatchReceiver -> 0
 			IrParameterKind.ExtensionReceiver -> 1
 			IrParameterKind.Context -> 2
-			IrParameterKind.Regular -> 3
+			// birValueParameterType removes the implicit 'out' of vararg.
+			// Keep its source role distinct from an authored array slot.
+			IrParameterKind.Regular -> if (parameter.varargElementType == null) 3 else 4
 		})
 		// FIR2IR can retain the ancestor's dispatch type on an inherited
 		// abstract obligation. Its selected declaring class owns this receiver.
