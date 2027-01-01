@@ -41,6 +41,7 @@ static partial class CompanionExtensionBinding
         var blockArity = blockParameters.Length;
         var wrapper = ExecutableLocalBindings.Instantiate(core);
         wrapper.Name = name;
+        wrapper.LocalMethodDefinition = null;
         SetPhysicalOnlyIdentity(wrapper, core, "wrapper");
         wrapper.ExtensionWrapper = true;
         RemovePropertyIdentity(wrapper);
@@ -186,6 +187,7 @@ static partial class CompanionExtensionBinding
     static BirFunctionDeclaration Signature(ReferenceMetadataIndex refs, BirFunctionDeclaration source, string name, BirAttribute marker, bool specialName)
     {
         var signature = (BirFunctionDeclaration)source.DeepClone();
+        signature.LocalMethodDefinition = null;
         signature.Name = name; SetPhysicalOnlyIdentity(signature, source, "signature");
         signature.Static = true; signature.Override = false; signature.Virtual = false; signature.Abstract = false;
         signature.SpecialName = specialName; signature.BodyTerminates = true; signature.Mods = new BirModifiers();

@@ -1489,6 +1489,8 @@ sealed class Pipeline
         DeclarationSignatureIdentity.ApplyAll(declarationCollisionSources, declarationSignatures, (_, _) => { }, refs);
         DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes, refs,
             suspendTransitions.PublishMethods, isValueFqn);
+        companionExtensionBindings.CompleteWrapperSignatures(declarationCollisionSources);
+        companionExtensionBindings.CompleteWrapperSignatures(captured);
         var collisionDisplacements = new Dictionary<string, string>(StringComparer.Ordinal);
         var declarationPhysicalNames = names.Complete(out var declarationSemanticCarrierIds, collisionDisplacements);
         // A hidden Kotlin implementation can share an implicit CLI slot. Inform
