@@ -21,11 +21,6 @@ static class UnsafeCarrierInspector
 
         TypeDefinitionHandle Source(string name) => producer.TypeDefinitions.Single(handle =>
             Strip(Name(producer, handle)).Replace('+', '.') == name);
-        TypeDefinitionHandle Carrier(string name) => producer.TypeDefinitions.Single(handle =>
-        {
-            if ((producer.GetTypeDefinition(handle).Attributes & TypeAttributes.Interface) == 0) return false;
-            return producerAttributes.TypeFacts(handle)?.Representation is TypeNode.Fqn source && source.Name == name;
-        });
 
         void VerifyPrivateSource(string ownerName, MethodDefinitionHandle originalHandle)
         {
@@ -41,11 +36,19 @@ static class UnsafeCarrierInspector
             Func<MethodDefinitionHandle, bool> selectsSlot)
         {
             var source = Source(ownerName);
-            var carrier = Carrier(ownerName);
             var original = producer.GetMethodDefinition(originalHandle);
             VerifyPrivateSource(ownerName, originalHandle);
-            var slotHandle = producer.GetTypeDefinition(carrier).GetMethods().Single(selectsSlot);
+            // The projection edge selects the slot, not a carrier name. The
+            // private state query must not impose a public implementation duty.
+            var slotHandle = producer.GetTypeDefinition(source).GetInterfaceImplementations()
+                .Select(handle => producer.GetInterfaceImplementation(handle).Interface)
+                .Where(handle => handle.Kind == HandleKind.TypeDefinition)
+                .SelectMany(handle => producer.GetTypeDefinition((TypeDefinitionHandle)handle).GetMethods())
+                .Single(selectsSlot);
             var slot = producer.GetMethodDefinition(slotHandle);
+            var carrier = slot.GetDeclaringType();
+            Require((producer.GetTypeDefinition(carrier).Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NotPublic,
+                ownerName + ": private state query was published on an externally visible interface");
             Require((slot.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public
                 && (slot.Attributes & MethodAttributes.Abstract) != 0,
                 ownerName + ": value slot is not a public abstract interface member");
@@ -116,8 +119,7 @@ static class UnsafeCarrierInspector
         var definition = producer.GetMethodDefinition(query);
         Require((definition.Attributes & MethodAttributes.Static) == 0, "lateinit state query is not an instance method");
         VerifyStatePath(lateinit, query, handle =>
-            producerAttributes.Member(handle)?.Link is { Role: MethodRole.Projection } link &&
-            link.Row() == MetadataTokens.GetToken(query));
+            producerAttributes.Member(handle)?.Origin?.SourceDeclaration == producerAttributes.MethodReference(query));
     }
 
     static void VerifyStateSignature(MetadataReader md, BlobHandle handle)

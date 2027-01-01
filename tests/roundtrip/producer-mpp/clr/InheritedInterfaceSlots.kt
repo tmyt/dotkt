@@ -11,6 +11,10 @@ import roundtrip.receiverfunctions.ReceiverDefault
 
 interface InheritedInterfaceSlots : PropertySlot, StringSlot
 
+// The event and its getter live in separate images.
+class InheritedEventSlot : roundtrip.eventpropertyslot.NativeBase<Int>(),
+    roundtrip.eventpropertyslot.HasChanged<Int>
+
 interface DerivedChoice : BaseChoice, OtherChoice { fun <T : RightBound> choose(value: T): Int }
 
 private interface HiddenReceiverDefault : ReceiverDefault {
