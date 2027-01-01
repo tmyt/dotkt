@@ -41,9 +41,11 @@ static partial class NullableRepresentationMaterialization
             {
                 var row = rows[frame.Variable(new TypeNode.Tv(scope, index), NullableRepresentationFrame.Role.Storage).I];
                 if (row.ErasedInnerConstraints.OrEmpty() is not { Length: > 0 } bounds) continue;
-                var proofs = new BirTypeParameter();
-                policy.SetStorageBounds(proofs, bounds);
-                var missing = proofs.Constraints.OrEmpty().ExceptBy(row.Constraints.OrEmpty().Select(ProofKey), ProofKey).ToArray();
+                // A forwarded formal may require a base interface of the declared
+                // proof. Only the selected callee's requirements are emitted.
+                var missing = bounds.SelectMany(bound => policy.StorageBoundRows(bound, includeInherited: true))
+                    .Where(proof => !proof.Erased).Select(proof => proof.Bound)
+                    .ExceptBy(row.Constraints.OrEmpty().Select(ProofKey), ProofKey).ToArray();
                 if (missing.Length != 0) allowed[row] = missing;
             }
         }
