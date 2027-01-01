@@ -168,9 +168,9 @@ static partial class MemberCallSubstitution
     static readonly TypeNode.Fn MapPreferenceReferenceSignature = new(false, MapPreferenceAny,
         [MapPreferenceAny, MapPreferenceKotlinInt, MapPreferenceAny, MapPreferenceKotlinInt]);
 
-    static MapPreferencePlan SelectMapPreference(TypeNode.Fqn owner, ReferenceMetadataIndex refs, CollectionOperationPhase phase)
+    static MapPreferencePlan SelectMapPreference(TypeNode.Fqn owner, TypeNode[] arguments,
+        ReferenceMetadataIndex refs, CollectionOperationPhase phase)
     {
-        var arguments = CollectionPreferenceArguments(owner.Args, refs?.AliasOwnerFrame(owner), phase);
         if (arguments is not { Length: 2 }) return default;
         MapPreferenceArgument Argument(TypeNode argument, int variance)
         {
@@ -188,13 +188,17 @@ static partial class MemberCallSubstitution
     }
 
     internal static IBirExpression StaticMapPreferenceValue(TypeNode.Fqn owner, ReferenceMetadataIndex refs,
-        CollectionOperationPhase phase = CollectionOperationPhase.Physical)
+        CollectionOperationPhase phase = CollectionOperationPhase.Physical, TypeNode[] ordinaryArguments = null)
     {
         BirConstant Unknown() => new() { Type = new TypeNode.Nullable(ObjType), Value = new BirLiteral.NullLiteral() };
         IBirExpression Token(MapPreferenceArgument argument) => argument.Type == null ? Unknown()
             : new BirClassReference { Type = argument.Type };
         BirConstant Variance(int value) => new() { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(value) };
-        var plan = SelectMapPreference(owner, refs, phase);
+        // Helper callers already selected the ordinary positions (including any
+        // receiver-bound arguments). Standalone preferences still own that projection.
+        var arguments = ordinaryArguments ?? CollectionPreferenceArguments(owner.Args,
+            phase == CollectionOperationPhase.Physical ? refs?.AliasOwnerFrame(owner) : null, phase);
+        var plan = SelectMapPreference(owner, arguments, refs, phase);
         return plan.Unknown ? Unknown() : LocalRuntimeStaticCalls.KotlinCall(MapPreferenceOwner, MapPreferenceMethod,
             MapPreferenceReferenceSignature, MapPreferenceObject, MapPreferenceSignature,
             Token(plan.Key), Variance(plan.Key.Variance), Token(plan.Value), Variance(plan.Value.Variance))
@@ -484,14 +488,11 @@ static partial class MemberCallSubstitution
             : new TypeNode[] { new TypeNode.Nullable(any) }).ToArray();
     }
 
-    // The first TWO top-level type arguments of a map owner token (`kotlin.collections.Map[gp:K,gp:V]`); `object` when
-    // erased/unbound.
-    static (TypeNode, TypeNode) OwnerKvArgs(TypeNode.Fqn ownerFqn)
-    {
-        var args = ownerFqn.Args;
-        return (args is { Length: >= 1 } && args[0] != null ? args[0] : ObjType,
-                args is { Length: >= 2 } && args[1] != null ? args[1] : ObjType);
-    }
+    // A map's ordinary key/value positions, after projecting any physical
+    // companion frame; object when erased/unbound.
+    static (TypeNode, TypeNode) OwnerKvArgs(TypeNode[] args) =>
+        (args is { Length: >= 1 } && args[0] != null ? args[0] : ObjType,
+         args is { Length: >= 2 } && args[1] != null ? args[1] : ObjType);
 
     // The first top-level type argument of an owner Fqn (`kotlin.collections.List<E>` -> E); `object` if none.
     static TypeNode OwnerElemArg(TypeNode.Fqn ownerFqn) =>

@@ -540,19 +540,20 @@ static partial class MemberCallSubstitution
     static BirCallStatic MapDefaultCall(SourceCall node, string helper, TypeNode.Fqn owner, IBirExpression[] arguments,
         ReferenceMetadataIndex refs, CollectionHelperBinding.CollectionSourceContext context)
     {
+        const CollectionOperationPhase phase = CollectionOperationPhase.Physical;
         var operands = new List<IBirExpression>();
         if (node.Receiver.HasValue) operands.Add(CloneCallExpression(node.Receiver.Value));
         operands.AddRange(CloneCallExpressions(arguments));
-        var (key, value) = MapTypeArguments(owner, context?.Receiver(node.Receiver.OrDefault()), context?.Constraints, refs);
-        operands.Add(StaticMapPreferenceValue(new TypeNode.Fqn(owner.Name, new[] { key, value }), refs));
+        var typeArguments = MapTypeArguments(owner, context?.Receiver(node.Receiver.OrDefault()), context?.Constraints, refs, phase);
+        operands.Add(StaticMapPreferenceValue(owner, refs, phase, ordinaryArguments: typeArguments));
         if (helper == "clrMapPutAll")
         {
             var source = CollectionMapBound(context?.Receiver(arguments[0]), context?.Constraints);
-            operands.Add(source != null ? StaticMapPreferenceValue(source, refs)
+            operands.Add(source != null ? StaticMapPreferenceValue(source, refs, phase)
                 : new BirConstant { Type = new TypeNode.Nullable(ObjType), Value = new BirLiteral.NullLiteral() });
         }
         var call = CreatePhysicalHelper(new("kotlin.collections.ClrMapDefaultsKt", helper,
-            MapHelperTypes(helper), operands.ToArray(), null, [key, value]), refs, context);
+            MapHelperTypes(helper), operands.ToArray(), null, typeArguments), refs, context);
         if (RetToken(node) is { } result && result is not TypeNode.Tv) call.Ret = result;
         return call;
     }
