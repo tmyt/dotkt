@@ -252,6 +252,12 @@ fun replaceCell(cell: kotlin.clr.ClrRef<Cell<*>>, replacement: Cell<*>): Cell<*>
 interface Slot<T> { var <R> Cell<R>.item: T }
 interface IntSlot : Slot<Int> { abstract override var <R> Cell<R>.item: Int }
 interface Tagged : IntSlot
+// A nested Kotlin application carries an element argument inside a
+// native generic. Its CLR wrapper still declares a single method binder.
+class CopyBox<E> { fun copy(a: Array<E>) { a[0] = a[1] } }
+inline fun <reified T> passQueue(q: System.Collections.Generic.Queue<CopyBox<T>>) = q
+inline fun <reified T> qualified(value: T & Any): Any = arrayOf(value)
+inline fun <reified T> typed(noinline callback: ((Int) -> String)?): ((Int) -> String)? = callback
 inline fun supplied(get: () -> Int): Int = get() + 1
 inline fun via(block: () -> Unit): String {
     block()
@@ -383,6 +389,10 @@ private fun leaveInline(): Int {
 
 fun main() {
     check(leaveInline() == 42)
+    val callback: () -> Unit = {}
+    val live = refprobe.collectMaybe(42, callback)
+    println("live:" + if (live is Array<*>) live[0] else live)
+    check((refprobe.qualified<Int?>(42) as System.Object).GetType() == (arrayOf(42) as System.Object).GetType())
     val expanded = refprobe.collectMaybe(42) {} as Array<*>
     check(expanded[0] == 42 && expanded[1] == null)
     // All three omitted arguments must still reach their own declaration
@@ -441,6 +451,8 @@ using refprobe;
 using Phase = refprobe.CallbackOwner.Phase;
 
 // CLR type arguments are the only evidence a C# caller supplies.
+if (ApiKt.typed<int>(i => i.ToString())?.Invoke(42) != "42" || ApiKt.typed<int>(null) != null)
+    throw new Exception("Unexpected callback result.");
 var invocations = 0;
 var collected = DefaultsKt.collectMaybe<int>(42, () => invocations++);
 if (invocations != 1 || (args.Length == 0
@@ -960,6 +972,7 @@ grep -Fxq "$klib|$ref" "$consumer_obj/frontend-references-editor.txt"
 exe="$ws/kotlin/bin/Debug/net10.0/KotlinConsumer.dll"
 exe_ref="$consumer_obj/ref/KotlinConsumer.dll"
 dotnet "$exe" | tee "$ws/kotlin-original.log"
+grep -Fxq 'live:42' "$ws/kotlin-original.log"
 grep -Fxq 'witness:unused' "$ws/kotlin-original.log"
 
 # Compile against both reference images, without rebuilding the already validated Kotlin projects.
@@ -985,6 +998,7 @@ dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_r
 # Keep the consumer compiled against the reference image byte-for-byte.
 cp "$ws/replacement.dll" "$ws/kotlin/bin/Debug/net10.0/Producer.dll"
 dotnet "$exe" | tee "$ws/kotlin-replacement.log"
+grep -Fxq 'live:changed' "$ws/kotlin-replacement.log"
 grep -Fxq 'witness:complete' "$ws/kotlin-replacement.log"
 cp "$ws/replacement.dll" "$ws/csharp/bin/Debug/net10.0/Producer.dll"
 dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll"

@@ -90,7 +90,7 @@ sealed class InlineBirIndex
 
         if (payload.DeclarationId.HasValue && !identities.TryAdd(payload.DeclarationId.Value, payload))
             throw new InvalidOperationException($"duplicate inline declaration identity '{payload.DeclarationId.Value}'");
-        if (payload.DeclarationId.HasValue && method.HostedSourceOrigin is
+        if (payload.DeclarationId.HasValue && implementation.HostedSourceOrigin is
             { Kind: BirDefinitionOriginKind.Declaration, OwnsBody: true } origin)
             tracedSources?.Add(payload.DeclarationId.Value, origin.SourceId);
         var outgoing = (BirInlinePayload)payload.DeepClone();

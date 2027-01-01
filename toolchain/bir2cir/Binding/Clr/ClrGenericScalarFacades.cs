@@ -554,8 +554,10 @@ sealed partial class ClrGenericScalarFacades
                         .Except(ordinary.Constraints.OrEmpty().Select(InFacade).Select(BoundKey)).Any()) return null;
             }
 
-        var targetReturn = target.Ret.Value;
-        var targetSignature = originalParameters.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+        // Both the surface and the forwarding call live in the facade's
+        // frame. Only the selected MethodDef owns the uninstantiated rows.
+        var targetReturn = InFacade(target.Ret.Value);
+        var targetSignature = originalParameters.Select(p => InFacade(FunctionSignatureIdentity.SignatureType(p))).ToArray();
         var callbacks = new SurfaceSlot[source.Parameters.Length];
         SurfaceSlot callbackResult = null;
         if (source.ReifiedSignature is { } signature && !VirtualSlot(target))
