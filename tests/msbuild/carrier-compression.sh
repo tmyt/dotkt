@@ -270,5 +270,9 @@ for offset in resource['tokenOffsets']:
     if token>>24==2: struct.pack_into('<I',expected,offset,token+1)
 assert ref!=expected and read('producer.dll')==expected, 'resource did not use each image’s TypeDef rows'
 PY
+# Match exposed operations, not MethodDef/TypeDef ordinals. A runtime-only
+# definition in the shifted image is not an additional reference obligation.
+dotnet "$work/abi-inspector/CompanionMetadataInspector.dll" --compare-roles \
+	"$work/shifted/ref.dll" "$work/shifted/producer.dll"
 consume bin/Release/net10.0 consumer-release-implementation
 consume obj/Debug/net10.0/ref consumer-debug-reference
