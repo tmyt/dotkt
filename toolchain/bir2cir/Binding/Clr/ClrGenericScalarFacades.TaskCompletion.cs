@@ -12,17 +12,19 @@ sealed partial class ClrGenericScalarFacades
         readonly Dictionary<TypeNode, (string Host, MethodDefinitionIdentity Selected)> awaits = new();
         readonly Dictionary<string, (string Host, MethodDefinitionIdentity Selected)> awaitBySource = new(StringComparer.Ordinal);
 
-        internal void PrepareAwait(string id, BirFileDeclaration file, TypeNode result,
+        internal void PrepareAwait(string id, BirFileDeclaration file, TypeNode result, TypeNode selectedTask, bool valueReturn,
             BirTypeLowering.PhysicalTypeContext context, Func<string, string> allocate,
             Action<BirFileDeclaration, BirClassDefinition> admit, bool referenceBuild)
         {
             if (referenceBuild || !ConcreteScalar(result)) return;
             var refs = context.References;
             var logical = LogicalText.Storage(result);
-            var value = BirTypeLowering.LowerPhysicalType(logical, context, false);
-            bool unit = SignatureValueTypes.IsVoid(value);
-            var task = unit ? ClrMemberResolution.CoreOwner(refs, "System.Threading.Tasks.Task")
-                : ClrMemberResolution.CoreOwner(refs, "System.Threading.Tasks.Task`1", [value]);
+            var task = selectedTask != null ? (TypeNode.Fqn)SignatureValueTypes.Of(selectedTask)
+                : SuspendColdLowering.ReturnsNonGenericTask(logical, logical is TypeNode.Nullable, valueReturn)
+                    ? ClrMemberResolution.CoreOwner(refs, "System.Threading.Tasks.Task")
+                    : ClrMemberResolution.CoreOwner(refs, "System.Threading.Tasks.Task`1",
+                        [BirTypeLowering.LowerPhysicalType(logical, context, typeArg: true)]);
+            bool unit = task.Args is not { Length: 1 };
             if (!awaits.TryGetValue(task, out var helper))
             {
                 var input = new BirParameter { Name = "operation", Type = task };

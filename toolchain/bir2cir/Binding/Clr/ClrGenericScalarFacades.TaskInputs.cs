@@ -87,16 +87,18 @@ sealed partial class ClrGenericScalarFacades
         foreach (var owner in owners)
         foreach (var method in owner.Methods)
         {
+            // Implementing an imported interface creates an obligation even
+            // when the implementing class has no public CLR surface of its own.
+            foreach (var edge in RoundtripMetadata.SelectedOverrideIds(method))
+                if (!prepared.Contains(edge) && refs.DeclarationIsSuspend(edge)
+                    && refs.TryDeclarationSignatureSlot(refs.ProjectedEntry(edge), out var projected)
+                    && projected.IsInterface && refs.GeneratedMember(projected.RequireReference(), MethodRole.ClrMaterialVirtual) != null)
+                    Prepare(edge, owner.File, ClosedTaskInputs(refs.DeclarationSourceParameters(edge)),
+                        refs.DeclarationSourceReturn(edge), projected.Return);
             if (method.DeclarationId.OrDefault() is not { } id ||
                 !taskInputFamilies.TryGetValue(id, out var family) ||
                 !OwnerDependentFamily(id, new(StringComparer.Ordinal))) continue;
-            // A MethodImpl using an imported slot exposes the declaring
-            // signature, even when the implementation narrows its result.
-            foreach (var edge in family.Overrides)
-                if (!taskInputFamilies.ContainsKey(edge) && OwnerDependentFamily(edge, new(StringComparer.Ordinal)))
-                    Prepare(edge, owner.File, ClosedTaskInputs(refs.DeclarationSourceParameters(edge)),
-                        refs.DeclarationSourceReturn(edge));
-            if (!Prepare(id, owner.File, family.Inputs, family.KotlinResult)) continue;
+            if (!Prepare(id, owner.File, family.Inputs, family.KotlinResult, null, method.DotktValueReturn.OrDefault())) continue;
             // A transitive proof U : V : T does not authorize declaring
             // U : T instead. Project only the actual, direct upper bounds.
             if (family.Bounds.All(row => row is [TypeNode.Tv { Scope: "type" }] or [TypeNode.Fqn { Args: null or [] }]))
@@ -104,7 +106,8 @@ sealed partial class ClrGenericScalarFacades
                     BirTypeLowering.LowerPhysicalType(row[0], context, false)).ToArray();
         }
 
-        bool Prepare(string id, BirFileDeclaration file, TypeNode.Fn[] inputs, TypeNode result)
+        bool Prepare(string id, BirFileDeclaration file, TypeNode.Fn[] inputs, TypeNode result,
+            TypeNode selectedTask, bool valueReturn = false)
         {
             if (prepared.Contains(id)) return true;
             var shapes = inputs.Select(input => input == null ? null : CallbackSlots(input, context)).ToArray();
@@ -124,7 +127,7 @@ sealed partial class ClrGenericScalarFacades
                 PreparedInputs.Add(id, i, shape.Slot,
                     value => ConvertCallback(value, import, physical: true), value => ConvertCallback(value, export, physical: true));
             }
-            PreparedInputs.PrepareAwait(id, file, result, context, allocateTypeName, admit, referenceBuild);
+            PreparedInputs.PrepareAwait(id, file, result, selectedTask, valueReturn, context, allocateTypeName, admit, referenceBuild);
             return true;
         }
     }

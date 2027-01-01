@@ -39,19 +39,29 @@ def generated_from(owner, source, role):
     return generated
 
 
+def source_task(owner, name):
+    # The CLR-facing Task overload shares the fixture's source name but does
+    # not own its Kotlin continuation.
+    links = [members.get(id(m), {}).get("generatedFrom", {}) for m in owner["methods"]]
+    sources = {link["source"] for link in links if link.get("role") == "Continuation"}
+    task, = (m for m in owner["methods"] if m["name"] == name and m.get("definitionKey") in sources)
+    return task
+
+
 for owner_name, source_bound in (
     ("OwnerSuspendSink", {"t": "tv", "scope": "type", "i": 0}),
     ("OwnerSuspendAnimalSink", {"t": "fqn", "name": "OwnerSuspendAnimal", "producerRelative": True}),
 ):
     owner = types[owner_name]
-    task, = (m for m in owner["methods"] if m["name"] == "render")
+    task = source_task(owner, "render")
     cold = generated_from(owner, task, "Continuation")
     for method in (task, cold):
         assert method["typeParams"][0].get("constraints", []) == [], (owner_name, method["name"])
-    assert contracts[owner_name]["render"]["bounds"] == {"0": [source_bound]}, owner_name
+    projected_task = generated_from(owner, task, "ConstraintEntry")
+    assert contracts[owner_name][projected_task["name"]]["bounds"] == {"0": [source_bound]}, owner_name
 
 owner = types["OwnerSuspendSink"]
-task, = (m for m in owner["methods"] if m["name"] == "render")
+task = source_task(owner, "render")
 cold = generated_from(owner, task, "Continuation")
 assert len(cold["typeParams"]) == 2 and cold["params"][0]["type"] == {"t": "fqn", "name": "object"}, cold
 
@@ -60,12 +70,11 @@ def method_arg(index):
     return {"t": "tv", "scope": "method", "i": index}
 
 
-# The ordinary cold slot forwards to the selected projected implementation.
-# Verify both frame edges; the generated state's incidental name is not an ABI.
+# The ordinary cold slot forwards to its selected projected slot.
 forward, = [n for n in objects(cold["body"]) if n.get("k") == "callInstance"]
 owner_arg = {"t": "tv", "scope": "type", "i": 0}
-implementation = generated_from(owner, cold, "ConstraintEntry")
-assert forward["localMethodDefinitionSlot"] == implementation["localMethodDefinitionSlot"]
+projected_cold = generated_from(owner, cold, "ConstraintEntry")
+assert forward["localMethodDefinitionSlot"] == projected_cold["localMethodDefinitionSlot"]
 assert forward["virtual"] and forward["recv"] == {"k": "this"}
 assert forward["ownerType"] == {"t": "fqn", "name": owner["name"], "args": [owner_arg]}
 obj = {"t": "fqn", "name": "System.Object"}
@@ -76,7 +85,20 @@ assert forward["typeArgs"] == [nominal, storage, nominal, obj, nominal, nominal,
 forwarded = [operand(cold["body"], forward, arg) for arg in forward["args"]]
 assert forwarded == [{"k": "local", "operand": {"kind": "argument", "index": i}}
                      for i, _ in enumerate(cold["params"])]
-initial, = [n for n in objects(implementation["body"])
+
+# The projected cold slot's direct path invokes the original body in the same
+# frame. Follow its MethodDef operand; the base and state names are incidental.
+guard, = (n for n in projected_cold["body"] if n["k"] == "if")
+branch, = guard["branches"]
+direct, = (n for n in objects(branch["body"]) if n.get("k") == "callInstance")
+base_body, = (m for m in owner["methods"]
+              if m.get("localMethodDefinitionSlot") == direct["localMethodDefinitionSlot"])
+assert not base_body["virtual"] and base_body["typeParams"] == projected_cold["typeParams"]
+assert direct["recv"] == {"k": "this"} and direct["ownerType"] == forward["ownerType"]
+assert direct["typeArgs"] == [method_arg(i) for i in range(len(forward["typeArgs"]))]
+assert [operand(branch["body"], direct, arg) for arg in direct["args"]] == forwarded
+
+initial, = [n for n in objects(base_body["body"])
             if n.get("k") == "callInstance" and n["method"] == "invokeSuspendInitial"]
 base = "kotlin.coroutines.clr.internal.BaseContinuationImpl"
 assert initial["memberRef"] == {
@@ -85,12 +107,12 @@ assert initial["memberRef"] == {
     "parameterTypes": [obj], "returnType": obj,
 }
 assert not initial.get("virtual", False)
-assert len(initial["args"]) == 1 and operand(implementation["body"], initial, initial["args"][0])["value"] == {"a": "null"}
-state_local, = [n for n in implementation["body"] if n.get("k") == "var" and n.get("init", {}).get("k") == "new"]
+assert len(initial["args"]) == 1 and operand(base_body["body"], initial, initial["args"][0])["value"] == {"a": "null"}
+state_local, = [n for n in base_body["body"] if n.get("k") == "var" and n.get("init", {}).get("k") == "new"]
 state = state_local["type"]
 construction = state_local["init"]
 assert construction["type"] == state
-assert operand(implementation["body"], initial, initial["recv"]) == {
+assert operand(base_body["body"], initial, initial["recv"]) == {
     "k": "local", "operand": {"kind": "local", "index": state_local["slot"]},
 }
 assert state["args"] == [owner_arg, *(method_arg(i) for i in range(4))], state
@@ -99,7 +121,7 @@ assert construction["args"] == [{"k": "this"}, *forwarded]
 
 carrier = types["OwnerSuspendSink$star"]
 for name in ("render", "echo"):
-    source_identity = next(m for m in owner["methods"] if m["name"] == name)["definitionKey"]
+    source_identity = source_task(owner, name)["definitionKey"]
     task_slots = [m for m in carrier["methods"] if members.get(id(m), {}).get("projection") == source_identity]
     assert len(task_slots) == 1, (name, task_slots)
     task = task_slots[0]

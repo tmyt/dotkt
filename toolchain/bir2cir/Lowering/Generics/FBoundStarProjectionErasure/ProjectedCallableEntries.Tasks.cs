@@ -18,12 +18,24 @@ sealed partial class ProjectedCallableEntries
             || exact.Vis.OrDefault() is not (null or "public" or "protected")) return null;
 
         if (bounds.Length != frame.SourceArity) return null;
+        var ownerRows = TypeParameterFrame.Declarations(owner).ToArray();
         var rows = new BirTypeParameter[frame.SourceArity];
         for (int i = 0; i < rows.Length; i++)
         {
             var row = entry.Original[frame.SourcePosition(i)];
-            if (row.SpecialConstraints.OrEmpty().Length != 0 || row.Constraints.OrEmpty().Any(c => !IsRootConstraint(c))) return null;
-            rows[i] = new BirTypeParameter { Name = row.Name, Constraints = new TypeNode[] { bounds[i] } };
+            var bound = bounds[i];
+            if (bound is TypeNode.Tv { Scope: "type" })
+            {
+                // The source row proved this is a direct bound. Its owner
+                // position, unlike the method index, has since been expanded.
+                if (exact.OwnerDependentSourceSlots?.GetValueOrDefault(i) is not [var upper]) return null;
+                bound = new TypeNode.Tv("type", upper);
+            }
+            var implied = OwnerConstrainedMethodLowering.IndependentBounds(bound, ownerRows, null)
+                .Select(references.WitnessConstraintKey).ToHashSet();
+            if (row.SpecialConstraints.OrEmpty().Length != 0 || row.Constraints.OrEmpty()
+                .Any(c => !IsRootConstraint(c) && !implied.Contains(references.WitnessConstraintKey(c)))) return null;
+            rows[i] = new BirTypeParameter { Name = row.Name, Constraints = new TypeNode[] { bound } };
         }
         var parameters = new BirParameter[signature.Parameters.Count];
         var operands = new IBirExpression[parameters.Length];
@@ -31,7 +43,8 @@ sealed partial class ProjectedCallableEntries
         {
             var target = exact.Params.Value[i];
             var slot = SignatureValueTypes.Of(target.Type.Value);
-            var parameter = new BirParameter { Name = target.Name, Binding = new BirLocalBinding() };
+            var parameter = new BirParameter { Name = target.Name, Binding = new BirLocalBinding(),
+                RoundtripMetadataPending = true, NullableFlags = target.NullableFlags };
             var value = new BirLocal { Binding = parameter.Binding };
             parameters[i] = parameter;
             if (taskInputs.TryTaskInput(id, i, out var typed, out var import, out _))
@@ -55,7 +68,10 @@ sealed partial class ProjectedCallableEntries
 
         var caller = new BirFunctionDeclaration {
             Name = exact.Name, Vis = exact.Vis, Virtual = false, Abstract = false, Static = false,
-            Generated = true, TypeParams = rows, Ret = exact.Ret, Params = parameters,
+            Generated = true, SourceClrBoundary = true, RoundtripMetadataPending = true, TypeParams = rows, Ret = exact.Ret,
+            Attrs = ClrGenericScalarFacades.SurfaceAttributes(exact.Attrs),
+            RetAttrs = ClrGenericScalarFacades.SurfaceAttributes(exact.RetAttrs),
+            RetNullableFlags = exact.RetNullableFlags, Params = parameters,
         };
         RuntimeMethodDefinitions.IdentityOf(caller);
         if (referenceBuild) caller.Body = RefBodySquash.LinkedThrowStubBody(references);
@@ -91,7 +107,8 @@ sealed partial class ProjectedCallableEntries
     // Pair the Task and cold MethodDefs by their selected source, not by the
     // suspend suffix or by matching the lowered parameter list.
     void PublishColdCustomization(BirFileDeclaration file, Customization task, BirFunctionDeclaration core,
-        BirFunctionDeclaration taskBody, HashSet<string> localTypes)
+        BirFunctionDeclaration taskBody, HashSet<string> localTypes,
+        Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration> superBodies)
     {
         var cold = localSlots[task.TaskSource + "|cold"].Projected.Method;
         var owner = task.Owner;
@@ -105,16 +122,22 @@ sealed partial class ProjectedCallableEntries
         if (hasBody)
         {
             baseMethod = new BirFunctionDeclaration {
-                Name = cold.Name.Value + "$base", Static = false, Virtual = false, Generated = true, Vis = "private",
+                Name = cold.Name.Value + "$base", Static = false, Virtual = false, Generated = true,
+                Abstract = false, Override = false, Vis = owner is BirInterfaceDefinition ? "public" : "protected",
                 TypeParams = ReferenceMetadataIndex.CloneReferencedTypeParameters(cold.TypeParams.Value),
                 Params = cold.Params.Value.Select(p => new BirParameter { Name = p.Name, Binding = p.Binding, Type = p.Type }).ToArray(),
-                Ret = cold.Ret, Body = original,
+                Ret = cold.Ret, Body = original, HostedSourceOrigin = cold.HostedSourceOrigin,
+                ColdEntryMachine = cold.ColdEntryMachine,
             };
             var baseIdentity = RuntimeMethodDefinitions.IdentityOf(baseMethod);
             baseIdentity.GeneratedFrom = (MethodRole.KotlinBase, EntryId(task.TaskSource + "|cold"));
+            var coldIdentity = RuntimeMethodDefinitions.IdentityOf(cold);
+            superBodies.Add(coldIdentity, baseMethod);
+            HostedDefinitionOrigins.Forward(cold);
+            cold.ColdEntryMachine = null;
             owner.Methods = owner.Methods.Value.Append(baseMethod).ToArray();
             taskBody.Visit(node => {
-                if (node is BirCallInstance call && call.LocalMethodDefinition == cold.LocalMethodDefinition && !call.Virtual.OrDefault())
+                if (node is BirCallInstance call && call.LocalMethodDefinition == coldIdentity && !call.Virtual.OrDefault())
                 {
                     call.LocalMethodDefinition = baseIdentity;
                     call.Method = baseMethod.Name;

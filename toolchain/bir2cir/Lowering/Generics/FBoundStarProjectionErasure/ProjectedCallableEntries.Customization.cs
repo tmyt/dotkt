@@ -98,7 +98,9 @@ sealed partial class ProjectedCallableEntries
         // An owner bound (A : K) changes when the slot is inherited on
         // a constructed owner. Its projection can require a different set
         // of constraints at every edge, not one overrideable material T.
-        if (exact.OwnerDependentSourceSlots is { Count: > 0 } || exact.Static.OrDefault()
+        // A suspend override must select the cold and Task implementations
+        // together. Non-generic Task happening to be scalar is not sufficient.
+        if (exact.SuspendBridge.OrDefault() || exact.OwnerDependentSourceSlots is { Count: > 0 } || exact.Static.OrDefault()
             || exact.RoundtripDeclarationIdentity.OrDefault()?.DeclarationSemanticSignature.OrDefault() is not { } signature
             || entry.Representations == null || entry.Plan.NativeIndices.Length == 0
             || signature.Parameters.Count > BirTypeLowering.CanonicalDelegateMaxArity
@@ -201,6 +203,11 @@ sealed partial class ProjectedCallableEntries
                 NullableFlags.Convention.ClrSignature) is { } flags)
                 callback.Attrs = new[] { RoundtripMetadata.NullableAttribute(flags) };
             core = Add(MaterialCoreName(name), result, arguments.Select(Arg).Append(callback).ToArray(), rows, MethodRole.ClrMaterialVirtual, true);
+            if (plan.TaskSource != null)
+            {
+                core.RoundtripMetadataPending = true;
+                core.RetNullableFlags = projected.RetNullableFlags;
+            }
         }
         else
         {
@@ -243,6 +250,7 @@ sealed partial class ProjectedCallableEntries
         var filesByOwner = files.SelectMany(file => file.Types.OrEmpty().Select(type => (file, type)))
             .ToDictionary(pair => pair.type, pair => pair.file, ReferenceEqualityComparer.Instance);
         var methods = customizations.ToDictionary(p => p.Key, p => DeclareCustomization(filesByOwner[p.Value.Owner], p.Value));
+        var superBodies = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>();
         BirMethodImpl Slot(BirMethodImpl edge)
         {
             var result = new BirMethodImpl { Owner = edge.Owner };
@@ -275,6 +283,7 @@ sealed partial class ProjectedCallableEntries
         {
             var projected = plan.Projected;
             var (core, typed, body) = methods[definition];
+            if (body != null) superBodies.Add(definition, body);
             var bases = projected.ClrBaseImpls.OrEmpty().Select(Slot).OfType<BirMethodImpl>().ToArray();
             if (bases.Length != 0) core.ClrBaseImpls = bases;
             core.Override = bases.Length != 0 && projected.Override.OrDefault();
@@ -286,7 +295,7 @@ sealed partial class ProjectedCallableEntries
             else WriteCustomizationBodies(plan.Owner, projected, core, typed, body, plan.Material, emittedTypes,
                 taskSource: plan.TaskSource);
             if (plan.TaskSource != null)
-                PublishColdCustomization(filesByOwner[plan.Owner], plan, core, body, emittedTypes);
+                PublishColdCustomization(filesByOwner[plan.Owner], plan, core, body, emittedTypes, superBodies);
         }
         foreach (var (owner, target, edge) in customizationForwarders)
         {
@@ -326,10 +335,10 @@ sealed partial class ProjectedCallableEntries
         foreach (var file in files)
             file.Visit(node => {
                 if (node is BirCallInstance call && call.Super.OrDefault() && call.LocalMethodDefinition is { } local
-                    && methods.TryGetValue(local, out var pair) && pair.Body != null)
+                    && superBodies.TryGetValue(local, out var body))
                 {
-                    call.Method = pair.Body.Name;
-                    call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(pair.Body);
+                    call.Method = body.Name;
+                    call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(body);
                     call.Virtual = false;
                 }
             });
