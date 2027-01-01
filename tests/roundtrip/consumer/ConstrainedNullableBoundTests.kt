@@ -30,6 +30,7 @@ import roundtrip.constrainedbound.keepMarker
 import roundtrip.constrainedbound.appendMarked
 import roundtrip.constrainedbound.keepNativeOwner
 import roundtrip.constrainedbound.keepNativeRelation
+import roundtrip.constrainedbound.keepNullableNativeRelation
 import roundtrip.constrainedbound.relayNativeRelation
 import RoundtripDependentNative.IMarker
 import RoundtripDependentNative.NullableListSink as Sink
@@ -721,6 +722,8 @@ class ConstrainedNullableBoundTests {
         val commonItems = ClrList<CommonProofItem<*>?>()
         check(keepMarked<CommonProofItem<*>>(common, commonItems) === common)
         check(commonItems.Count == 3 && commonItems[0] == null && commonItems[1] === common && commonItems[2] === common)
+        val commonSink = Sink<CommonProofItem<*>, CommonProofItem<*>?>()
+        check(keepNullableNativeRelation<CommonProofItem<*>, CommonProofItem<*>>(commonSink) === commonSink)
         check(captureMarked<ClientItem<*>>(number, nullableItems)() === number && nullableItems[3] === number)
         check((emptyMarked<ClientItem<*>>(nullableItems) as ClrList<ClientItem<*>>).Count == 0)
         val concrete = object : AbstractMarkedSlot<ClientItem<String>>(text) {}
