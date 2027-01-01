@@ -15,6 +15,24 @@ public sealed class ObservedClassLookup : roundtrip.kclassvalues.ClassLookup
     public static string RuntimeTypeName(object value) => value.GetType().FullName!;
 }
 
+public sealed class ClrLookup : roundtrip.kclassvalues.LookupOwner<int, string>, roundtrip.kclassvalues.LookupBoth
+{
+    public override Array lookup<T>(string key) => new T[key.Length];
+    public Array produce<T>() => Array.Empty<T>();
+    public static bool Verify()
+    {
+        var client = new ClrLookup();
+        roundtrip.kclassvalues.LookupOwner<int, string> owner = client;
+        object?[] numbers = [42];
+        string?[] words = ["ok"];
+        return ((roundtrip.kclassvalues.LookupLeft)client).produce<string>() is string[] { Length: 0 }
+            && ((roundtrip.kclassvalues.LookupRight)client).produce<Uri>() is Uri[] { Length: 0 }
+            && owner.lookup<string>("key") is string[] { Length: 3 }
+            && owner.choose<string, int>(words, numbers) is object[] { Length: 1 } xs && xs[0] is 42 && words[0] is null
+            && owner.choose<int, string>(numbers, words) is string[] { Length: 1 } ys && ys[0] is null && numbers[0] is null;
+    }
+}
+
 public static class GenericFrameApi
 {
     public static bool IsStringConstruction<T>() =>

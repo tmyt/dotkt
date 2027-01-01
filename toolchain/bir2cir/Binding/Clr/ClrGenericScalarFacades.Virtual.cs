@@ -146,6 +146,12 @@ sealed partial class ClrGenericScalarFacades
                     var selected = new SelectedMethod(owner, method, method.Name.Value);
                     if (target == null)
                     {
+                        // A concrete implementation can explicitly fill an inherited
+                        // slot. An abstract one cannot: there is no body to forward
+                        // to, and a private proxy would hide the CLR override point.
+                        if (method.Abstract.OrDefault())
+                            throw new InvalidOperationException($"Cannot expose inherited CLR virtual '{owner.Name}.{slot.Member.Value}' "
+                                + $"(generic arity {view.Parameters.Length}): no unambiguous abstract override. Use a distinct @ClrName for conflicting declarations.");
                         var arguments = Enumerable.Range(0, view.Frame.PhysicalArity)
                             .Select(i => (TypeNode)new TypeNode.Tv("method", view.Frame.PhysicalSlot(i).SourceIndex)).ToArray();
                         var parameters = slot.Params.Value.Select((type, i) => new BirParameter {

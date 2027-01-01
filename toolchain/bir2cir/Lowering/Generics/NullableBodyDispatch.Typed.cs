@@ -189,10 +189,11 @@ static partial class NullableBodyDispatch
     // The helper receives the implementation's values, not a second
     // declaration of the Kotlin API. Only the selected entry owns receiver
     // and context roles, defaults, annotations and the source signature.
+    // The executable still needs the logical origin of erased parameters.
     static BirParameter BodyParameter(BirParameter parameter) => (BirParameter)new BirParameter {
         Binding = parameter.Binding, Name = parameter.Name, Type = parameter.Type, Outer = parameter.Outer,
         SharedCellType = parameter.SharedCellType, SuspendFnTypePre = parameter.SuspendFnTypePre,
-        FunctionSignatureType = parameter.FunctionSignatureType,
+        FunctionSignatureType = parameter.FunctionSignatureType, KotlinType = parameter.KotlinType,
     }.DeepClone();
 
     static void LiftOwner(BirFunctionDeclaration body, NullableRepresentationViews.Owner owner, NullableRepresentationTypes mapping,
@@ -200,8 +201,13 @@ static partial class NullableBodyDispatch
     {
         var offset = mapping.MethodFrame.SourceArity;
         body.TypeParams = body.TypeParams.OrEmpty().Concat(parameters.Select(p => (BirTypeParameter)p.DeepClone())).ToArray();
-        StaticBodyLift.RewriteLexicalTypes(body, type => TypedExecutableFrames.RewriteType(type, variable =>
-            variable.Scope == "type" ? variable with { Scope = "method", I = offset + variable.I } : null));
+        TypeNode Rebase(TypeNode type) => TypedExecutableFrames.RewriteType(type, variable =>
+            variable.Scope == "type" ? variable with { Scope = "method", I = offset + variable.I } : null);
+        StaticBodyLift.RewriteLexicalTypes(body, Rebase);
+        // This parameter fact is frozen for declaration-signature rewriting,
+        // but the moved body uses it to track erased values in its own frame.
+        foreach (var parameter in body.Params.OrEmpty())
+            if (parameter.KotlinType.HasValue) parameter.KotlinType = Rebase(parameter.KotlinType.Value);
         if (!addReceiver) return;
         // Only a real instance body owns the exact lexical receiver. An alias
         // is moved to a static helper whose receiver is a value parameter.

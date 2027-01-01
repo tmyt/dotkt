@@ -44,6 +44,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - A Kotlin generic class keeps its declared CLR arity when a method starts
   using collections or allocating arrays privately. Projected arguments
   retain their range of values across inherited calls and closures.
+  C# callers and implementers of generic methods over open arrays use
+  the declared method arity and `System.Array`, not component witnesses.
 
 - **Breaking:** rebuild Kotlin consumers of generated star-projection
   methods and inner-class factories. Their linkage no longer includes
