@@ -1161,9 +1161,14 @@ fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 3
 }
 EOF
 # These declarations are not used by the frozen clients. Their CLR keys stay
-# fixed, but the replacement deliberately publishes two incompatible roles.
+# fixed, but the replacement changes operand roles, removes field storage,
+# and declares an independent virtual slot with the original CLR spelling.
 cat > "$lib/RoleControls.kt" <<'EOF'
 package roleprobe
+
+const val storage: Int = 23
+open class Parent { open fun call() = 1 }
+open class Derived : Parent() { @kotlin.clr.ClrName("call") open fun independent() = 2 }
 
 fun String.changeReceiver(): Int = length
 fun changeCallback(block: String.() -> Int): String.() -> Int = block
@@ -1229,6 +1234,10 @@ EOF
 cat > "$lib/RoleControls.kt" <<'EOF'
 package roleprobe
 
+@kotlin.clr.ClrField var storage: Int = 23
+open class Parent { open fun call() = 1 }
+open class Derived : Parent() { override fun call() = 2 }
+
 fun stable(value: Int): Int = value + 1
 fun changeReceiver(value: String): Int = value.length
 fun changeCallback(block: (String) -> Int): (String) -> Int = block
@@ -1271,12 +1280,15 @@ elif [[ $? != 1 ]]; then
     cat "$roles_log" >&2
     exit 1
 fi
-# Require only the deliberate role changes and the existing CLR shim's lack
+# Require only the deliberate contract changes and the existing CLR shim's lack
 # of source binder evidence. The unchanged frozen replay proves that shim.
 diff -u <(printf '%s\n' 'refprobe.DefaultsKt.dotkt$kotlin$previous' \
-    roleprobe.RoleControlsKt.changeReceiver 'roleprobe.RoleControlsKt.dotkt$kotlin$changeCallback') \
+    roleprobe.Derived.call roleprobe.RoleControlsKt.changeReceiver \
+    'roleprobe.RoleControlsKt.dotkt$kotlin$changeCallback' roleprobe.RoleControlsKt.storage) \
     <(sed -E '1d; s/^\[[^]]+\] ([^:]+): .*/\1/' "$roles_log" | LC_ALL=C sort)
 if ! grep -Fq 'refprobe.DefaultsKt.dotkt$kotlin$previous: retained CLR entry lacks source binder evidence' "$roles_log" ||
+   ! grep -Fq 'roleprobe.Derived.call: class slot reuse changed (Reuse -> Independent)' "$roles_log" ||
+   ! grep -Fq 'roleprobe.RoleControlsKt.storage: lost published rights [AddressableField, WritableField]' "$roles_log" ||
    ! grep -Eq 'roleprobe\.RoleControlsKt\.changeReceiver: .*slots=Ordinary;.* -> .*slots=ExtensionReceiver;' "$roles_log" ||
    ! grep -Eq 'roleprobe\.RoleControlsKt\.dotkt\$kotlin\$changeCallback: .* -> .*callbacks=.*0:receiver=True,contexts=0,suspend=False.*1:receiver=True,contexts=0,suspend=False' "$roles_log"; then
     cat "$roles_log" >&2

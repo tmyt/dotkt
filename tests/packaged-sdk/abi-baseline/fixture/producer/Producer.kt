@@ -4,10 +4,18 @@ import System.Runtime.InteropServices.FieldOffsetAttribute
 import System.Runtime.InteropServices.LayoutKind
 import System.Runtime.InteropServices.StructLayoutByType_LayoutKind
 import kotlin.clr.ClrField
+import kotlin.reflect.KType
+import kotlin.reflect.typeOf
 
 open class Step(private val seed: Int) {
+    companion object {}
     open fun step(value: Int): Int = 10 * value + seed
 }
+
+// The reader and the producer materialize the same declaration's T, not
+// the concrete argument of either call.
+inline fun <T> declaredShape(use: (KType) -> KType): KType = use(typeOf<List<T>>())
+fun producerShape(): KType = declaredShape<String> { it }
 
 interface Combine {
     fun mix(left: Int, right: Int): Int

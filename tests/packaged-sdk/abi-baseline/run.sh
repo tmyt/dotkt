@@ -41,8 +41,9 @@ build() {
 
 compare_output() {
     local directory="$1" app="$2" expected="$3" phase="$4"
+    shift 4
     local output="$work/results/$tfm-$phase-$app.txt"
-    dotnet "$directory/$app.dll" > "$output"
+    dotnet "$directory/$app.dll" "$@" > "$output"
     diff -u "$expected" "$output"
 }
 
@@ -227,6 +228,22 @@ for tfm in net8.0 net10.0; do
         done
     done
 done
+
+# Reuse the current net10.0 middle, originally built against A1. Only A2 and
+# this reader are built here; A2 is never packed or captured as the baseline.
+tfm=net10.0
+control="$work/reader/selected-targets"
+images="$current/$tfm"
+mkdir -p "$control/"{producer,kotlin,refs,run}
+cp projects/producer/{AbiProducer.ktproj,*.kt} "$control/producer/"
+cp projects/replacement/ReplayTargets.kt "$control/producer/"
+build "$control/producer/AbiProducer.ktproj" -f "$tfm"
+cp "$control/producer/obj/Release/$tfm/ref/AbiProducer.dll" "$images/ref/AbiMiddle.dll" "$control/refs/"
+cp projects/kotlin/AbiKotlinClient.ktproj "$current/Client.kt" "$control/kotlin/"
+build "$control/kotlin/AbiKotlinClient.ktproj" -f "$tfm" -p:BaselineRefs="$control/refs"
+cp "$control/kotlin/bin/Release/$tfm/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json} "$control/run/"
+cp "$control/producer/bin/Release/$tfm/AbiProducer.dll" "$images/"{AbiMiddle.dll,DotKt.Stdlib.dll} "$control/run/"
+compare_output "$control/run" AbiKotlinClient "$images/expected/kotlin.txt" reader-selected-targets --selected-replacement
 
 # Use the exact net8.0 client binaries on the .NET 10 runner, first retaining
 # both net8.0 libraries and then substituting one library at a time.

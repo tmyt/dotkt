@@ -1,5 +1,10 @@
 import abi.baseline.*
 import kotlin.coroutines.*
+import kotlin.reflect.KTypeParameter
+import kotlin.reflect.full.companionObjectInstance
+import kotlin.reflect.typeOf
+
+private fun <T> distinctShape() = typeOf<List<T>>()
 
 private fun escape(): Int {
     // This only compiles if the imported transform is still inline.
@@ -7,7 +12,22 @@ private fun escape(): Int {
     error("non-local return was not taken")
 }
 
-fun main() {
+private fun verifyReplayTargets(replacement: Boolean) {
+    val expected = if (replacement) "61/73/89" else "17/23/37"
+    inspectReplayTargets(ReplayStep()) { field, slot, method ->
+        val actual = "$field/$slot/$method"
+        check(actual == expected) { "Expected field/slot/method $expected, got $actual" }
+        return
+    }
+    error("non-local return from inspectReplayTargets was not taken")
+}
+
+fun main(args: Array<String>) {
+    verifyReplayTargets(args.size == 1 && args[0] == "--selected-replacement")
+    check(Step::class.companionObjectInstance === Step.Companion)
+    val shape = declaredShape<Int> { it }
+    check(shape.arguments.single().type!!.classifier is KTypeParameter)
+    check(shape == producerShape() && shape != distinctShape<Int>())
     println("inline=${transform { it * 2 }}")
     println("non-local=${escape()}")
     val combine = object : Combine {

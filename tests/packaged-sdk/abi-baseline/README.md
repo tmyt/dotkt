@@ -25,6 +25,16 @@ FIR order nor PE row numbers are cross-version keys. The higher-family check
 uses package validation and executable substitution, not raw equality of
 framework assembly versions.
 
+Compare **operations**, not all attributes on the matching definitions.
+Callers must retain an address for nonliteral storage, the ability to
+write mutable fields and to invoke concrete methods. Old implementers
+must retain their override or interface implementation rights. Switching
+an inherited class slot to an independent entry (or vice versa) needs
+specific dispatch evidence even with the same method signature. The
+class slot flag alone cannot establish the target of a MethodImpl. The
+executable old/new dispatch checks remain necessary. Do not compare
+private bridge names or treat a new right as a binary break.
+
 For the **runtime stdlib**, this static comparison checks public physical
 signatures and type contracts. The runtime image is not a source of Kotlin
 method roles. For example, the portable constructor key in a frozen default
@@ -93,6 +103,21 @@ another constructs a Kotlin `ArrayList<Int>`. The reader must
 resolve the frozen constructor selection using its own stdlib bindings:
 there is no constructor on a shipped Kotlin TypeDef to call, and no
 private compiler assembly or link map from the old SDK in the snapshot.
+
+The Kotlin client also discovers the producer's companion through reflection.
+It compares a type parameter materialized by an imported inline body with
+the same declared parameter materialized inside the producer and with an
+unrelated parameter at the same position. A frozen caller and a replacement
+therefore have to agree on declaration identity in one process.
+
+One controlled .NET 10 reader run also replaces the candidate's own producer
+with a separately built variant. The unchanged middle's inline operation
+references a field, an inherited virtual method, and an ordinary method in
+that producer. The replacement changes their results and introduces earlier
+same-spelled fields and method overloads. The reader builds against the
+replacement and the original middle's reference image, then requires each
+replacement result and a non-local return at runtime. The replacement is not
+packed or archived; normal cohorts retain the same expected output.
 
 The replay check keeps both client binaries frozen and replaces the stdlib,
 then the producer, then the middle. A self-check runs only the final
