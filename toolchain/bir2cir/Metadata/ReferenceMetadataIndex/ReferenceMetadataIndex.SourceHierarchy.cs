@@ -53,7 +53,7 @@ sealed partial class ReferenceMetadataIndex
         // own-first Kotlin applications. Physical edges additionally need role restoration.
         TypeNode RestoreVariable(TypeNode.Tv variable, bool source) => ownerFrame == null ? variable
             : ownerFrame.SemanticVariable(source && declarationFrame != null
-                ? new TypeNode.Tv(variable.Scope, declarationFrame.SourcePosition(variable.I)) : variable);
+                ? variable with { I = declarationFrame.SourcePosition(variable.I) } : variable);
         typeParamCount = ownerFrame?.SourceArity ?? physical.TypeParamCount;
         TypeNode Restore(TypeNode type, bool source) => type switch
         {

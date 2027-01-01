@@ -69,12 +69,11 @@ static partial class InheritedClassInterfaceBridge
                     return selectedType != null && reached.DeclarationAssembly != null
                         && refs.FindSelectedType(reached) == selectedType;
                 }
-                // This body runs through nullable representation lowering. Its Kotlin
-                // target must still have source arguments, even across a referenced
-                // base edge whose CLR signature has extra representation arguments.
-                // Native await targets already select a physical CLR application.
-                var owners = SupertypeGraph.Reachable(cls, defs, refs, sourceFrames: !projectedAwait,
-                        sourceOrder: projectedAwait ? null : sourceOrder, includeInterfaces: false)
+                // The selected declaration or await protocol identifies a target, not
+                // its owner arguments. Construct those from source applications before
+                // nullable representation lowering, including across referenced bases.
+                var owners = SupertypeGraph.Reachable(cls, defs, refs, sourceFrames: true,
+                        sourceOrder: sourceOrder, includeInterfaces: false)
                     .Where(edge => !edge.isInterface && ReachesSelectedOwner(edge.spec))
                     .Select(edge => edge.spec).Distinct().ToList();
                 // A class reaches its selected implementation's declaring class exactly once along its base chain.

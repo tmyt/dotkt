@@ -124,16 +124,18 @@ sealed partial class ReferenceMetadataIndex
         if (!index.SourceDeclarationArguments(TypeJson.Write(new TypeNode.Fqn(storageName, sourceUse.Args)))
                 .Select(TypeJson.Read).SequenceEqual(sourceUse.Args.Reverse()))
             throw new InvalidOperationException("Default carrier lost ordinary slots among reordered storage companions");
-        var carrierBase = new TypeNode.Fqn("probe.Holder`1", new TypeNode[] {
+        var carrierBase = new TypeNode.Fqn("probe.Holder`2", new TypeNode[] {
             new TypeNode.Nullable(new TypeNode.Tv("type", 1)),
+            new TypeNode.Tv("type", 1) { DefinitelyNotNull = true },
         });
         catalog.PhysicalTypeShapes[nullableName] = new ReferenceTypeShape(
             3, "class", null, Array.Empty<TypeNode.Fqn>(), new TypeHierarchyMetadata(Base: carrierBase));
         if (!index.TryReferenceSourceTypeShape(new TypeNode.Fqn(nullableName), out var sourceArity, out var nullableBase, out _)
-            || sourceArity != 2 || nullableBase != new TypeNode.Fqn("probe.Holder`1", new TypeNode[] {
+            || sourceArity != 2 || nullableBase != new TypeNode.Fqn("probe.Holder`2", new TypeNode[] {
                 new TypeNode.Nullable(new TypeNode.Tv("type", 0)),
+                new TypeNode.Tv("type", 0) { DefinitelyNotNull = true },
             }))
-            throw new InvalidOperationException("Source carrier retained declaration order instead of application order");
+            throw new InvalidOperationException("Source carrier lost application order or source variable qualifiers");
 
         const string inheritedOwner = "probe.InheritedSlots";
         const string slotOwner = "probe.Slots`1";
