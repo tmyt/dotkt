@@ -3,6 +3,12 @@ import kotlin.coroutines.*
 import kotlin.reflect.KTypeParameter
 import kotlin.reflect.full.companionObjectInstance
 
+// The frontend selects the redeclaration and an inherited CLR binding.
+private fun <T> clearViews(list: MutableList<T>, set: MutableSet<T>) {
+    list.clear()
+    set.clear()
+}
+
 private fun escape(): Int {
     // This only compiles if the imported transform is still inline.
     transform { return encode(it, 4) }
@@ -21,6 +27,10 @@ private fun verifyReplayTargets(replacement: Boolean) {
 
 fun main(args: Array<String>) {
     verifyReplayTargets(args.size == 1 && args[0] == "--selected-replacement")
+    val list = mutableListOf(1)
+    val set = mutableSetOf(2)
+    clearViews(list, set)
+    check(list.isEmpty() && set.isEmpty())
     check(Step::class.companionObjectInstance === Step.Companion)
     val shape = declaredShape<Int> { it }
     check(shape.arguments.single().type!!.classifier is KTypeParameter)

@@ -112,7 +112,8 @@ def check_portable_operations(inspector, graph, previous, tools):
             inputs.append(graph / lower / output.name)
         command = ["dotnet", inspector, "--stdlib-portable-roots",
                    reference / "kotlin-stdlib-clr-frontend.klib",
-                   reference / "DotKt.Private.Stdlib.dll", graph / family / "DotKt.Stdlib.dll"]
+                   reference / "DotKt.Private.Stdlib.dll", graph / family / "DotKt.Stdlib.dll",
+                   graph.parent / "projects/kotlin/obj/Release" / family]
         subprocess.run([*command, output, *inputs], check=True)
         if not previous and not lower:
             check_operation_controls(command, output)
@@ -133,6 +134,18 @@ def check_operation_controls(command, output):
         subprocess.run([*command, result, prior], check=True)
         if retained not in json.loads(result.read_text()):
             raise SystemExit("a prior executable binding disappeared from the cumulative ledger")
+
+        # The same selected row is a valid callable-reference identity but
+        # cannot satisfy a previously published call merely by still existing.
+        callable_keys = {r["key"] for r in current if r["role"] != "dotkt.stdlibContractReference"}
+        identity_only = [dict(r, role=role) for r in current if r["key"] not in callable_keys]
+        prior.write_text(json.dumps(identity_only))
+        rejected = subprocess.run([*command, result, prior], capture_output=True, text=True)
+        if rejected.returncode != 1 or not any(
+            f"no current realization for portable stdlib definition {r['key']}:" in rejected.stderr
+            for r in identity_only
+        ):
+            raise SystemExit(f"an identity alone was accepted as a call: {rejected.stderr}")
 
         missing = "0" * 64
         prior.write_text(json.dumps([dict(retained, key=missing)]))
