@@ -1,0 +1,29 @@
+# Packaged SDK ABI fixture
+
+Run `bash tests/packaged-sdk/abi-baseline/run.sh FEED VERSION WORK [PREVIOUS_DIR ...]`
+with a local pack feed, the SDK package version, and a fresh work directory.
+The build requires the .NET 8 and .NET 10 target packs and runtimes and uses
+the same Kotlin and C# source for both targets.
+
+`WORK/current/{net8.0,net10.0}` contains the two libraries and their reference
+DLLs, both compiled clients, the selected runtime DLL and runtime configs, and
+fixed expected output. `WORK/current/packages` has the producer and middle
+NuGet packages, including their runtime and reference images. Pass each
+**current directory from a previous run** as a `PREVIOUS_DIR`; no previous
+compiler or package cache is used. Without one, the script verifies the
+candidate against its own snapshot.
+
+The reader check uses each snapshot's own `Client.kt` and expected output.
+It compiles against both the original producer and its replacement, each
+time using the frozen middle, with reference DLLs and with implementations.
+All variants run with the frozen middle and candidate producer and stdlib.
+The candidate itself is also checked even when older snapshots are pinned.
+The non-local return requires importing the
+exported inline body, and its default argument calls into the producer.
+
+The replay check runs both frozen clients and the middle with only the stdlib
+replaced, then with the producer also replaced. For a self-check the two
+graphs are identical, so it runs only once. The C# app passes its derived
+class and interface implementer into Kotlin and checks their dispatch as well
+as a normal generic call. Neither check rebuilds the frozen libraries or
+replaces the original client binaries.
