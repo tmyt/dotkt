@@ -249,7 +249,7 @@ sealed partial class Emitter
         // Whatever this returns came from a reference; record it before anything wraps or anchors it.
         var owner = OpenOwnerOf(reference);
         MemberInfo found = reference.Kind == MemberRefNode.Kinds.Field
-            ? MatchField(owner, reference, declarationToken)
+            ? MatchField(owner, reference)
             : (MemberInfo)MatchMethodBase(owner, reference, declarationToken);
         if (found is MethodBase declaration && HasOrderedSlots(reference) && !_orderedDeclarations.ContainsKey(declaration))
         {
@@ -316,13 +316,13 @@ sealed partial class Emitter
         ? granted : _friendGrants[producer] = DotKt.Toolchain.ClrFriendAccess.GrantsInternals(
             producer, _asmName, _target.CoreType);
 
-    FieldInfo MatchField(Type owner, MemberRefNode reference, bool declarationToken)
+    FieldInfo MatchField(Type owner, MemberRefNode reference)
     {
         // As for methods, CLR friends can directly reference assembly-visible fields.
         // member-lookup-residual: exact memberRef decoding — name plus complete carried field type is one identity.
         var candidates = owner.GetFields(DeclaredMembers)
             .Where(field => field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly
-                || field.IsAssembly && (declarationToken || GrantsInternals(owner.Assembly))).ToArray();
+                || field.IsAssembly && GrantsInternals(owner.Assembly)).ToArray();
         var ordered = OrderedSlot(reference.ReturnType);
         var signature = ordered ? DefinitionSigCanon(reference.ReturnType, ExternalSignatureTypeDefinition) : null;
         // member-lookup-residual: decode the exact MemberRef by name and full CLR signature on the selected TypeDef.

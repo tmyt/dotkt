@@ -4872,7 +4872,7 @@ sealed record DeclaringReference(string AssemblyName, string MetadataName, Guid 
 }
 
 sealed record UnavailableReferenceMethod(DeclaringReference Owner, int Token,
-    DeclarationIdentityMetadata Identity, MemberMetadata Facts, FileNotFoundException Cause)
+    DeclarationIdentityMetadata Identity, MemberMetadata Facts, Exception Cause)
 {
     public MethodDefOrigin Origin => new(Owner.AssemblyName, Owner.ModuleVersionId, Token);
     public InvalidDataException Failure() => new(

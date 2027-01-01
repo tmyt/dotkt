@@ -622,7 +622,7 @@ static class ReferenceMetadataReader
                         if (defaults != null) metadata.KotlinDefaultsByDeclarationId.Add(executableOwner, defaults);
                         metadata.MemberBindings.Add(binding);
                     }
-                    catch (FileNotFoundException missing) when (trusted)
+                    catch (Exception missing) when (trusted && missing is FileNotFoundException or UnavailablePublishedMemberException)
                     {
                         // A signature or executable operand may mention an absent compile reference.
                         // Publish the failed MethodDef by identity, not a partially read member or an absent row.

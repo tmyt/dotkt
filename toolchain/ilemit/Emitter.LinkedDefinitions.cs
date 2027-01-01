@@ -24,8 +24,9 @@ sealed partial class Emitter
         foreach (var (key, reference) in definitions)
         {
             reference.Validate();
-            var declaration = ResolveMemberRef(reference, declarationToken: true);
-            var owner = declaration.DeclaringType;
+            // The selected open signature is already complete. No reflection
+            // member is needed to encode it, nor any other overload's types.
+            var owner = OpenOwnerOf(reference);
             var arguments = ((TypeNode.Fqn)reference.DeclaringType).Args ?? [];
             if (arguments.Length != owner.GetGenericArguments().Length ||
                 arguments.Where((argument, index) => argument is not TypeNode.Tv { Scope: "type", DefinitelyNotNull: null } variable
@@ -36,8 +37,12 @@ sealed partial class Emitter
                 throw new InvalidOperationException($"ilemit: linked definition '{key}' requires an external TypeRef parent");
 
             BlobBuilder signature;
-            if (declaration is MethodBase method)
-                signature = EncodeSignature(metadata, method, new(reference.ReturnType, reference.ParameterTypes));
+            if (reference.Kind != MemberRefNode.Kinds.Field)
+                signature = EncodeSignature(metadata, reference.GenericArity,
+                    reference.CallingConvention is MemberRefNode.VarargStatic or MemberRefNode.VarargInstance
+                        ? CallingConventions.VarArgs : CallingConventions.Standard,
+                    reference.CallingConvention is MemberRefNode.Static or MemberRefNode.VarargStatic,
+                    new(reference.ReturnType, reference.ParameterTypes ?? []), ExternalSignatureTypeDefinition);
             else
             {
                 signature = new BlobBuilder();

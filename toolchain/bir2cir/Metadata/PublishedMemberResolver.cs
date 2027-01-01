@@ -4,6 +4,10 @@ using System.Reflection.Metadata.Ecma335;
 using Signature = DotKt.Toolchain.RawSignatureTypeProvider<object>;
 using DotKt.Toolchain;
 
+// Unlike malformed carrier data, a valid link can be unavailable in this
+// particular consumer's selected references. Only its owning method needs it.
+sealed class UnavailablePublishedMemberException(string message) : MissingMemberException(message);
+
 // A published MemberRef is already a CLR selection. Recover only the open
 // declaration in the selected compile set; its table row is local to that set.
 sealed class PublishedMemberResolver(ReferenceMetadataUniverse universe)
@@ -48,8 +52,8 @@ sealed class PublishedMemberResolver(ReferenceMetadataUniverse universe)
     string ResolveDeclaration(MetadataReader reader, EntityHandle handle, MemberReference reference,
         (string Scope, string Name) owner, string name)
     {
-        var selected = universe.PublishedMemberOwner(owner.Scope, owner.Name)
-            ?? throw new InvalidDataException($"No selected owner '{owner.Name}' in '{owner.Scope}' for published member '{name}'");
+        var selected = universe.ExactDefinition(owner.Name, owner.Scope)
+            ?? throw new UnavailablePublishedMemberException($"No selected owner '{owner.Name}' in '{owner.Scope}' for published member '{name}'");
         var target = universe.ModuleMetadata(selected.Module);
         var definition = target.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(selected.MetadataToken));
         bool Same(string wanted, string candidate) =>
@@ -75,7 +79,7 @@ sealed class PublishedMemberResolver(ReferenceMetadataUniverse universe)
         }
 
         if (Matches().Take(2).ToArray() is not [var match])
-            throw new InvalidDataException(
+            throw new UnavailablePublishedMemberException(
                 $"Published MemberRef {Signature.DefinitionReference(reader, handle)} " +
                 $"does not identify one declaration of '{owner.Name}.{name}' in '{owner.Scope}'");
         return Signature.DefinitionReference(target, match);
@@ -92,16 +96,5 @@ sealed partial class ReferenceMetadataUniverse
         publishedModules ??= Enumerable.Range(0, supplied.Count).ToLookup(i => supplied[i].ManifestModule.ModuleVersionId);
         return publishedModules[id].Select(i => supplied[i].ManifestModule).SingleOrDefault()
             ?? throw new InvalidDataException($"Module '{id:N}' is not in the selected reference set");
-    }
-
-    internal Type PublishedMemberOwner(string scope, string name)
-    {
-        var requested = new AssemblyName(scope);
-        if (!catalog.TryGet(requested, out _))
-            throw new FileNotFoundException($"No selected reference for '{scope}'", scope);
-        var selected = ResolveTypeIn(name, requested.Name);
-        // ResolveTypeIn handles the exact TypeDef spelling and CLR
-        // forwarding. Check the full scope too, not just the short name.
-        return selected != null && SameDefinition(name, scope, selected.Assembly.FullName) ? selected : null;
     }
 }
