@@ -3105,7 +3105,7 @@ What this is observable as, beyond the boxing already listed above:
 - **A definitely-not-null element is distinct from the original nullable element.** When an inline
   call selects `T & Any` from a nullable value argument, array allocation, reified class literals,
   and reified checks use the selected non-null element representation. Other uses of the same
-  argument can still use the nullable representation. A C# generic entry instead keeps the
+  argument can still use the nullable representation. The C# entry for a reified method keeps the
   explicit CLR type argument: for example `int?` still allocates an `int?[]`. It rejects a null
   argument for `T & Any`. If a CLR alias later writes null, a Kotlin read of a `T & Any` element
   throws `NullPointerException`; a nullable or star-projected view can still read null.

@@ -2483,7 +2483,7 @@
       "required": ["k"], "additionalProperties": false
     },
     "cirVar": {
-      "type": "object", "x-dotkt-model": { "name": "CirVariable", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["_callEvalTemporary", "role", "binding", "name"], "sourceProperties": { "_callEvalTemporary": { "type": "boolean" }, "role": { "type": "string" } } },
+      "type": "object", "x-dotkt-model": { "name": "CirVariable", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["boundValue", "role", "binding", "name"], "sourceProperties": { "boundValue": { "type": "boolean" }, "role": { "type": "string" } } },
       "properties": { "k": { "const": "var" },
         "slot": { "type": "integer", "minimum": 0, "x-dotkt-cir-only": true, "x-dotkt-storage-projection": "Local" },
         "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "init": { "oneOf": [{ "$ref": "#/$defs/cirExpressionNode" }, { "type": "null" }] }, "sourceLocal": { "$ref": "#/$defs/cirSourceLocal" } },
@@ -2928,7 +2928,7 @@
       }, "required": ["k", "ownerType", "name", "recv"], "additionalProperties": false
     },
     "cirSetFieldNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirFieldStore", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["_callEvalTemporary"], "sourceProperties": { "_callEvalTemporary": { "type": "boolean" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },
+      "type": "object", "x-dotkt-model": { "name": "CirFieldStore", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["boundValue"], "sourceProperties": { "boundValue": { "type": "boolean" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },
       "properties": {
         "k": { "const": "setField" }, "ownerType": { "$ref": "#/$defs/type" }, "name": { "type": "string" }, "recv": { "$ref": "#/$defs/cirExpressionNode" }, "value": { "$ref": "#/$defs/cirExpressionNode" },
         "localFieldDefinitionSlot": { "type": "integer", "minimum": 0 },

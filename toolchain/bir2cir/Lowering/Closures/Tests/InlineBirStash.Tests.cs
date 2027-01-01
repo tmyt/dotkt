@@ -66,7 +66,8 @@ static class InlineBirStashTests
         var sourceBody = method.Body.Value;
         var sourceParameter = method.Params.Value[0];
         var index = new InlineBirIndex();
-        index.Stash([root, sibling]);
+        index.Index([root, sibling]);
+        index.Publish([root, sibling]);
         var local = index.Declaration("pick-int");
         var outgoing = ExecutableBirCodec.ReadInline(method.InlineBir.Value);
         if (!ReferenceEquals(root.Methods.Value, sourceMethods) || !ReferenceEquals(method.Body.Value, sourceBody)
@@ -172,7 +173,7 @@ static class InlineBirStashTests
         };
         var relay = new BirFileDeclaration { FileClass = "Relay", Methods = new[] { take, forward } };
         DefaultArgSplice.PrepareInlineDefaults([relay], refs)();
-        new InlineBirIndex().Stash([relay]);
+        new InlineBirIndex().Publish([relay]);
         var forwarded = ExecutableBirCodec.ReadInline(forward.InlineBir.Value);
         var prepared = (BirValueBlock)((BirCallInline)((BirExpressionStatement)forwarded.Body.Value.Single()).Expr.Value)
             .PreparedDefaults.Value.Single();

@@ -28,7 +28,7 @@ static partial class NullableRepresentationDemand
             {
                 if (expansion || IsLocal) return true;
                 if (!OwnsBodyFrame) return false;
-                if (!HasInlineBody && View.IsImplementationOrInline) return true;
+                if (View.IsImplementationOnly) return true;
                 if (role == RepresentationRole.NonNullElement)
                     return !Signature.For("method", RepresentationRole.NonNull).Contains(index)
                         || !Signature.For("method", RepresentationRole.Element).Contains(index);

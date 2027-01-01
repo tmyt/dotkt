@@ -104,9 +104,17 @@ internal fun IrType.requiresDefinitelyNonNullRead(): Boolean =
 	this is IrSimpleType && classifier is IrTypeParameterSymbol &&
 		nullability == SimpleTypeNullability.DEFINITELY_NOT_NULL
 
-internal fun BirEmitter.checkedRead(type: IrType, value: BirExpression): BirExpression =
-	if (type.requiresDefinitelyNonNullRead()) wrapNonNullValue(value, type, "null in a definitely non-null value")
-	else value
+internal fun BirEmitter.checkedRead(type: IrType, value: BirExpression, address: Boolean): BirExpression {
+	if (!type.requiresDefinitelyNonNullRead()) return value
+	// A location is not read when passed by reference. A call producing a
+	// temporary, however, evaluates its result before taking the address.
+	if (address && when (value) {
+		is kotc.bir.BirLocal, is kotc.bir.BirArrayGet, is kotc.bir.BirStackGet,
+		is kotc.bir.BirFieldGet, is kotc.bir.BirStaticFieldGet, is kotc.bir.BirByRefLoad -> true
+		else -> false
+	}) return value
+	return wrapNonNullValue(value, type, "null in a definitely non-null value")
+}
 
 /** The already-bound value is read, never evaluated again, on either non-null path. */
 internal fun nonNullResult(value: BirLocal, failure: BirExpression, nullableElement: TypeNode? = null): BirConditional =

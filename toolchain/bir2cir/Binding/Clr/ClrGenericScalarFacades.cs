@@ -629,7 +629,14 @@ sealed partial class ClrGenericScalarFacades
                 // A direct vector shares its element binder with the caller,
                 // including Nullable<V>. The core keeps the original vector.
                 if (VectorParameter(logical) is { } element && refs.IsArrayStorageType(SignatureValueTypes.Of(physical)))
+                {
+                    // Array<out T> can return a vector of a proper subtype,
+                    // including a value type. CLR covariance cannot express
+                    // that result, so retain the underlying System.Array.
+                    if (export && WithoutNominalNullability(logical) is TypeNode.Array { Elem: TypeNode.Projection })
+                        return new SurfaceSlot(SignatureValueTypes.Of(physical));
                     return new SurfaceSlot(new TypeNode.Array(Variable(element.I)));
+                }
                 // Only closed callback slots cross this facade. The method's CLR
                 // type arguments supply its evidence, not a new delegate frame.
                 return source.Reified.Length != 0 && ClrMemberResolution.FunctionTypeOf(logical) is { } function

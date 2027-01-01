@@ -98,7 +98,7 @@ static partial class NullableRepresentationMaterialization
                 closedArguments = mapping.CloseMethod(frame, arguments);
                 var companions = frame.Companions.Select(slot => {
                     var variable = (TypeNode.Tv)arguments[slot.SourceIndex];
-                    return new BirTypeParameter { Name = "$" + slot.Representation.ToString().ToLowerInvariant() + "Capture" + variable.Scope + variable.I };
+                    return Companion(parameters[slot.SourceIndex], slot.Representation, "Capture" + variable.Scope + variable.I);
                 });
                 NullableRepresentationViews.SetTypeParameters(synthetic, parameters.Concat(companions).ToArray());
                 if (node is BirNewSam or BirNewClosure) NullableRepresentationViews.SetTypeFacts(synthetic,

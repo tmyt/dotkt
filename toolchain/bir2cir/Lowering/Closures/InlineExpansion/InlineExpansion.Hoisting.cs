@@ -19,7 +19,10 @@ sealed partial class InlineExpansion
         body = (BirValueBlock)LexicalDeclarationIds.RelocateLifts(body, methods, destination,
             () => "__inl$lift$" + Pass.NextSpliceIdentity());
         foreach (var method in methods)
+        {
+            method.PayloadLift = true;
             RenameSpliceSynthClasses(method, Pass.NextSpliceIdentity(), destination);
+        }
         Pass.PendingHelpers.AddRange(methods);
         return null;
     }

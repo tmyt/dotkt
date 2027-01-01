@@ -110,7 +110,7 @@ internal fun BirEmitter.expression(node: IrExpression, address: Boolean): BirExp
 		val rendered = exprInner(node)
 		val withMember = if (node is IrGetField) memberFieldStamped(node.symbol.owner, rendered) else rendered
 		val result = styStamped(node.type, withMember)
-		return if (!address && node is IrGetField) checkedRead(node.type, result) else result
+		return if (node is IrGetField || node is IrGetValue) checkedRead(node.type, result, address) else result
 	}
 	val (plan, s) = withCallPlan(node) {
 		val rendered = exprInner(node)
@@ -119,7 +119,7 @@ internal fun BirEmitter.expression(node: IrExpression, address: Boolean): BirExp
 		styStamped(node.type, withMember)
 	}
 	val result = plan.wrap(s, birType(node.type))
-	return if (!address && node is IrCall) checkedRead(node.type, result) else result
+	return if (node is IrCall) checkedRead(node.type, result, address) else result
 }
 
 /**

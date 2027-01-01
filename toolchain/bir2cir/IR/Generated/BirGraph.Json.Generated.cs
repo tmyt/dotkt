@@ -11236,7 +11236,7 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 19);
                     field19 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => TypeNode.ReadJson(ref reader)));
                     break;
-                case "_callEvalTemporary":
+                case "boundValue":
                     Seen(ref seen, 1UL << 20);
                     field20 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
@@ -11274,7 +11274,7 @@ internal static partial class BirGraphJson
             Type = field17,
             Sig = field18,
             CalleeParams = field19,
-            _callEvalTemporary = field20,
+            BoundValue = field20,
             ResolvedMemberParams = field21,
             ResolvedMemberReturn = field22,
         };
@@ -11648,7 +11648,7 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 7);
                     field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
                     break;
-                case "_callEvalTemporary":
+                case "boundValue":
                     Seen(ref seen, 1UL << 8);
                     field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
@@ -11671,7 +11671,7 @@ internal static partial class BirGraphJson
             Outer = field5,
             SourceLocal = field6,
             SuspendFnTypePre = field7,
-            _callEvalTemporary = field8,
+            BoundValue = field8,
             Role = field9,
         };
     }

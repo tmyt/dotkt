@@ -792,7 +792,7 @@ the consumer frontend to check the call, including whether a lambda may return
 from its enclosing function. It does not supply executable code.
 
 When a call needs a splice, `kotc` projects the call and its lambda to BIR.
-The producer's `bir2cir` has preserved the pre-lowering body and the selected
+The producer's `bir2cir` has preserved the expanded Kotlin body and the selected
 transitive lifts it depends on in the method's `KotlinBody` payload (index
 `-1`). The consumer's `bir2cir` reads that payload from the selected method,
 instantiates fresh local and control-flow identities, and binds parameters
@@ -808,6 +808,13 @@ body itself, never a call into that private dispatch chain. When the body
 uses a separate generic frame, its `expansionFrame` binds operands for the
 splice only. Replacing the body may change that frame without changing any
 existing MethodSpec or redirecting an already inlined call.
+
+The local index used for splicing snapshots definitions before expansion.
+Publication snapshots the result **after** nested splices, including their
+transitive lifts. If B inlines A, a later consumer of B expands the version
+of A that B compiled against. It never applies the argument positions of
+that version to a replacement A's private expansion frame. Ordinary calls
+that remain in the body still refer to their selected public entries.
 
 See [carrier envelopes](bir-cir-spec.md#carrier-envelopes) for the payload
 and [inline calls](dotkt-semantics.md#3-inline-calls-and-non-local-returns)

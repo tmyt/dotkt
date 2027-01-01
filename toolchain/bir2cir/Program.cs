@@ -800,13 +800,10 @@ sealed class Pipeline
         // Select exact CLR integral widths and ordered physical constants once,
         // retaining separate explicit-remapping and all-enum parsing inventories.
         var explicitEnums = ClrEnumLowering.Apply(captured, out var parseEnums);
-        // Publish representation-selected inline bodies before per-file rewrites.
-        // The local index retains source spans; only outgoing opaque DLL carriers
-        // hide them. Later declaration/body walks do not descend into these bytes;
-        // the explicit opaque-carrier binder still owns classifier binding.
+        // Local expansion selects from immutable, unexpanded definitions.
         foreach (var source in captured) LocalCallableOwnership.AnchorShared(source);
         InlineBirStash.Reset();
-        InlineBirStash.Stash(captured, origins?.TracksInlineBodies == true);
+        InlineBirStash.Current.Index(captured, origins?.TracksInlineBodies == true);
         var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
@@ -824,6 +821,9 @@ sealed class Pipeline
                 companionExtensionBindings, requireCompleteDefaults: appBuild, inlineOwners, NextSpliceIdentity, origins);
             if (!referenceBuild) aliasConstructorDelegations.ApplySpliced(source);
         }
+        // Publish what this module consumed. A nested expansion must not
+        // carry a dependency's implementation-only frame into a later build.
+        InlineBirStash.Current.Publish(captured);
         var isValueFqn = sourceIsValue;
         var scalarProjection = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValueFqn);
         // Expansion is complete module-wide. Consume lexical declarations and

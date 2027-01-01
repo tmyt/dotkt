@@ -190,7 +190,7 @@ static partial class SuspendColdLowering
         {
             variable.Type = BirGraphValue.CopyType(VarType(variable)); variable.Init = OptionalField<IBirExpression>.Of(value);
             variable.Role = default; variable.Outer = default; variable.JoinNullBranch = default; variable.SuspendFnTypePre = default;
-            if (!variable._callEvalTemporary.OrDefault()) variable._callEvalTemporary = default;
+            if (!variable.BoundValue.OrDefault()) variable.BoundValue = default;
             return variable;
         }
 
@@ -207,7 +207,7 @@ static partial class SuspendColdLowering
                     if (HasFieldStorage(variable.Binding.OrDefault()))
                     {
                         var store = SetField(variable.Binding.Value, value);
-                        if (variable._callEvalTemporary.OrDefault()) store._callEvalTemporary = true;
+                        if (variable.BoundValue.OrDefault()) store.BoundValue = true;
                         output.Add(store);
                     }
                     else output.Add(LocalVar(variable, value));

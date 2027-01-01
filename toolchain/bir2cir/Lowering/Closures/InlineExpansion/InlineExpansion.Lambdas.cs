@@ -144,7 +144,7 @@ sealed partial class InlineExpansion
         {
             var parameter = parameters[index];
             var temporary = Spliced(new BirVariable {
-                Name = prefix + parameter.Name.OrDefault(), Type = parameter.Type, _callEvalTemporary = true,
+                Name = prefix + parameter.Name.OrDefault(), Type = parameter.Type, BoundValue = true,
                 Init = OptionalField<IBirExpression>.Of(index < arguments.Count
                     ? Copy(arguments[index]) ?? UnitConst() : UnitConst()),
             });

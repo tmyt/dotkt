@@ -36,7 +36,7 @@ static partial class CallEvalLowering
 {
     // A compiler value binding (including a spliced lambda parameter) is initialized once; unlike a user variable
     // it cannot subsequently acquire a wider value.
-    internal const string ValueTemporaryKey = "_callEvalTemporary";
+    internal const string ValueTemporaryKey = "boundValue";
 
     // Decide which bindings become temporaries without inspecting the physical storage they will use.
 

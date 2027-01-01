@@ -87,6 +87,8 @@ class CallbackOwner {
 }
 
 inline fun <reified T> matches(value: Any?): Boolean = value is T
+inline fun <reified T : System.IO.Stream> matchesStream(value: Any?): Boolean = value is T
+inline fun <reified T : System.IO.Stream> deferredStreamTest(value: Any?): () -> Boolean = { matchesStream<T>(value) }
 inline fun <reified T : Number> numeric(value: T): T = value
 inline fun <reified E : Enum<E>> parse(name: String): E = enumValueOf<E>(name)
 class ReifiedHost {
@@ -314,15 +316,30 @@ interface Tagged : IntSlot
 class CopyBox<E> { fun copy(a: Array<E>) { a[0] = a[1] } }
 inline fun <reified T> passQueue(q: System.Collections.Generic.Queue<CopyBox<T>>) = q
 inline fun <reified T> qualified(value: T & Any) = arrayOf(value)
+inline fun <reified T> initialized(size: Int, element: (Int) -> T) = Array<T>(size) { element(it) }
 fun <T> readQualified(values: Array<T & Any>): Any? = values[0]
 fun <T> readPlain(values: Array<T>): Any? = values[0]
 // The nullable result must not hide a missing element check behind a return guard.
-inline fun <reified T> readAfterEdit(value: T & Any, noinline edit: (Any) -> Unit): Any? {
+inline fun <reified T> readAfterEdit(value: T & Any, iterate: Boolean, noinline edit: (Any) -> Unit): Any? {
     val values = arrayOf(value)
+    var reads = 0
+    check(values[reads++] == value && reads == 1)
     edit(values)
-    return values[0]
+    if (!iterate) return values[0]
+    for (element in values) return element
+    return null
 }
 fun readUnknown(values: Array<*>): Any? = values[0]
+inline fun <reified T, U : T> widenVector(values: Array<U>): Array<out T> = values
+private inline fun <reified T> emptyAfter(block: () -> Unit): Any { block(); return emptyArray<T>() }
+@OptIn(ExperimentalUnsignedTypes::class)
+fun privateUnsignedVector(): Any {
+    var calls = 0
+    val callback: () -> Unit = { calls++ }
+    val values = emptyAfter<UIntArray>(callback)
+    check(calls == 1)
+    return values
+}
 inline fun <reified T> typed(noinline callback: ((Int) -> String)?): ((Int) -> String)? = callback
 inline fun supplied(get: () -> Int): Int = get() + 1
 inline fun via(block: () -> Unit): String {
@@ -463,9 +480,14 @@ fun main() {
     val callback: () -> Unit = {}
     val live = refprobe.collectMaybe(42, callback)
     println("live:" + if (live is Array<*>) live[0] else live)
+    check(refprobe.deferredStreamTest<System.IO.MemoryStream>(System.IO.MemoryStream())())
+    check(!refprobe.deferredStreamTest<System.IO.MemoryStream>("not a stream")())
     check((refprobe.qualified<Int?>(42) as System.Object).GetType() == (arrayOf(42) as System.Object).GetType())
     val expanded = refprobe.collectMaybe(42) {} as Array<*>
     check(expanded[0] == 42 && expanded[1] == null)
+    var nextIndex = 0
+    val initialized = refprobe.initialized(2) { i -> check(i == nextIndex++); i + 1 }
+    check(nextIndex == 2 && initialized[0] == 1 && initialized[1] == 2)
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
@@ -601,14 +623,23 @@ try {
     ApiKt.readQualified(nullableValues);
     throw new Exception("A null written after publication escaped through a T & Any read.");
 } catch (NullReferenceException) { }
-try {
-    ApiKt.readAfterEdit<int?>(42, xs => ((int?[])xs)[0] = null);
-    throw new Exception("A null written by a CLR alias escaped through a T & Any read.");
-} catch (NullReferenceException) { }
+foreach (bool iterate in new[] { false, true }) {
+    if (!Equals(ApiKt.readAfterEdit<int?>(42, iterate, xs => ((int?[])xs)[0] = 43), 43))
+        throw new Exception("A Kotlin read did not observe the CLR alias write.");
+    try {
+        ApiKt.readAfterEdit<int?>(42, iterate, xs => ((int?[])xs)[0] = null);
+        throw new Exception("A null written by a CLR alias escaped through a T & Any read.");
+    } catch (NullReferenceException) { }
+}
 try {
     ApiKt.qualified<string>(null!);
     throw new Exception("The CLR entry accepted null in a T & Any parameter.");
 } catch (ArgumentNullException e) when (e.ParamName == "value") { }
+var nativeInts = new[] { 42 };
+if (!ReferenceEquals(ApiKt.widenVector<object, int>(nativeInts), nativeInts))
+    throw new Exception("Widening a Kotlin array view changed its CLR vector.");
+if (ApiKt.privateUnsignedVector() is not uint[][] { Length: 0 })
+    throw new Exception("A private inline callback lost the nested unsigned array type.");
 if (ApiKt.parse<DayOfWeek>("Monday") != DayOfWeek.Monday || ApiKt.numeric(42) != 42)
     throw new Exception("A valid bounded argument did not reach the Kotlin body.");
 try {

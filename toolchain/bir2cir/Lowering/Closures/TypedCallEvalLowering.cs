@@ -170,7 +170,7 @@ static class TypedCallEvalLowering
                 : Graph(binding.Expr.Value).CallBindingTypeHint ?? declared;
             var temporary = new BirVariable {
                 Type = valueType is null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(valueType),
-                Init = Field(value), _callEvalTemporary = true, Role = binding.Role,
+                Init = Field(value), BoundValue = true, Role = binding.Role,
             };
             statements.Add(temporary);
             var read = new BirLocal { Binding = temporary.Binding };

@@ -175,9 +175,10 @@
   "birTry": {"op": "try", "fields": {"type": "type", "body": "[birStatementNode]", "catches": "[birCatch]", "finally": "[birStatementNode]"}},
   "birUnaryOperation": {"op": "unaryOp", "fields": {"op": "string", "e": "birExpressionNode"}},
   "birValueBlock": {"op": "valueBlock", "fields": {"joinNullBranch": "bool", "transparentScope": "bool", "type": "type", "stmts": "[birStatementNode]", "result": "birExpressionNode"}},
-  "birVariable": {"op": "var", "fields": {"binding": "birLocalBinding", "name": "string", "type": "type", "init": "birExpressionNode", "joinNullBranch": "bool", "outer": "bool", "suspendFnTypePre": "frozen-type"}},
+  "birVariable": {"op": "var", "fields": {"boundValue": "bool", "binding": "birLocalBinding", "name": "string", "type": "type", "init": "birExpressionNode", "joinNullBranch": "bool", "outer": "bool", "suspendFnTypePre": "frozen-type"}},
   "capturedGenericArgument": {"fields": {"argument": "int", "ownerPositions": "[int]", "appliedPositions": "[int]"}},
   "cirConvertNode": {"op": "conv", "fields": {"to": "type", "e": "birExpressionNode"}},
+  "cirWhile": {"op": "while", "fields": {"cond": "birExpressionNode", "body": "[birStatementNode]"}},
   "memberRef": {"fields": {"kind": "string", "assembly": "string", "declaringType": "type", "name": "string", "genericArity": "int", "callingConvention": "string", "parameterTypes": "[type]", "returnType": "type"}},
   "typeParam": {"fields": {"name": "string", "reified": "bool", "variance": "string", "attrs": "[birAttribute]", "constraints": "[type]", "erasedInnerConstraints": "[type]", "specialConstraints": "[string]"}}
 }
