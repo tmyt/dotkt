@@ -110,14 +110,16 @@ if field.get("type") != nullable_slot:
 field_logical = list(slot_payloads([(field, "attrs", "Field")], sys.argv[2], role="erased").values())
 if field_logical != [{"t": "nullable", "of": {"t": "tv", "scope": "type", "i": 0}}]:
     raise SystemExit(f"native field lost its logical T? metadata: {field_logical!r}")
-field_carrier = {"t": "fqn", "name": "InlinePrivateNullableField$star"}
-field_bridges = [method for method in field_owner["methods"]
-                 if any(slot.get("owner") == field_carrier and slot.get("params") == []
-                        and slot.get("ret") == {"t": "fqn", "name": "System.Object"}
-                        for slot in method.get("clrInterfaceImpls", []))]
+field_bridges = [(method, slot) for method in field_owner["methods"]
+                 for slot in method.get("clrInterfaceImpls", [])
+                 if slot.get("params") == [] and slot.get("ret") == {"t": "fqn", "name": "System.Object"}]
 if len(field_bridges) != 1:
     raise SystemExit(f"native field lost its ordinary value getter bridge: {field_bridges!r}")
-bridge = field_bridges[0]
+bridge, getter = field_bridges[0]
+field_carrier = getter["owner"]
+view, = (owner for owner in root["types"] if owner["name"] == field_carrier["name"])
+if field_carrier not in field_owner["interfaces"] or view.get("vis") != "internal":
+    raise SystemExit("the private field must use an assembly-local view")
 boxed_reads = [node for node in objects(bridge["body"])
                if node.get("k") == "cast" and node.get("type") == {"t": "fqn", "name": "System.Object"}
                and node.get("e", {}).get("k") == "callInstance" and node["e"].get("ret") == nullable_slot]
@@ -127,7 +129,7 @@ field_loads = [
     node
     for node in objects(root)
     if node.get("k") == "callInstance" and node.get("ownerType") == field_carrier
-    and node.get("method") == bridge["name"] and node.get("sig") == []
+    and node.get("localMethodDefinitionSlot") == getter["localMethodDefinitionSlot"] and node.get("sig") == []
     and node.get("ret") == {"t": "fqn", "name": "System.Object"}
 ]
 field_casts = [

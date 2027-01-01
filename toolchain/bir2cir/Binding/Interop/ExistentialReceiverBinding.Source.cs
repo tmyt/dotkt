@@ -7,10 +7,13 @@ static partial class ExistentialReceiverBinding
     internal static Index Collect(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> sourceDeclarations = null,
         IReadOnlyDictionary<string, SupertypeGraph.Def> sourceHierarchy = null,
-        IReadOnlyDictionary<MethodDefinitionIdentity, ReferenceMetadataIndex.MetadataMethodSlot[]> nativeAccessors = null)
+        IReadOnlyDictionary<MethodDefinitionIdentity, ReferenceMetadataIndex.MetadataMethodSlot[]> nativeAccessors = null,
+        IReadOnlyDictionary<MethodDefinitionIdentity, FBoundStarProjectionErasure.PrivateAccessSlot> privateAccess = null)
     {
         var index = new Index { SourceHierarchy = sourceHierarchy ?? SupertypeGraph.CollectSource(roots) };
         if (sourceDeclarations != null) index.SourceDeclarations = sourceDeclarations;
+        var privateOwners = privateAccess?.Values.Select(access => access.AccessOwner.Name).ToHashSet(StringComparer.Ordinal);
+        var privateCarriers = privateAccess?.Values.Select(access => access.Carrier).ToHashSet(StringComparer.Ordinal);
         foreach (var root in roots)
             foreach (var owner in root.Types.OrEmpty())
             {
@@ -22,8 +25,12 @@ static partial class ExistentialReceiverBinding
                     BirInterfaceDefinition declaration => declaration.KotlinType.OrDefault(),
                     _ => null,
                 };
-                if (!owner.Generated.OrDefault() || source is not TypeNode.Fqn { Args: { Length: > 0 } arguments } semantic
-                    || !arguments.All(argument => argument is TypeNode.Star) || !owner.Methods.HasValue) continue;
+                var semantic = source is TypeNode.Fqn { Args: { Length: > 0 } arguments } classifier
+                    && arguments.All(argument => argument is TypeNode.Star) ? classifier : null;
+                if (privateCarriers?.Contains(name) == true)
+                    index.Bases[name] = owner.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().ToArray();
+                if (!owner.Generated.OrDefault() || !owner.Methods.HasValue
+                    || semantic == null && privateOwners?.Contains(name) != true) continue;
                 var members = new List<Member>();
                 foreach (var method in owner.Methods.Value)
                 {
@@ -31,14 +38,22 @@ static partial class ExistentialReceiverBinding
                     var property = KotlinPropertyAccessors.TryIdentity(method, out var propertyName, out var accessor);
                     var identity = method.DeclarationId.OrDefault();
                     var definition = RuntimeMethodDefinitions.IdentityOf(method);
-                    members.Add(new(method.Name.Value, property ? propertyName : method.ExistentialSourceMember.OrDefault() ?? method.Name.Value,
+                    var member = new Member(method.Name.Value, property ? propertyName : method.ExistentialSourceMember.OrDefault() ?? method.Name.Value,
                         property ? accessor : null, method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault())
                             .Where(type => type != null).Select(BirGraphValue.CopyType).ToArray(),
                         BirGraphValue.CopyType(method.Ret.OrDefault()), method.TypeParams.OrEmpty().Length, identity,
                         method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
                         identity == null ? null : index.SourceDeclarations.GetValueOrDefault(identity),
-                        definition, nativeAccessors?.GetValueOrDefault(definition)));
+                        definition, nativeAccessors?.GetValueOrDefault(definition));
+                    if (semantic != null) members.Add(member);
+                    if (privateAccess?.GetValueOrDefault(definition) is { } access && access.AccessOwner.Name == name)
+                    {
+                        if (!index.PrivateMembers.TryGetValue(access.Carrier, out var privateMembers))
+                            index.PrivateMembers.Add(access.Carrier, privateMembers = new());
+                        privateMembers.Add(new(access, member));
+                    }
                 }
+                if (semantic == null) continue;
                 index.Members[name] = members;
                 index.SemanticOwnerByPhysical[name] = semantic;
                 index.Bases[name] = owner.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().ToArray();
@@ -129,9 +144,9 @@ static partial class ExistentialReceiverBinding
             node is BirCallInstance ? method : null, prop, out var propertyName, out var accessor);
         if (!property && node is BirPropertyGet or BirPropertySet) return node;
         var authoredOwner = owner as TypeNode.Fqn;
-        bool IsCarrier(TypeNode.Fqn type) =>
-            (type.DeclarationAssembly == null && index.SemanticOwnerByPhysical.ContainsKey(type.Name))
-            || refs.IsExistentialPhysicalOwner(type);
+        bool IsLocalCarrier(TypeNode.Fqn type) => type.DeclarationAssembly == null
+            && (index.SemanticOwnerByPhysical.ContainsKey(type.Name) || index.PrivateMembers.ContainsKey(type.Name));
+        bool IsCarrier(TypeNode.Fqn type) => IsLocalCarrier(type) || refs.IsExistentialPhysicalOwner(type);
         var physicalReceiver = authoredOwner != null && IsCarrier(authoredOwner)
             ? authoredOwner : SourceReceiverType(receiver as BirGraphValue, locals, index) as TypeNode.Fqn;
         if (physicalReceiver == null || !IsCarrier(physicalReceiver)) return node;
@@ -151,10 +166,10 @@ static partial class ExistentialReceiverBinding
         SlotSelection Select(string identity, TypeNode.Fqn selectedSourceOwner = null) =>
             SelectSlot(index, refs, physicalReceiver, authoredOwner, property ? propertyName : method,
                 accessor, count, methodArguments.Length, identity,
-                authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null, selectedSourceOwner, nativeAccessor);
+                authoredOwner == physicalReceiver ? node.LocalMethodDefinition : null, selectedSourceOwner, nativeAccessor,
+                node.LocalMethodDefinition);
         var selectedId = FBoundStarProjectionErasure.SelectedSourceDeclaration(node);
-        var referencedReceiver = physicalReceiver.DeclarationAssembly != null
-            || !index.SemanticOwnerByPhysical.ContainsKey(physicalReceiver.Name);
+        var referencedReceiver = !IsLocalCarrier(physicalReceiver);
         var inherited = !node.DeclarationIdentityFact.HasValue && node.LocalMethodDefinition == null && node is BirCallInstance callWithEdges
             ? SelectedInheritedReferenceTargets(callWithEdges.Overrides.OrEmpty(), referencedReceiver ? refs : null)
                 .Where(target => selectedId == null || target.Identity == selectedId).Distinct().ToArray() : [];

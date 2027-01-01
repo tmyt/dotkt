@@ -158,6 +158,7 @@ sealed record SourceDeclarationSignature(IReadOnlyList<TypeNode> Parameters, Typ
 sealed class SourceDeclarationSignatures
 {
     readonly Dictionary<string, SourceDeclarationSignature> signatures = new(StringComparer.Ordinal);
+    internal PublishedCallableShapes Overloads { get; } = new();
 
     internal bool TryGetValue(string identity, out SourceDeclarationSignature signature) =>
         signatures.TryGetValue(identity, out signature);
@@ -180,7 +181,7 @@ sealed class SourceDeclarationSignatures
             frame.OrEmpty().Select(parameter => parameter.SlotBinderOrigin).ToArray();
 
         OptionalField<BirFunctionDeclaration[]> Methods(OptionalField<BirFunctionDeclaration[]> methods,
-            SlotBinderOrigin[] ownerFrame) =>
+            SlotBinderOrigin[] ownerFrame = null) =>
             !methods.HasValue ? methods : methods.Value.Select(method => {
                 if (method.DeclarationId.OrDefault() is not string id) return method;
                 if (!method.Params.HasValue || !method.Ret.HasValue)
@@ -195,7 +196,7 @@ sealed class SourceDeclarationSignatures
                 // The selected declaration owns its occurrences, irrespective
                 // of who authored it. Independent clones lose these proofs.
                 var methodFrame = MarkFrame(method.TypeParams);
-                var origin = new SlotDeclarationOrigin(id, ownerFrame, Origins(methodFrame));
+                var origin = new SlotDeclarationOrigin(id, ownerFrame ?? [], Origins(methodFrame));
                 return method with {
                     DeclarationSourceName = method.Name,
                     TypeParams = methodFrame,
@@ -228,7 +229,7 @@ sealed class SourceDeclarationSignatures
             };
         }
         return roots.Select(root => root with {
-            Methods = Methods(root.Methods, []),
+            Methods = Methods(root.Methods),
             Types = root.Types.HasValue ? root.Types.Value.Select(Owner).ToArray() : root.Types,
         }).ToArray();
     }

@@ -9,12 +9,6 @@
 # erasure as `Pair<object, String>`, while the call site (which kotc emitted with `A` already substituted) says the
 # result is `Int?`. Pair's declaration-site variance now projects the receiver to its existential interface;
 # the referenced physical getter returns object, and the use-site nullable result still needs explicit projection.
-+"ownerType":{"t":"fqn","name":"kotlin.Pair$star","assembly":"DotKt.Stdlib"}
-?any(.[] | .. | objects; ir_matches({"method":"get_first","sig":[],"ret":{"t":"fqn","name":"System.Object"}}))
-# The value still reaches its declared `Int?` slot, and it reaches it through an explicit narrowing — ilemit's
-# `unbox.any` — rather than as a silently mistyped stack slot.
-+"k":"cast","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}}
-# The defect this document exists to catch: keeping the call site's SUBSTITUTED return. That is what the call said
-# before the referenced declaration was consulted, and it is not what the producer's member returns — at a value
-# instantiation the two are unrelated CLR types and the mismatch is a memory-corrupting unbox, not a mistype.
-?(any(.[] | .. | objects; ir_matches({"method":"get_first","sig":[],"ret":{"t":"nullable"}})) | not)
+# Check the scoped MemberRef on the very call that feeds the explicit Int? projection. The physical return
+# cannot be the caller's already-substituted Int?, and the receiver must still be the original argument.
+?{"t":"fqn","name":"kotlin.Pair$star"} as $carrier | ($carrier + {"assembly":"DotKt.Stdlib"}) as $owner | {"t":"fqn","name":"System.Object"} as $result | {"t":"nullable","of":{"t":"fqn","name":"System.Int32"}} as $nullable | any(.[] | select(.fileClass=="NullableTvReferencedProbeKt") | .methods[]; .name=="probe" and (.params[0].type | ir_matches($carrier)) and any(.body[]; ir_matches({"k":"var","type":$nullable,"init":{"k":"cast","type":$nullable}}) and (.init.e | ir_matches({"k":"callInstance","virtual":true,"ownerType":$owner,"recv":{"k":"cast","type":$owner,"e":ir_arg(0)},"sig":[],"args":[],"ret":$result,"memberRef":{"kind":"method","assembly":"DotKt.Stdlib","declaringType":$carrier,"genericArity":0,"callingConvention":"instance","parameterTypes":[],"returnType":$result}}) and (.memberRef.name | type=="string" and length>0) and .method==.memberRef.name)))

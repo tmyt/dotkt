@@ -181,7 +181,7 @@ static partial class KotlinGenericScalarSlots
             var parameters = constructor.Params.OrEmpty();
             var scalar = parameters.Select(parameter => parameter.Type.OrDefault()).OfType<TypeNode.Tv>().ToArray();
             if (scalar.Length == 0) continue;
-            if (!constructor.DeclarationId.HasValue || !constructor.Body.HasValue || constructor.VersionOverload.OrDefault()
+            if (!constructor.DeclarationId.HasValue || !constructor.Body.HasValue || constructor.VersionOverload.HasValue
                 || constructor.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs)
                     || IsExactPlatformAttribute(attr, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", refs))
                 || scalar.Any(slot => !CanEraseOwnerScalar(slot, binders))
