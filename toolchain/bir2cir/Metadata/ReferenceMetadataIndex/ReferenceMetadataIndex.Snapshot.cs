@@ -19,7 +19,7 @@ sealed partial class ReferenceMetadataIndex
         internal readonly NativeSignatureReader NativeSignatures;
         internal readonly NativeSignatureReader LinkSignatures;
         internal readonly BirTargetRuntime TargetRuntime;
-        internal readonly StdlibDefinitionScope StdlibDefinitions;
+        internal readonly DefinitionImports DefinitionImports;
 
         // Canonical spelling -> every exact TypeDef any reference registered under it. Only the unscoped entry point
         // reads it, and a spelling never selects one of its rows on its own.
@@ -67,7 +67,7 @@ sealed partial class ReferenceMetadataIndex
         internal Snapshot(List<ReferenceAssembly> assemblies, ManagedReferenceCatalog compileRefs,
             NativeSignatureReader nativeSignatures = null, bool metadataBuild = false, bool runtimeStdlibBuild = false,
             ReferenceMetadataUniverse universe = null, BirTargetRuntime targetRuntime = null,
-            StdlibDefinitionScope stdlibDefinitions = null)
+            DefinitionImports imports = null)
         {
             NativeSignatures = nativeSignatures ?? new NativeSignatureReader();
             Assemblies = assemblies;
@@ -77,7 +77,7 @@ sealed partial class ReferenceMetadataIndex
             MetadataBuild = metadataBuild;
             RuntimeStdlibBuild = runtimeStdlibBuild;
             Universe = universe ?? new ReferenceMetadataUniverse(compileRefs);
-            StdlibDefinitions = stdlibDefinitions;
+            DefinitionImports = imports;
             TargetRuntime = targetRuntime;
             LinkSignatures = new NativeSignatureReader(nominal: LinkSignatureNominal);
             ExecutablePayloads = new ReferenceExecutablePayloads(assemblies.Select(assembly =>

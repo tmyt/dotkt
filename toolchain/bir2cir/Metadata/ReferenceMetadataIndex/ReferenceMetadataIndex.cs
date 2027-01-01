@@ -681,7 +681,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var constructor = SelectedReferenceConstructor(owner, identity);
         var row = (constructor.Module, constructor.MetadataToken);
         if (!_aliasConstructorAdapters.TryGetValue(row, out var adapter))
-            _aliasConstructorAdapters.Add(row, adapter = ReferenceMetadataReader.AliasConstructorAdapterOf(constructor, StdlibDefinitions));
+            _aliasConstructorAdapters.Add(row, adapter = ReferenceMetadataReader.AliasConstructorAdapterOf(constructor, DefinitionImports));
         return adapter;
     }
 
@@ -789,12 +789,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal static bool IsFoundationalValuePrimitive(string name) => ValueTypePrimitiveFqns.Contains(name);
 
     internal TargetRuntimeCapabilities RuntimeCapabilities { get; }
-    internal StdlibDefinitionScope StdlibDefinitions => _snapshot.StdlibDefinitions;
+    internal DefinitionImports DefinitionImports => _snapshot.DefinitionImports;
 
     internal bool TrySelectedStdlibDefinitionKey(string id, out StdlibDefinitionKey key)
     {
         key = default;
-        return StdlibDefinitions?.TryGetKey(id, out key) == true;
+        return DefinitionImports?.Stdlib?.TryGetKey(id, out key) == true;
     }
 
     internal StdlibDefinitionKey SelectedStdlibDefinitionKey(string id) =>
@@ -922,7 +922,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var declaration = identity != null
             ? SelectConstructorDeclaration(MetadataDeclaredMembers.Constructors(type).Where(value => !value.IsStatic), identity)
             : SelectedNativeConstructor(type, nativeKey);
-        return CallableDefaultsOf(declaration, _snapshot.Universe.CoreType, type => SelectedRowTypeNode(type, this), StdlibDefinitions);
+        return CallableDefaultsOf(declaration, _snapshot.Universe.CoreType, type => SelectedRowTypeNode(type, this), DefinitionImports);
     }
 
     internal Dictionary<int, IBirExpression> DefaultValuesForInheritedKotlinMethod(TypeNode.Fqn owner, string identity)
@@ -930,7 +930,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (owner?.DeclarationAssembly == null)
             throw new InvalidOperationException($"Inherited Kotlin default has no selected declaring assembly for '{owner?.Name}'");
         var declaration = SelectMethodDeclaration(ResolveSelectedType(owner), identity);
-        return CallableDefaultsOf(declaration, _snapshot.Universe.CoreType, type => SelectedRowTypeNode(type, this), StdlibDefinitions);
+        return CallableDefaultsOf(declaration, _snapshot.Universe.CoreType, type => SelectedRowTypeNode(type, this), DefinitionImports);
     }
 
     internal Dictionary<int, IBirExpression> DefaultValuesForNativeMethod(
@@ -946,7 +946,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         parameterNames = declaration.GetParameters()
             .Select(parameter => string.IsNullOrEmpty(parameter.Name) ? $"arg{parameter.Position}" : parameter.Name)
             .ToArray();
-        return CallableDefaultsOf(declaration, _snapshot.Universe.CoreType, type => SelectedRowTypeNode(type, this), StdlibDefinitions);
+        return CallableDefaultsOf(declaration, _snapshot.Universe.CoreType, type => SelectedRowTypeNode(type, this), DefinitionImports);
     }
 
     // A PE row token identifies a MethodDef only in its defining module.
@@ -2075,6 +2075,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             : reader.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType();
         var owner = PhysicalTypeDefinition(module, reader, ownerHandle);
         IEnumerable<MemberInfo> declarations = memberType switch {
+            MemberTypes.All when handle.Kind == HandleKind.FieldDefinition => owner.GetFields(MemberProbeFlags),
+            MemberTypes.All => owner.GetConstructors(MemberProbeFlags).Cast<MethodBase>().Concat(owner.GetMethods(MemberProbeFlags)),
             MemberTypes.Field => owner.GetFields(MemberProbeFlags),
             MemberTypes.Constructor => owner.GetConstructors(MemberProbeFlags),
             _ => owner.GetMethods(MemberProbeFlags),
@@ -4212,20 +4214,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return new Snapshot(assemblies, catalog, metadataBuild: metadataBuild,
                 runtimeStdlibBuild: runtimeStdlibBuild, targetRuntime: targetRuntime);
         using var mlc = catalog.CreateMetadataLoadContext();
-        var stdlibDefinitions = catalog.CompileStdlibName is { } stdlibName
+        var stdlib = catalog.CompileStdlibName is { } stdlibName
             && ManagedReferenceCatalog.PhysicalAssemblyName(stdlibName) != stdlibName
             && catalog.TryGet(new AssemblyName(stdlibName), out var stdlibEntry)
                 ? new StdlibDefinitionScope(stdlibEntry.Path,
                     mlc.LoadFromAssemblyPath(stdlibEntry.Path).ManifestModule.ModuleVersionId)
                 : null;
+        var universe = new ReferenceMetadataUniverse(catalog, diagnostic);
+        var imports = new DefinitionImports(stdlib, new PublishedMemberResolver(universe));
         // Each scanned row names a referenced TypeDef by the assembly a consumer links it through.
         var scan = new ReferenceMetadataReader.ScanScope(mlc.CoreAssembly,
             name => LinkAssemblyName(catalog, metadataBuild, name), catalog.CompileStdlibName,
             traceSuspends ? message => diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Trace, message)) : null,
-            stdlibDefinitions);
+            imports);
         // A native signature already states its nominal scopes. Resolve forwarders only from that scope and keep
         // the defining TypeDef; a reference beside the core assembly does not become unscoped vocabulary.
-        var universe = new ReferenceMetadataUniverse(catalog, diagnostic);
         var nativeSignatures = new NativeSignatureReader(nominal: (scope, name) =>
         {
             if (scope.StartsWith("module:", StringComparison.Ordinal)) return new TypeNode.Fqn(name);
@@ -4255,7 +4258,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             }
 
             return new Snapshot(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild,
-                universe, targetRuntime, stdlibDefinitions);
+                universe, targetRuntime, imports);
         }
         catch { universe.Dispose(); throw; }
     }
