@@ -10,6 +10,7 @@ static partial class DeclarationSignatureIdentity
         ArgumentNullException.ThrowIfNull(retireTypes);
         var usedMarkers = new HashSet<string>(StringComparer.Ordinal);
         var localSlots = new Dictionary<MethodDefinitionIdentity, TypeNode[]>();
+        var localDeclarationSlots = new Dictionary<string, TypeNode[]>(StringComparer.Ordinal);
         var adapters = new List<BirFunctionDeclaration>();
         void Parameters(BirParameter[] parameters, TypeNode[] selected)
         {
@@ -47,8 +48,14 @@ static partial class DeclarationSignatureIdentity
                 switch (node)
                 {
                     case BirFunctionDeclaration declaration when declaration.Params.HasValue:
-                        if (declaration.LocalMethodDefinition is { } local) localSlots.Add(local, types);
-                        declaration.DeclarationSignatureAllocation = true; Parameters(declaration.Params.Value, types); break;
+                        declaration.DeclarationSignatureAllocation = true;
+                        Parameters(declaration.Params.Value, types);
+                        // The collision plan does not own modifier order on the
+                        // live MethodDef. Include its pending callback modifier.
+                        var signature = declaration.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+                        if (declaration.LocalMethodDefinition is { } local) localSlots.Add(local, signature);
+                        localDeclarationSlots.Add(id, signature);
+                        break;
                     case BirConstructor declaration when declaration.Params.HasValue:
                         Parameters(declaration.Params.Value, types); break;
                     case BirCallStatic call: call.CalleeParams = CopyTypes(types); break;
@@ -91,7 +98,7 @@ static partial class DeclarationSignatureIdentity
             // belong to the runtime image, with no Kotlin declaration in
             // the compile-time catalog. Its modifiers still define the ABI.
             var signature = edge.LocalMethodDefinition is { } local ? localSlots.GetValueOrDefault(local)
-                : edge.LocalOverrideTarget is { } id ? plan.Parameters.GetValueOrDefault(id)
+                : edge.LocalOverrideTarget is { } id ? localDeclarationSlots.GetValueOrDefault(id)
                 : edge.SelectedReferenceMethod is { } selected ? refs?.EmittedMethodSignature(selected).Parameters : null;
             if (signature == null || !signature.Any(t => t is TypeNode.Mod)) continue;
             var arguments = ((TypeNode.Fqn)edge.Owner.Value).Args ?? [];

@@ -100,6 +100,39 @@ static partial class DeclarationSignatureIdentity
             is TypeNode.Mod { M: TypeNode.Fn, Of: TypeNode.Mod { M: TypeNode.Fqn, Of: TypeNode.Fqn } },
             "bound projection duplicated a function signature discriminator");
 
+        // The plan's allocation marker surrounds the callback marker on the
+        // collision graph. The live selected MethodDef has the opposite order.
+        var callback = FunctionSignatureIdentity.DeclarationType(function);
+        var plannedCallback = new TypeNode.Mod(false, boundMarker, new TypeNode.Mod(false, callback, obj));
+        var liveCallback = new TypeNode.Mod(false, callback, new TypeNode.Mod(false, boundMarker, obj));
+        var callbackSlot = Method("callback-slot", obj) with { Virtual = true, Abstract = true };
+        callbackSlot.Params.Value[0].FunctionSignatureType = function;
+        var linked = RuntimeMethodDefinitions.IdentityOf(callbackSlot);
+        var callbackContract = new BirInterfaceDefinition { Kind = "interface", Name = "CallbackContract", Methods = new[] { callbackSlot } };
+        var callbackOwners = new List<IBirTypeDeclaration> { callbackContract };
+        foreach (var useHandle in new[] { true, false })
+        {
+            var slot = new BirMethodImpl {
+                Owner = new TypeNode.Fqn("CallbackContract"), Member = "keep", Arity = 0,
+                Params = new TypeNode[] { obj }, Ret = nothing,
+                LocalMethodDefinition = useHandle ? linked : null,
+                LocalOverrideTarget = useHandle ? null : "callback-slot",
+            };
+            var bridge = Method(useHandle ? "linked-adapter" : "id-adapter", obj) with {
+                PhysicalSlotBridge = true, Virtual = true, ClrInterfaceImpls = new[] { slot },
+            };
+            callbackOwners.Add(new BirClassDefinition { Kind = "class", Name = bridge.DeclarationId.Value,
+                Interfaces = new[] { slot.Owner.Value }, Methods = new[] { bridge } });
+        }
+        ApplyPrivate(new BirFileDeclaration { FileClass = "CallbackOrder", Types = callbackOwners.ToArray() },
+            new SignatureAllocationPlan(new Dictionary<string, TypeNode[]> { ["callback-slot"] = [plannedCallback] }));
+        Require(FunctionSignatureIdentity.SignatureType(callbackSlot.Params.Value[0]) == liveCallback
+            && callbackOwners.Skip(1).All(owner => {
+                var bridge = owner.Methods.Value.Single();
+                return bridge.Params.Value[0].Type.Value == liveCallback
+                    && bridge.ClrInterfaceImpls.Value[0].Params.Value[0] == liveCallback;
+            }), "a forwarding MethodImpl used planned instead of selected callback modifier order");
+
         // Nominal aliases have equal value ABI but keep their independent source
         // discriminator. The actual body and operand records must not be cloned.
         var left = Method("first", new TypeNode.Fqn("Logical.Left"));
