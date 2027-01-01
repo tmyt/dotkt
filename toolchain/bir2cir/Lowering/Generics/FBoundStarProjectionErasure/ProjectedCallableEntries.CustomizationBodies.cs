@@ -6,7 +6,7 @@ sealed partial class ProjectedCallableEntries
 {
     void WriteCustomizationBodies(IBirTypeDeclaration owner, BirFunctionDeclaration projected,
         BirFunctionDeclaration core, BirFunctionDeclaration typed,
-        BirFunctionDeclaration body, TypeNode[] material, HashSet<string> localTypes)
+        BirFunctionDeclaration body, TypeNode[] material, HashSet<string> localTypes, BirMethodImpl slot = null)
     {
         if (referenceBuild)
         {
@@ -24,9 +24,12 @@ sealed partial class ProjectedCallableEntries
             method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         static TypeNode ValueType(BirParameter parameter) => SignatureValueTypes.Of(parameter.Type.Value);
         static BirLocal Read(BirParameter parameter) => new() { Binding = parameter.Binding };
-        static IBirStatement[] Return(IBirExpression value) => [new BirReturn { Value = OptionalField<IBirExpression>.Of(value) }];
+        static IBirStatement[] Finish(IBirExpression value, TypeNode result) => SignatureValueTypes.IsVoid(result)
+            ? [new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(value) }, new BirReturn()]
+            : [new BirReturn { Value = OptionalField<IBirExpression>.Of(value) }];
         static IBirExpression Convert(IBirExpression value, TypeNode from, TypeNode to) =>
-            from == to ? value : new BirCast { Type = to, E = OptionalField<IBirExpression>.Of(value) };
+            from == to || SignatureValueTypes.IsVoid(from) && SignatureValueTypes.IsVoid(to) ? value
+                : new BirCast { Type = to, E = OptionalField<IBirExpression>.Of(value) };
         BirCallInstance Call(BirFunctionDeclaration target, TypeNode[] types, IBirExpression[] arguments, bool dispatch) =>
             ClrMemberResolution.SelectedPhysicalInstanceCall(ownerType, target, new BirThis(), arguments,
                 Signature(target), Close(target.Ret.Value, types)) with {
@@ -43,10 +46,10 @@ sealed partial class ProjectedCallableEntries
         {
             var implementation = coreParameters[^1];
             var delegateType = (TypeNode.Fqn)ValueType(implementation);
-            core.Body = Return(new BirDelegateInvoke {
+            core.Body = Finish(new BirDelegateInvoke {
                 FuncType = delegateType, InvokeRef = DelegateMember(delegateType, constructor: false),
                 Recv = Read(implementation), Args = coreParameters[..^1].Select(parameter => (IBirExpression)Read(parameter)).ToArray(),
-            });
+            }, core.Ret.Value);
         }
 
         var callbackType = (TypeNode.Fqn)Close(ValueType(coreParameters[^1]), material);
@@ -64,15 +67,24 @@ sealed partial class ProjectedCallableEntries
                 InvokeRef = DelegateMember(callbackType, constructor: false),
                 SourceClrBoundary = true,
             };
-            // The selected projected slot supplies the implementation;
-            // invoking it must not re-enter either virtual entry.
-            var invokeBody = Call(body, full, Arguments(typed.Params.Value, body.Params.Value, full), dispatch: false);
-            typed.Body = Return(Convert(invokeBody, invokeBody.Ret.Value, typed.Ret.Value));
+            // A direct core's callback always selects the nonvirtual body.
+            // An interface callback instead enters the class dispatch family.
+            var invokeBody = Call(body, full, Arguments(typed.Params.Value, body.Params.Value, full),
+                dispatch: slot != null && body.Virtual.OrDefault() && !body.ClrFinal.OrDefault());
+            typed.Body = Finish(Convert(invokeBody, invokeBody.Ret.Value, typed.Ret.Value), typed.Ret.Value);
         }
 
         var operands = Arguments(projected.Params.Value, coreParameters, material)
             .Append(callback).ToArray();
-        var invokeCore = Call(core, material, operands, dispatch: true);
-        projected.Body = Return(Convert(invokeCore, invokeCore.Ret.Value, projected.Ret.Value));
+        var invokeCore = slot == null ? Call(core, material, operands, dispatch: true)
+            : new BirCallInstance {
+                Recv = new BirThis(), Virtual = true, ClrOwnerResolved = true,
+                Target = BirInstanceTarget.Lowered((TypeNode.Fqn)slot.Owner.Value),
+                LocalMethodDefinition = slot.LocalMethodDefinition,
+                MemberRef = RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(slot, localTypes, references),
+                Method = slot.Member, Sig = slot.Params, Args = operands, TypeArgs = material,
+                CalleeRet = slot.Ret, Ret = Close(slot.Ret.Value, material),
+            };
+        projected.Body = Finish(Convert(invokeCore, invokeCore.Ret.Value, projected.Ret.Value), projected.Ret.Value);
     }
 }

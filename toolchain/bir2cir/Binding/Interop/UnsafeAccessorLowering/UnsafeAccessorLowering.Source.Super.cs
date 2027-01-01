@@ -448,6 +448,7 @@ static partial class UnsafeAccessorLowering
             replacement.SelectedGenericCallable = localEntry;
             replacement.MethodWitnessFacts = node.MethodWitnessFacts;
             replacement.MaterialMethodArguments = node.MaterialMethodArguments;
+            replacement.ClosedNativeConstructionViews = node.ClosedNativeConstructionViews;
         }
         if (publishedIdentity != null)
         {

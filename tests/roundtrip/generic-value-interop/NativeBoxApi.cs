@@ -147,6 +147,10 @@ public sealed class ForeignFirstChoice : roundtrip.constrainedbound.MarkedChoice
     T roundtrip.constrainedbound.MarkedChoice.selectMarkedCore<T>(T left, T right, System.Func<T, T, T>? implementation) =>
         implementation is null ? left : throw new System.InvalidOperationException("Abstract choice received a Kotlin body.");
 }
+public sealed class ReimplementedChoice : roundtrip.constrainedbound.MarkedSelector, roundtrip.constrainedbound.MarkedChoice
+{
+    T roundtrip.constrainedbound.MarkedChoice.selectMarkedCore<T>(T left, T right, System.Func<T, T, T>? implementation) => left;
+}
 #nullable restore annotations
 public sealed class InheritedChoice : roundtrip.constrainedbound.DefaultMarkedChoice { }
 public class MarkedStreamReceiver

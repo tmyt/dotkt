@@ -50,9 +50,14 @@ two different closed leaf types. The material type of both operands may
 implement `Mark` without deriving from `Root`.
 
 When each material row is a reference type and its constraints can be
-expressed in that frame, expose a protected virtual core. Its type variables
+expressed in that frame, expose a protected class core or a public interface
+core. Its type variables
 describe the values actually passed to it, **not** the nominal Kotlin
-witness. A CLR subclass can, for example, reverse the operands:
+witness. A material core exposes the reference-type requirement and the
+declared bounds that hold on the material row. Storage proofs inherited
+through a nominal base stay on the projected entry: adding an interface
+to that base must not add a constraint to a C# implementation of the core.
+A CLR subclass can, for example, reverse the operands:
 
 ```csharp
 protected override T selectCore<T>(T left, T right, Func<T, T, T> implementation)
@@ -64,18 +69,51 @@ virtual slot. It keeps its full proof frame and its selected class and
 interface edges. For a concrete implementation, the projected slot creates
 the callback itself. A typed adapter connects it to the selected nonvirtual
 Kotlin body. The default core invokes the callback; an exact Kotlin `super`
-call instead invokes the selected body directly. Inherited interface
-defaults forward the core along the same selected implementation edge
-without re-entering projected dispatch.
+call instead invokes the selected body directly. Each interface implementation
+binds the interface core separately. A CLR subclass may reimplement the
+interface without changing calls through the class. The default interface
+bridge supplies a callback to the selected class or inherited implementation,
+including any frame adjustment on that edge.
 
 For an abstract source declaration, the projected slot is still concrete:
-it passes a null callback to the abstract core. The protected core is the
-only abstract CLR requirement. A C# class can override it, or implement it
-explicitly for an interface, without supplying any proof arguments.
+it passes a null callback to the abstract core when no Kotlin implementation
+is present. The core is the only abstract CLR requirement. A C# class can
+override it, or implement it explicitly for an interface, without supplying
+any proof arguments.
+
+When the projected frame proves every constraint of the ordinary CLR
+signature, use that signature as the override point. A type argument used as
+a scalar operand or result must use its material row, so the CLR override
+receives the type of the actual value. An unused binder can use its nominal
+row when the material row cannot prove its class bound. For example,
+`fun <T : Material> count(): Int` exposes `int count<T>() where T : Material`,
+and an interface-bound `fun <T : Mark> echo(x: T): T` exposes the ordinary
+typed slot, including for CLR structs that implement `Mark`. Dispatch to a
+Kotlin implementation retains its original witnesses; dispatch from the
+ordinary entry closes the full projected frame from exact CLR arguments.
+
+If a material row cannot prove every ordinary CLR constraint, a material
+core can expose direct material values and unchanged CLR scalar slots in
+the same signature. Its optional implementation callback uses a CLR
+`Action` for a void result or `Func` for a value result, including scalar
+parameters unrelated to the method type argument. The chosen core is the
+only CLR override obligation. A compiler reading either image follows the
+recorded role of the selected declaration to distinguish the two kinds of
+override point. Independent scalar slots are implemented on the selected
+owner even when the owner itself is generic.
 
 This customization does not yet cover owner-dependent bounds such as
 `A : K` or shapes that cannot express their operands, result, and
 constraints in the material reference-type frame.
+
+An owner-dependent call through a weaker interface can need a bound that
+only the concrete implementation promises. In particular, `B : V` can be a
+value type even when `V` is an interface. An operation on the interface
+cannot use CLR generic variance to supply an operation on the struct.
+The Kotlin entry therefore carries the selected upper bound separately
+for the nominal, material and storage arguments. Each such argument has
+a direct CLR constraint to its upper bound. A forwarding implementation
+uses the corresponding edge, not the upper bound of another representation.
 
 ## Independent proofs versus one native argument
 
@@ -105,6 +143,31 @@ on **one** CLR argument cannot use this split. A shared base
 supplies that base and the use permits it. An invariant native interface
 uses the same closed construction for reading and writing, and a managed
 address must refer to the original location with its exact pointee type.
+
+For a reference-only class bound and a storage-safe interface bound, a
+projected owner reserves one material argument that can also satisfy the
+method's reference and interface constraints. It carries the storage proofs
+already declared for that source parameter, including those supplied by a
+base class. A method forwarding the parameter uses the same rule; adding a
+call in the body must not change the owner's constraints. Interface bounds
+alone do not justify a reference-type constraint.
+
+The selected native construction determines which occurrences must use one
+argument. A repeated binder in a dependent constraint keeps its identity
+through that construction. An independent slot can require a different
+argument, even when the Kotlin source uses the same type parameter for both.
+Forwarding preserves each selected role; it does not choose a witness by
+looking at the runtime type of the operand.
+
+An implementation can occupy both a Kotlin interface slot and an existing
+CLR class virtual. When independent constructions cannot be expressed by
+one CLR type argument, the selected Kotlin body can consume the interface
+frame directly. This is valid only for a final physical target or when the
+receiver is exactly the declaring class. Otherwise the bridge must respect
+virtual dispatch. The fixed CLR call then requires a single legal closing
+of the native signature. It must not execute a copied base implementation
+in place of a possible override. Kotlin class modality alone does not
+prove that a CLR slot is final.
 
 These obligations also matter when a Kotlin factory forwards the argument
 into a native construction: its caller must supply the joint witness even

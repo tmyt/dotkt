@@ -163,6 +163,7 @@ static partial class SuspendColdLowering
             if (source.MaterialMethodArguments is { } material)
                 ((BirGraphValue)result).MaterialMethodArguments = material.ToDictionary(
                     entry => entry.Key, entry => BirGraphValue.CopyType(entry.Value));
+            ((BirGraphValue)result).ClosedNativeConstructionViews = source.ClosedNativeConstructionViews;
             return result;
 
             // A Kotlin cold entry is the image of the selected hot declaration.
