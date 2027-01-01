@@ -40,6 +40,7 @@ static partial class UnsafeAccessorLowering
         internal readonly ReferenceMetadataIndex References;
         internal readonly ModuleNames Names;
         internal readonly InnerApplicationOrder SourceOrder;
+        internal readonly IReadOnlyDictionary<string, SupertypeGraph.Def> Hierarchy;
         internal readonly SuspendColdLowering.SourceDeclarationTransitions Transitions;
         internal readonly ILookup<string, FBoundStarProjectionErasure.PrivateAccessSlot> PrivateCarrierSlots;
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), SourceAccessor> Accessors = new();
@@ -60,7 +61,8 @@ static partial class UnsafeAccessorLowering
             PrivateCarrierSlots = privateSlots?.ToLookup(slot => slot.Carrier, StringComparer.Ordinal);
             if (sourceFrames) SourceOrder = new(roots, refs);
             _physicalType = TypedPhysicalValueCoercion.ResultTypeOracle(roots);
-            _family = new(hosts, SupertypeGraph.CollectSource(roots), refs, h => h.Name, h => h.NestedIn,
+            Hierarchy = SupertypeGraph.CollectSource(roots);
+            _family = new(hosts, Hierarchy, refs, h => h.Name, h => h.NestedIn,
                 h => h.Type?.Vis.OrDefault(), SourceSelfType,
                 (caller, target) => SourcePrivateAccess(caller, target, hosts));
         }
