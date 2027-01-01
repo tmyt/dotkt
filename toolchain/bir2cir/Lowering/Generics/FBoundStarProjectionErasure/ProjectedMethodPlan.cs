@@ -119,8 +119,11 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
                 foreach (var bound in formals[i].Constraints.OrEmpty())
                     if (bound is TypeNode.Tv { Scope: "method" } v) pending.Push(v.I);
                     else if (bound is TypeNode.Fqn named)
+                        // Storage proofs traverse the selected Kotlin hierarchy.
+                        // Publish each surviving bound in the CLR frame, just
+                        // like the facet evidence on the projected class.
                         foreach (var proof in values.StorageBoundRows(named))
-                            if (!proof.Erased) yield return proof.Bound;
+                            if (!proof.Erased) yield return references.PhysicalConstraintType(proof.Bound);
             }
         }
         foreach (var ordinary in independentIndices)
