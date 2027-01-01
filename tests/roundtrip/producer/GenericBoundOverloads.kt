@@ -11,6 +11,20 @@ interface BaseChoice { fun <T : LeftBound> choose(value: T): Int }
 interface OtherBound
 interface OtherChoice { fun <T : OtherBound> choose(value: T): Int }
 
+interface ChoiceValue<out T> { fun value(): T }
+
+interface OrderedChoice {
+    fun <T> choose(input: ChoiceValue<T>): T = input.value()
+    fun <T : Any> chooseOrPrevious(input: ChoiceValue<T?>, previous: T?): T?
+}
+
+abstract class OrderedChoiceBase : OrderedChoice {
+    fun <T> choose(input: ChoiceValue<T>, preceding: T?): T = choose(input)
+
+    final override fun <T : Any> chooseOrPrevious(input: ChoiceValue<T?>, previous: T?): T? =
+        input.value() ?: previous
+}
+
 class BoundHost<E : Any> {
     fun <C : MutableCollection<in E>> copy(destination: C): C = destination
     fun <C : Sink<E>> copy(destination: C): C = destination

@@ -88,6 +88,9 @@ static partial class DeclarationSignatureIdentity
             && refs.TryDeclarationSignatureSlot(id, out slot);
     }
 
+    internal static bool InheritsParameters(ReferenceMetadataIndex refs, string id) =>
+        TryInheritedSignature(refs, id, out var slot) && !slot.IsInterface && slot.SignatureAllocated;
+
     static SignatureParameter[] ReadParameters(BirParameter[] parameters) => parameters.Select(parameter =>
         new SignatureParameter(parameter.Type.OrDefault(), parameter.GenericParameterSignatureBounds.OrEmpty(),
             parameter.NominalParameterSignatureIdentity.OrDefault(),

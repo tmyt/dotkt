@@ -16,6 +16,17 @@ private class Choice : DerivedChoice {
     override fun <T : OtherBound> choose(value: T) = 33
 }
 
+interface PublishedChoiceView : OrderedChoice
+internal interface OrderedChoiceView : PublishedChoiceView
+internal open class ImportedOrderedChoice : OrderedChoiceView, OrderedChoiceBase() {
+    var calls = 0
+
+    override fun <T> choose(input: ChoiceValue<T>): T {
+        calls++
+        return input.value()
+    }
+}
+
 private class ComparableValue(val order: Int) : Comparable<ComparableValue> {
     override fun compareTo(other: ComparableValue): Int = order - other.order
 }
@@ -50,6 +61,16 @@ class GenericBoundOverloadTests {
     @TestAttribute
     fun multipleUpperBoundsRemainDistinct() {
         check(copyTagged(MemorySink<String>()) == 2)
+    }
+
+    @TestAttribute
+    fun importedOverrideImplementsThePublishedMultiModifierSlot() {
+        val instance = ImportedOrderedChoice()
+        val throughInterface: OrderedChoice = instance
+        val value = object : ChoiceValue<String?> { override fun value(): String? = null }
+        check(throughInterface.choose(value) == null)
+        check(instance.calls == 1)
+        check(throughInterface.chooseOrPrevious(value, "previous") == "previous")
     }
 
     @TestAttribute
