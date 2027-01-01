@@ -1,11 +1,14 @@
 package abi.baseline
 
-inline fun transform(start: Int = encode(2), advance: (Int) -> Int): Int {
-    // This Kotlin constructor has no MethodDef in the shipped stdlib.
-    // A later SDK must bind the frozen choice to its own CLR implementation.
-    val inputs = ArrayList<Int>()
+inline fun transform(
+    start: Int = encode(2),
+    // Default payloads retain the Kotlin selection. In the executable body
+    // the same constructor would already be bound to the CLR List constructor.
+    inputs: ArrayList<Int> = ArrayList(),
+    advance: (Int) -> Int,
+): Int {
     inputs.add(start)
-    return encode(advance(inputs[0]), 3)
+    return encode(advance(inputs[inputs.size - 1]), 3)
 }
 
 fun route(step: Step, combine: Combine, value: Int): Int =

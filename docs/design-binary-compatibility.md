@@ -229,8 +229,8 @@ are private to one SDK. A future SDK may resolve the key without either
 private image or mapping file. It must still read previously published
 bodies and preserve executed references to the shipped CLR surface. The
 [frozen middle](../tests/packaged-sdk/abi-baseline/fixture/middle/Middle.kt)
-exercises both a CLR target in another user library and a compile-only
-stdlib constructor with no runtime stdlib MethodDef.
+exercises both a CLR target in another user library and, in a default
+argument, a compile-only stdlib constructor with no runtime stdlib MethodDef.
 
 For an external reference, reuse a suitable existing metadata reference or have
 `bir2cir` request a typed reference and `ilemit` fix up its token, even when only
