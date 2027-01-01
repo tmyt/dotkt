@@ -225,13 +225,13 @@ static partial class CompanionExtensionBinding
             properties.Add(property);
         }
         PublishExtensionGroup(root, containerName, groupSimple, markerSimple, markerReceiver, physicalParameters,
-            implementations, signatures, properties);
+            implementations, signatures, properties, refs);
     }
 
     static void PublishExtensionGroup(BirFileDeclaration root, string containerName, string groupSimple,
         string markerSimple, TypeNode markerReceiver, BirTypeParameter[] physicalParameters,
         List<BirFunctionDeclaration> implementations, List<BirFunctionDeclaration> signatures,
-        List<BirPropertyDeclaration> properties, string defaultMember = null)
+        List<BirPropertyDeclaration> properties, ReferenceMetadataIndex refs, string defaultMember = null)
     {
         var groupName = containerName + "." + groupSimple;
         var markerName = groupName + "." + markerSimple;
@@ -240,6 +240,12 @@ static partial class CompanionExtensionBinding
         container.BeforeFieldInit = true; container.Methods = implementations.ToArray(); container.Attrs = new[] { ExtensionAttribute() };
         var group = Shell(groupName, abstractType: false);
         group.Abstract = default; group.NestedIn = containerName; group.SpecialName = true;
+        // Roslyn omits constructors on this sealed, non-abstract metadata shell.
+        // PersistedAssemblyBuilder would synthesize a public default constructor
+        // outside the reference-stubbing path, so declare an inaccessible stub.
+        group.Ctors = new[] { new BirConstructor {
+            Vis = "private", Params = Array.Empty<BirParameter>(), Body = ThrowStubBody(refs),
+        } };
         group.Methods = signatures.ToArray(); group.Properties = properties.ToArray();
         group.Attrs = defaultMember == null ? new[] { ExtensionAttribute() } : new[] {
             ExtensionAttribute(), Attribute("System.Reflection.DefaultMemberAttribute", new BirAttributeLiteral {
