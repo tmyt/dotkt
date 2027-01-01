@@ -41,13 +41,15 @@ public static class IrMessagePack
         return payload;
     }
 
-    // Called once, after any embedded metadata tokens have been assigned.
-    // Include the cost of changing the codec label in the net savings.
-    internal static byte[]? TryDeflate(byte[] content, int labelOverhead)
+    // V1 frames both attributes and managed resources after linking their operands.
+    internal static (byte Flag, byte[] Content) Frame(byte[] content, bool tryDeflate)
+        => tryDeflate && TryDeflate(content) is { } smaller ? ((byte)1, smaller) : ((byte)0, content);
+
+    static byte[]? TryDeflate(byte[] content)
     {
         if (content.Length < 128) return null;
         var compressed = Deflate(content);
-        var saved = (long)content.Length - compressed.Length - labelOverhead;
+        var saved = (long)content.Length - compressed.Length;
         return saved >= 32 && saved * 10 >= content.Length ? compressed : null;
     }
 
@@ -55,7 +57,7 @@ public static class IrMessagePack
     {
         using var output = new MemoryStream();
         // DeflateStream writes RFC 1951, without a zlib or gzip wrapper. Quality
-        // is an encoder policy, independent of the logical BIR schema/codec ID.
+        // is an encoder policy, independent of the assembly profile.
         using (var stream = new DeflateStream(output, CompressionLevel.Optimal, leaveOpen: true))
             stream.Write(content);
         return output.ToArray();

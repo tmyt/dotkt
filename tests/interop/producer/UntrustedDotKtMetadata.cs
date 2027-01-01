@@ -5,9 +5,8 @@ using System;
 
 namespace DotKt.Runtime.CompilerServices {
     [AttributeUsage(AttributeTargets.Class)]
-    public sealed class KotlinDotKtAbiAttribute(string codec, byte[] content) : Attribute
+    public sealed class KotlinDotKtAbiAttribute(byte[] content) : Attribute
     {
-        public string Codec { get; } = codec;
         public byte[] Content { get; } = content;
     }
 }

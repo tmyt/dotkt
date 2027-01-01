@@ -68,7 +68,7 @@ static class InlineBirStashTests
         var index = new InlineBirIndex();
         index.Stash([root, sibling]);
         var local = index.Declaration("pick-int");
-        var outgoing = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, method.InlineBir.Value);
+        var outgoing = ExecutableBirCodec.ReadInline(method.InlineBir.Value);
         if (!ReferenceEquals(root.Methods.Value, sourceMethods) || !ReferenceEquals(method.Body.Value, sourceBody)
             || !ReferenceEquals(method.Params.Value[0], sourceParameter)
             || !parameter.GenericParameterSignatureBounds.HasValue || !first.SignatureOverrideDeclarations.HasValue
@@ -113,7 +113,7 @@ static class InlineBirStashTests
         // original lexical class is not a scope for the carried callable use.
         using var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
         OpaqueCarrierTypeBinding.ApplyAll([root], refs);
-        var imported = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, method.InlineBir.Value);
+        var imported = ExecutableBirCodec.ReadInline(method.InlineBir.Value);
         OpaqueCarrierTypeBinding.BindImportedExecutablePayload(imported, "Producer");
         var block = new BirValueBlock { Stmts = imported.Body };
         var liftNumber = 0;
@@ -173,7 +173,7 @@ static class InlineBirStashTests
         var relay = new BirFileDeclaration { FileClass = "Relay", Methods = new[] { take, forward } };
         DefaultArgSplice.PrepareInlineDefaults([relay], refs)();
         new InlineBirIndex().Stash([relay]);
-        var forwarded = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, forward.InlineBir.Value);
+        var forwarded = ExecutableBirCodec.ReadInline(forward.InlineBir.Value);
         var prepared = (BirValueBlock)((BirCallInline)((BirExpressionStatement)forwarded.Body.Value.Single()).Expr.Value)
             .PreparedDefaults.Value.Single();
         var selectedLift = (BirNewDelegate)prepared.Result.Value;

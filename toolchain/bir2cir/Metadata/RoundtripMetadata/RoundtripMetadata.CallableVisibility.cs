@@ -28,7 +28,7 @@ static partial class RoundtripMetadata
 
     static void LinkRows(BirAttribute binding, string[] keys, DefinitionOperands operands)
     {
-        var bytes = (BirOpaqueBytes)binding.Args.Value[1];
+        var bytes = (BirOpaqueBytes)binding.Args.Value.Single();
         var fixups = operands?.Fixups ?? [];
         for (int i = 0; i < keys.Length; ++i)
             fixups.Add((bytes.Bytes.Value.Length - sizeof(int) * (keys.Length - i), keys[i]));

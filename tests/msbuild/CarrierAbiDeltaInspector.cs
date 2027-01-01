@@ -34,7 +34,7 @@ internal static class CarrierAbiDeltaInspector
             var payload = carriers.Single();
             var method = md.GetMethodDefinition(handle);
             var target = md.StringComparer.Equals(method.Name, ".ctor") ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method;
-            return MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, method.GetGenericParameters().Count,
+            return MemberMetadataCodec.Decode(payload, target, method.GetGenericParameters().Count,
                 attributes.PhysicalMemberFrame(handle), module, MetadataTokens.GetToken(handle));
         }
 

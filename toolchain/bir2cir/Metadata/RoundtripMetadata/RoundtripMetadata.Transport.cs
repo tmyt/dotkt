@@ -4,29 +4,15 @@ using A = DotKt.Cir.AttributeArgument;
 
 static partial class RoundtripMetadata
 {
-    // These are the compiler-owned, explicitly declared MessagePack carrier
-    // contracts. Do not infer a carrier from an arbitrary attribute's arguments.
-    // All source capture/rewriting is complete before the physical projection
-    // invokes this boundary. Nested opaque bytes remain byte-for-byte intact.
-    internal static int CarrierCodecSlot(string name) => CompilerCarrierCatalog.Find(name)?.CodecSlot ?? -1;
-
+    // A physical framing request, not a second schema selector. Token fixups
+    // address the logical bytes, so the emitter frames them only after linking.
     internal static AttributeApplication SelectCarrierTransport(AttributeApplication attribute, bool release)
     {
-        if (!release || attribute.AttrExternal == true) return attribute;
-        var slot = CarrierCodecSlot((attribute.Attr as TypeNode.Fqn)?.Name);
-        if (slot < 0) return attribute;
-        var codec = (A.TextValue)attribute.Args[slot];
-        var bytes = (A.BytesValue)attribute.Args[slot + 1];
-        if (bytes.TokenKeys != null)
-        {
-            // The bytes become final only after the emitter has allocated the requested rows.
-            attribute.Args[slot + 1] = bytes with { DeflateCodec = BirCarrier.DeflateCodec(codec.Value) };
+        if (attribute.AttrExternal == true
+            || CompilerCarrierCatalog.Find((attribute.Attr as TypeNode.Fqn)?.Name) is not { PayloadSlot: >= 0 } carrier)
             return attribute;
-        }
-        var selected = BirCarrier.SelectTransport(codec.Value, bytes.Bytes, release);
-        if (selected.Codec == codec.Value) return attribute;
-        attribute.Args[slot] = new A.TextValue(selected.Codec);
-        attribute.Args[slot + 1] = new A.BytesValue(selected.Content);
+        var slot = carrier.PayloadSlot;
+        attribute.Args[slot] = ((A.BytesValue)attribute.Args[slot]) with { FramedDeflate = release };
         return attribute;
     }
 }

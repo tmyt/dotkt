@@ -66,7 +66,7 @@
                       "name": "kotlin.NullPointerException",
                       "kotlinAssembly": "DotKt.Stdlib"
                     },
-                    "constructorDeclarationId": "dotkt-declaration-v1:1e720f8a38b42dc0d5e3abaa8d688d672901a663f5e816ff4797f937efbcbde0",
+                    "constructorDeclarationId": "dotkt-declaration-v1:f6a361dd72302736a8cd60e207352406d1f8c5ce8ef346e53908a970c38e8f8d",
                     "argTypes": [{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],
                     "args": [
                       {

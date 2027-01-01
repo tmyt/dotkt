@@ -223,5 +223,5 @@ static partial class DeclarationSignatureIdentity
     // Preserve the old compact metadata-leaf hash input without constructing a
     // DOM expression/declaration or admitting the prototype into the program.
     static string DescriptorKey(BirMethodImpl descriptor) => Encoding.UTF8.GetString(
-        BirCarrier.EncodeBody(BirCarrier.JsonV1, descriptor, (writer, value) => value.WriteJson(writer)));
+        BirCarrier.WriteJsonBody(descriptor, (writer, value) => value.WriteJson(writer)));
 }

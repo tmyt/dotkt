@@ -111,6 +111,7 @@ internal fun serializeDeclarations(
         }
     }
     val settings = configuration.languageVersionSettings
+    val metadataVersion = configuration.metadataVersion()
     val actualized = result.irActualizedResult?.actualizedExpectDeclarations?.extractFirDeclarations()
     val serializer = Fir2KlibMetadataSerializer(configuration, frontend.frontendOutput.outputs, result, produceHeaderKlib = true)
     class Fragment(val bytes: ByteArray, val offsets: List<Int>)
@@ -118,7 +119,7 @@ internal fun serializeDeclarations(
     val packages = sortedSetOf<String>()
     serializer.forEachFile { _, _, file, _, packageName ->
         val extension = FirKLibSerializerExtension(components.session, components.scopeSession, components.firProvider,
-            configuration.metadataVersion(), false, links)
+            metadataVersion, false, links)
         // Header serialization skips private classes. An annotation and its
         // enclosing classes can still participate in public API (e.g. opt-in
         // and DSL markers). Serialize those declarations with the same tables,
@@ -175,7 +176,8 @@ internal fun serializeDeclarations(
     header.addAllPackageFragmentName(packages)
     val locations = mutableMapOf<Int, String>()
     val payload = MessagePack.newDefaultBufferPacker().use { packer ->
-        packer.packArrayHeader(1 + parts.size)
+        // This is the producer dialect the KLIB manifest would report.
+        packer.packArrayHeader(2 + parts.size).packString(metadataVersion.toString())
         fun binary(bytes: ByteArray) { packer.packBinaryHeader(bytes.size).writePayload(bytes) }
         binary(header.build().toByteArray())
         for (part in parts) {

@@ -231,6 +231,13 @@ one private if consumers need it to compile or run. When retesting a changed
 package, increment its version and update the reference so an existing NuGet
 cache cannot select the old package with the same ID and version.
 
+For a build, pin `DotKt.Sdk` and, if used, `DotKt.Sdk.Mpp` to the same version.
+The SDK selects an exact private Toolchain and checks the resolved standard
+library for each target, including direct references and the runtime copy.
+If the build reports `DOTKTSDK003` or `DOTKTSDK004`, align the SDK pins, remove
+conflicting overrides or direct references, and restore. Do not pin the
+runtime to an exact version in a library package: its dependency is a minimum.
+
 Cross-target use within one DotKt SDK release does not imply binary
 compatibility across DotKt releases. Kotlin consumers need the compiler metadata
 in the library DLL, including metadata for inline functions and default

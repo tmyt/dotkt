@@ -12358,7 +12358,6 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
 
 internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
 {
-    public OptionalField<int> V { get; set; }
     public OptionalField<string> Fqn { get; set; }
     public OptionalField<string> Owner { get; set; }
     public OptionalField<string> FileClass { get; set; }
@@ -12581,7 +12580,6 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirInlinePayload value
-            && EqualField(V, value.V, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(Fqn, value.Fqn, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Owner, value.Owner, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(FileClass, value.FileClass, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -12599,7 +12597,6 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
     {
         writer.WriteStartObject();
-        WriteOptional(writer, "v", V, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "fqn", Fqn, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "owner", Owner, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "fileClass", FileClass, (writer, value) => { writer.WriteStringValue(value); });
@@ -12619,7 +12616,6 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     internal override JsonObject ToDom(BirLocalBindings.Writer bindings, Action<BirGraphValue, JsonObject>? projected)
     {
         var result = new JsonObject();
-        if (V.IsPresent) result["v"] = V.IsNull ? null : JsonValue.Create(V.Value);
         if (Fqn.IsPresent) result["fqn"] = Fqn.IsNull ? null : JsonValue.Create(Fqn.Value);
         if (Owner.IsPresent) result["owner"] = Owner.IsNull ? null : JsonValue.Create(Owner.Value);
         if (FileClass.IsPresent) result["fileClass"] = FileClass.IsNull ? null : JsonValue.Create(FileClass.Value);

@@ -189,11 +189,11 @@ internal static class TypeMetadataCodec
         }
     }
 
-    internal static TypeMetadata Decode(string codec, byte[] content, int physicalArity)
+    internal static TypeMetadata Decode(byte[] content, int physicalArity)
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.DotKtAbiV1));
+            var reader = new MessagePackReader(content);
             var count = reader.ReadMapHeader();
             if (count is < 1 or > UnsignedArrayElement + 1) throw new FormatException("invalid field count");
             var role = KotlinTypeRole.None;

@@ -450,11 +450,11 @@ static partial class NullableRepresentationDemand
         var method = stamped.Methods.Value[0].ToDom();
 
         var typeBytes = ((JsonArray)owner["attrs"]).OfType<JsonObject>().Single(attr =>
-            TypeJson.OwnerName(attr["attr"]) == TypeMetadataCodec.AttributeName)["args"][1]["bytes"].GetValue<string>();
-        var typePayload = TypeMetadataCodec.Decode(BirCarrier.DotKtAbiV1, Convert.FromBase64String(typeBytes), frame.PhysicalArity);
+            TypeJson.OwnerName(attr["attr"]) == TypeMetadataCodec.AttributeName)["args"][0]["bytes"].GetValue<string>();
+        var typePayload = TypeMetadataCodec.Decode(Convert.FromBase64String(typeBytes), frame.PhysicalArity);
         var methodBytes = ((JsonArray)method["attrs"]).OfType<JsonObject>().Single(attr =>
-            TypeJson.OwnerName(attr["attr"]) == MemberMetadataCodec.AttributeName)["args"][1]["bytes"].GetValue<string>();
-        var methodPayload = MemberMetadataCodec.Decode(BirCarrier.DotKtAbiV1, Convert.FromBase64String(methodBytes),
+            TypeJson.OwnerName(attr["attr"]) == MemberMetadataCodec.AttributeName)["args"][0]["bytes"].GetValue<string>();
+        var methodPayload = MemberMetadataCodec.Decode(Convert.FromBase64String(methodBytes),
             MemberMetadataTarget.Method, frame.PhysicalArity).Callable;
         if (!JsonNode.DeepEquals(typePayload.Hierarchy?.NullableFrame?.ToJson(), frame.ToJson())
             || typePayload.Hierarchy?.Bounds is not { Count: > 0 }

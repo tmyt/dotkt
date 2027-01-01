@@ -209,9 +209,7 @@ sealed partial class ReferenceMetadataIndex
         {
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
             var module = assembly.DefineDynamicModule(scope);
-            assembly.SetCustomAttribute(new CustomAttributeBuilder(
-                typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)]),
-                [DotKtAssemblyMarkerKey, DotKtAssemblyMarkerValue]));
+            StampAssemblyProfile(assembly);
             var argument = module.DefineType("MethodImplScope.Argument", TypeAttributes.Public).CreateType();
             var face = module.DefineType(contract + "`1", TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
             face.DefineGenericParameters("T");
@@ -230,7 +228,7 @@ sealed partial class ReferenceMetadataIndex
                 var type = module.DefineType("DotKt.Runtime.CompilerServices." + name,
                     TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
                 type.SetCustomAttribute(new CustomAttributeBuilder(typeof(CompilerGeneratedAttribute).GetConstructor([]), []));
-                var constructor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [typeof(string), typeof(byte[])]);
+                var constructor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [typeof(byte[])]);
                 var code = constructor.GetILGenerator();
                 code.Emit(OpCodes.Ldarg_0);
                 code.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, [], null));
@@ -340,8 +338,7 @@ sealed partial class ReferenceMetadataIndex
             {
                 var blob = new BlobBuilder();
                 blob.WriteUInt16(1);
-                blob.WriteSerializedString(BirCarrier.DotKtAbiV1);
-                blob.WriteInt32(payload.Length);
+                blob.WriteInt32(payload.Length + 1); blob.WriteByte(0);
                 blob.WriteBytes(payload);
                 blob.WriteUInt16(0);
                 metadata.AddCustomAttribute(MetadataTokens.EntityHandle(method.MetadataToken),

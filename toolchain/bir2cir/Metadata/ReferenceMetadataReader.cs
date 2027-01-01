@@ -22,7 +22,7 @@ static class ReferenceMetadataReader
         IReadOnlyDictionary<int, BasicEnumMetadata> BasicEnums,
         IReadOnlyDictionary<int, DeclarationIdentityMetadata> Identities,
         IReadOnlyDictionary<(int Source, MethodRole Role), int> GeneratedEntries,
-        IReadOnlyDictionary<(int Token, string Name), MetadataAttributes.Attr> ExecutableCarriers)
+        IReadOnlyDictionary<int, MetadataAttributes.CarrierEnvelope> ExecutableCarriers)
     {
         internal static readonly ModuleMetadata Empty = new(ImmutableDictionary<int, SlotMetadata>.Empty,
             ImmutableDictionary<int, MemberMetadata>.Empty, ImmutableHashSet<int>.Empty,
@@ -32,7 +32,7 @@ static class ReferenceMetadataReader
             ImmutableDictionary<int, BasicEnumMetadata>.Empty,
             ImmutableDictionary<int, DeclarationIdentityMetadata>.Empty,
             ImmutableDictionary<(int, MethodRole), int>.Empty,
-            ImmutableDictionary<(int, string), MetadataAttributes.Attr>.Empty);
+            ImmutableDictionary<int, MetadataAttributes.CarrierEnvelope>.Empty);
     }
 
     static readonly ConditionalWeakTable<Module, ModuleMetadata> ModuleFacts = new();
@@ -70,9 +70,6 @@ static class ReferenceMetadataReader
         public MalformedTrustedStaticCarrierException(string message, Exception inner = null) : base(message, inner) { }
     }
 
-    const string DotKtAssemblyMarkerAttr = "System.Reflection.AssemblyMetadataAttribute";
-    internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
-    internal const string DotKtAssemblyMarkerValue = "metadata-v1";
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
 
     // ---- Call-substitution lookups (consumed by MemberCallSubstitution) ----
@@ -97,8 +94,8 @@ static class ReferenceMetadataReader
     // How a scanned row names a TypeDef it references: by exact metadata name, scoped to the assembly a consumer
     // reaches it through. A core signature primitive keeps no scope; the selected core image is its identity. A
     // TypeDef of the compile stdlib is compiler vocabulary: the row spells it by its Kotlin name, unscoped, and the
-    // vocabulary rule reads that spelling in the compile stdlib. No other leaf is a bare spelling, so no consumer can
-    // re-resolve one in a different reference.
+    // vocabulary rule reads that spelling in the compile stdlib. Generated existential carriers are already exact
+    // CLR types, not source vocabulary. They keep the selected TypeDef's name and scope even within that stdlib.
     internal sealed record ScanScope(Assembly CoreAssembly, Func<string, string> LinkName, string CompileStdlib = null,
         Action<string> TraceSuspend = null, DefinitionImports DefinitionImports = null)
     {
@@ -609,9 +606,9 @@ static class ReferenceMetadataReader
                         };
                         // Index the imported inline body by the declaration that owns it.
                         if (executableOwner is string declarationId
-                            && ExecutableCarrier(method.Module, method.MetadataToken, CompilerCarrierCatalog.Body) is { } inline)
+                            && ExecutableCarrier(method.Module, method.MetadataToken) is { } inline)
                         {
-                            var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!,
+                            var decoded = ExecutableBirCodec.ReadInline(inline.Unframe(),
                                 method.Module.ModuleVersionId, scan.DefinitionImports);
                             OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!,
                                 method.Module.ModuleVersionId, scan.DefinitionImports);
@@ -842,11 +839,11 @@ static class ReferenceMetadataReader
         try
         {
             return asm.GetCustomAttributesData().Any(c =>
-                c.AttributeType.FullName == DotKtAssemblyMarkerAttr
-                && MetadataAttributes.IsAssemblyMarkerScope(c.AttributeType.Assembly.GetName())
+                c.AttributeType.FullName == AssemblyAbiProfile.AttributeName
+                && AssemblyAbiProfile.IsFrameworkScope(c.AttributeType.Assembly.GetName())
                 && c.ConstructorArguments.Count == 2
-                && c.ConstructorArguments[0].Value as string == DotKtAssemblyMarkerKey
-                && c.ConstructorArguments[1].Value as string == DotKtAssemblyMarkerValue);
+                && c.ConstructorArguments[0].Value as string == AssemblyAbiProfile.OriginKey
+                && c.ConstructorArguments[1].Value as string == AssemblyAbiProfile.OriginValue);
         }
         catch
         {
@@ -918,16 +915,16 @@ static class ReferenceMetadataReader
 
     internal static string ExactPhysicalMetadataName(Type type) => ExactReferenceTypeName.MetadataName(type);
 
-    static MetadataAttributes.Attr ExecutableCarrier(Module module, int token, string name) =>
-        ModuleFacts.GetValue(module, ReadModuleFacts).ExecutableCarriers.GetValueOrDefault((token, name));
+    static MetadataAttributes.CarrierEnvelope ExecutableCarrier(Module module, int token) =>
+        ModuleFacts.GetValue(module, ReadModuleFacts).ExecutableCarriers.GetValueOrDefault(token);
 
     internal static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor, DefinitionImports imports)
     {
-        var carrier = ExecutableCarrier(ctor.Module, ctor.MetadataToken, CompilerCarrierCatalog.Body);
+        var carrier = ExecutableCarrier(ctor.Module, ctor.MetadataToken);
         if (carrier == null) return null;
         try
         {
-            return ConstructorAdapterCarrier.Import(carrier.StringValue!, carrier.BytesValue!,
+            return ConstructorAdapterCarrier.Import(carrier.Unframe(),
                 ctor.Module.Assembly.GetName().Name!, $"constructor adapter of {ctor.DeclaringType!.FullName}",
                 ctor.Module.ModuleVersionId, imports);
         }
@@ -1574,19 +1571,19 @@ static class ReferenceMetadataReader
         return result;
     }
 
-    // Parameter metadata owns the argument position, codec and bytes. Decode once at this boundary; consumers clone
+    // Parameter metadata owns the argument position and bytes. Decode once at this boundary; consumers clone
     // the raw source expression before splicing rather than serializing it between compiler passes.
     static Dictionary<int, IBirExpression> KotlinDefaultsOf(MethodBase method, DefinitionImports imports)
     {
         Dictionary<int, IBirExpression> map = null;
         foreach (var p in method.GetParameters())
         {
-            var a = ExecutableCarrier(method.Module, p.MetadataToken, CompilerCarrierCatalog.Body);
+            var a = ExecutableCarrier(method.Module, p.MetadataToken);
             if (a == null) continue;
-            var bir = DefaultBirCarrier.Import(a.StringValue!, a.BytesValue!, method.Module.Assembly.GetName().Name!,
+            var bir = DefaultBirCarrier.Import(a.Unframe(), method.Module.Assembly.GetName().Name!,
                 $"default payload of {method.DeclaringType!.FullName}.{method.Name} parameter {p.Position}",
                 method.Module.ModuleVersionId, imports);
-            (map ??= new()).Add(a.Int32Value!.Value, bir);
+            (map ??= new()).Add(a.ParameterIndex!.Value, bir);
         }
         return map;
     }
@@ -1974,7 +1971,7 @@ static class ReferenceMetadataReader
         TypeNode.Fqn Nominal(Type definition, TypeNode[] arguments = null) =>
             sourceHierarchy && IsDotKtEmittedAssembly(definition.Assembly) && HasKotlinOwnerContract(definition)
             ? new(ExactPhysicalMetadataName(definition), arguments) { KotlinAssembly = definition.Assembly.GetName().Name }
-            : stdlibVocabulary && IsCompileStdlib(definition)
+            : stdlibVocabulary && IsCompileStdlib(definition) && TypeFacts(definition)?.StarProjection == null
             ? new(DottedFqn(StripGenericArity(definition.FullName ?? definition.Name)), arguments)
             : new(ExactPhysicalMetadataName(definition), arguments) {
                 Assembly = IsCorePrimitive(definition) ? null

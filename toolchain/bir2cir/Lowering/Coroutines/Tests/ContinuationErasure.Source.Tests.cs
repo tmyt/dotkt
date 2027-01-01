@@ -13,9 +13,9 @@ static partial class ContinuationErasure
         var any = new TypeNode.Fqn("kotlin.Any"); var original = new TypeNode.Fqn(Cont, new TypeNode[] { integer });
         var sourceFact = new TypeNode.Fqn(Cont, new TypeNode[] { new TypeNode.Tv("method", 0) });
         var defaultAttribute = DefaultBirCarrier.Create(0, new BirConstant { Type = new TypeNode.Nullable(original), Value = new BirLiteral.NullLiteral() });
-        var defaultBytes = ((BirOpaqueBytes)defaultAttribute.Args.Value[2]).Bytes.Value;
-        var encoded = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, new BirInlinePayload {
-            V = 1, Fqn = "Probe.inline", Owner = "Probe", Recv = "none", Static = true,
+        var defaultBytes = ExecutableBirCodec.Content(defaultAttribute).Bytes.Value;
+        var encoded = ExecutableBirCodec.EncodeInline(new BirInlinePayload {
+            Fqn = "Probe.inline", Owner = "Probe", Recv = "none", Static = true,
             Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Nullable(original),
             Body = new IBirStatement[] { new BirReturn { Value = new BirConstant {
                 Type = new TypeNode.Nullable(original), Value = new BirLiteral.NullLiteral() } } },
@@ -130,7 +130,7 @@ static partial class ContinuationErasure
             && ReferenceEquals(((BirExpressionStatement)resume.Body.Value[0]).Expr.Value, callbackRead), "owning vectors, result presence or expression identity changed");
         Require(ReferenceEquals(method.SuspendResult.Value, sourceFact) && ReferenceEquals(method.MethodTypeParameterBoundsPre.Value, bounds)
             && bounds.FrozenText == boundBytes && ReferenceEquals(method.InlineBir.Value, encoded)
-            && ReferenceEquals(((BirOpaqueBytes)ordinary.Attrs.Value[0].Args.Value[2]).Bytes.Value, defaultBytes), "frozen source or opaque executable bytes were rewritten");
+            && ReferenceEquals(ExecutableBirCodec.Content(ordinary.Attrs.Value[0]).Bytes.Value, defaultBytes), "frozen source or opaque executable bytes were rewritten");
         Console.WriteLine("[owning coroutine ABI] self-test OK (source precedence, lexical protocol, frozen facts, exact identities and result stamps)");
     }
 }

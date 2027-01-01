@@ -10,6 +10,23 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   operation. Forwarding a call instead of constructing the value directly
   no longer changes that type or publishes the callee's storage parameters.
 
+- Reimported Kotlin DLLs retain the producer's KLIB metadata version.
+  Opt-in requirements and deprecations remain visible across DLLs even
+  when the producer selects an earlier supported Kotlin language version.
+
+- **Breaking:** The SDK uses an exact build-only Toolchain. Match the MPP
+  and base SDK pins and remove conflicting stdlib references. Library packages
+  retain a minimum runtime dependency. The standard library's assembly version
+  is now independent of the package and file versions.
+
+- **Breaking:** DotKt assemblies now declare their binary format independently
+  of their package version. Rebuild Kotlin libraries and their dependents
+  together for the first stable ABI. Ordinary .NET libraries are unaffected.
+
+- Kotlin libraries can expose an inherited event implemented by a base
+  class in another DotKt assembly. Consumers bind both subscription and
+  removal to that event through either image.
+
 - Kotlin inline bodies and default arguments now link external declarations
   through the publishing DLL's metadata. A consuming project can use the
   dependency's implementation DLL instead of its reference DLL, or a

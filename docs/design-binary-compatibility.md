@@ -207,9 +207,12 @@ Kotlin declaration for a CLR projection. A row belongs to an image, not a
 library version. The [operand writer](../toolchain/bir-common/DeclarationIdentityMetadata.cs)
 and [publication plan](../toolchain/bir2cir/Metadata/PublishedDefinitions.cs)
 use the publishing image's MemberRefs for selected external methods,
-constructors and fields in executable payloads and inherited lineage.
-Only the [importing graph](../toolchain/bir2cir/Metadata/PublishedMemberResolver.cs)
-maps those operands to its own selected definition rows.
+constructors and fields in executable payloads, inherited lineage and
+inherited event selections. The [lowering importer](../toolchain/bir2cir/Metadata/PublishedMemberResolver.cs)
+binds executable and lineage operands to rows in its selected graph.
+For an inherited event, [DLL projection](../toolchain/dll2klib/Program.cs)
+uses the adder reference to select the event and its paired remover in
+the referenced base declaration.
 Use this closed reference vocabulary at publication:
 
 | Reference | Written by the producer | Bound by the consumer |
@@ -251,9 +254,10 @@ resolution rules, including references through derived types. A new member
 can intercept such a reference even if the old base declaration still exists.
 
 For generated names, stdlib and irreducible semantic-only keys specify a versioned
-canonical grammar, independent of the current [BIR-derived ID](../toolchain/kotc/src/main/kotlin/kotc/backend/BirEmitter.kt).
+canonical grammar, independent of BIR serialization. For source callables see
+[the positional V1 grammar](../toolchain/kotc/src/main/kotlin/kotc/backend/SourceCallableKey.kt).
 Use a scoped declaration path and kind, binder counts and positions, receiver
-kinds, ordered semantic argument and result types (including nullability,
+kinds, ordinary versus vararg parameters, ordered semantic argument and result types (including nullability,
 projections, function kind, context and byref roles), and any actual overload
 discriminator. Distinguish owner `!i` and method `!!i`. A synthetic key derives
 from its owning exported key + defined role + semantic slot, never traversal
@@ -280,11 +284,15 @@ fixed by making the final emitter search harder.
    update the writer and runtime reader together for V1. The current string
    has no compatibility status. Add a single assembly-level
    ABI descriptor (use standard AssemblyMetadata, not a per-symbol carrier).
-   Proposed `DotKt.Abi=1` selects a complete, specified profile. V1 fixes the
+   `DotKt.Abi=1` selects a complete, specified profile. V1 fixes the
    common runtime protocol, metadata envelope and row/operand schemas, Kotlin
    metadata dialect and published executable dialect. Record the actual
    upstream metadata version once if not already in the selected header.
    Package version, target and compiler build number are not reader selectors.
+   Choose the schema once for the assembly. Attribute identity and target
+   select the payload role within that profile; neither individual attributes
+   nor inline bodies carry a second version. The leading byte in each binary
+   payload selects compression only (0 = none, 1 = raw DEFLATE).
    Both ordinary images advertise the same profile. Runtime-only and private
    stdlib modes retain their different documented payload sets.
 2. Read provenance and profile **before** either reader decodes any payload.
@@ -303,7 +311,21 @@ fixed by making the final emitter search harder.
    framing and link roles. Preserve runtime attributes as typed CLR contracts.
    Do not copy FIR types or reconstruct links by reverse lowering. Decode the
    producer's KLIB dialect before emitting a current frontend KLIB; relabeling
-   producer bytes with the current Kotlin version is not conversion. Preserve
+   producer bytes with the current Kotlin version is not conversion. The
+   MessagePack declaration envelope is `[module, supplementalOperands]`.
+   Its inner module array is `[metadataVersion, header, fragment, ...]`:
+   one producer `MetadataVersion.toString()` value as a MessagePack string,
+   then the upstream protobuf header and each fragment as binary values. The
+   protobuf header itself has no version field. V1 admits the canonical
+   `2.2.0` through `2.5.0` dialects emitted under the compiler's supported
+   stable language settings, before parsing those protobuf values. It emits
+   the selected producer value as the projected KLIB's `metadata_version`;
+   experimental dialects are not part of V1. In every supported source
+   mode the producer writes annotations to the core protobuf fields,
+   where DLL projection also adds CLR binding annotations. Mixing the
+   legacy extension fields with the core fields would hide the former
+   from Kotlin readers. Native projections have no
+   producer FIR dialect and use the current projection version. Preserve
    semantic-only declarations and dependencies such as access restrictions
    from non-public annotations. A supported plugin extension indexing producer
    tables needs those tables or a translation of its indices, not a blind
@@ -327,6 +349,9 @@ fixed by making the final emitter search harder.
 5. Keep exact `.links` MVID checks. Keys for aliases/intrinsics and callable
    equality must survive rebuilding and reordering the stdlib. Keep compile-only
    selections in the private index even where the runtime has no row.
+   The [V1 member key](architecture.md#standard-library-artifacts) must not depend on
+   a compiler graph serializer. A lifted or generated role that escapes needs
+   a stable owner and role, not the producer's source coordinates.
    Never use a producer's private KLIB, link file or SDK cache as the solution.
 
 ## 3. Make the published shape independent of the implementation
@@ -821,10 +846,11 @@ signatures**. Examples, not an allowlist:
 
 Use the [.NET assembly version guidance](https://learn.microsoft.com/en-us/dotnet/standard/library-guidance/versioning)
 for stable identity; it does not solve a NuGet downgrade or a missing helper.
-At restore use an exact private Toolchain. For Stdlib separate build selection
-from published dependency constraints: keep the normal minimum, check the actual
-resolved build asset against the selected SDK tuple before use. Compare
-evaluated MPP and base SDK versions too. Keep explicit no-stdlib mode separate.
+The SDK pins its private Toolchain at restore. For Stdlib, the published
+dependency is a minimum. The SDK checks the separately evaluated MPP and
+base versions and [checks the selected assets](../toolchain/msbuild/ValidateSdkAssets.cs)
+against the loaded Toolchain version and the module identities in the shipped
+link file. Explicit no-stdlib mode skips the stdlib pair check only.
 Reject a mixed tuple with actionable version/target information, not a late
 missing row. Run checks per target even for multi-target projects and direct
 references, including compile and runtime winners that differ. No synthesis of
@@ -1055,6 +1081,26 @@ The SDK does not consume this artifact. CI must work without yesterday's JVM,
 compiler installation or overwritten developer cache. For the first release,
 verify that its own baseline is complete and usable. Thereafter a missing
 required stable baseline fails the release check, not the library import path.
+
+**Writer and pin lifecycle.** The packaged SDK compiler shard runs
+[the graph](../tests/packaged-sdk/abi-baseline/README.md) from the current
+pack, with [reviewed stable pins](../tests/packaged-sdk/abi-baselines.json).
+Release captures the actual tagged writer's output before publication. Only
+DotKt stable releases starting at 0.10.0 attach `DotKt-abi-<version>.zip`;
+the zip and the nupkgs are separate release assets. No NuGet indexing wait
+or previous toolchain is involved. The zip's `manifest.json` records
+the full writer version, source revision, .NET SDK, targets, configuration,
+package digests and graph file digests.
+
+After publication, record the version (without build metadata) and zip
+SHA-256 printed by the release job as a JSON key/value in a reviewed pin
+change. The initial map is empty until 0.10.0. Keep 0.10.0 permanently.
+Advance the cumulative pin only after verification, retaining the first
+writer of each new profile and any otherwise uncovered client obligations.
+Verify checks the downloaded archive against its pin before use. In CI, both
+Verify and release require the first stable writer and the most recent
+preceding stable tag after V1. A major or
+minor number change does not authorize deleting previous obligations.
 
 **Static check.** Use [.NET package validation](https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/package-validation/overview)
 for the managed API baseline and compatible assets of the shipped runtime and

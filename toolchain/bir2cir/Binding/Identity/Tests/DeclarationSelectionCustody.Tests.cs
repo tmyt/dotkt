@@ -105,8 +105,7 @@ static partial class DeclarationSelectionCustody
             var defaultCall = new BirCallStatic {
                 Target = BirStaticTarget.Kotlin("selected-default", owner: new TypeNode.Fqn("Producer") { ProducerRelative = true }),
                 Method = "f" };
-            var defaultCodec = ExecutableBirCodec.Codec;
-            var selectedDefault = DefaultBirCarrier.Import(defaultCodec, ExecutableBirCodec.EncodeExpression(defaultCodec, defaultCall),
+            var selectedDefault = DefaultBirCarrier.Import(ExecutableBirCodec.EncodeExpression(defaultCall),
                 "ProducerLibrary", "default payload fixture");
             Require(selectedDefault is BirCallStatic { DeclarationId.Value: "selected-default",
                 Owner.Value: TypeNode.Fqn { KotlinAssembly: "ProducerLibrary" } }, "a default import changed its selected declaration");
