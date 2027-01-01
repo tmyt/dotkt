@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
 
 // Placement decisions are allocated once over the owning typed declarations.
 static partial class CompanionExtensionBinding
@@ -8,34 +10,48 @@ static partial class CompanionExtensionBinding
     internal sealed record Binding(string PhysicalName, TypeNode.Fqn PhysicalOwner, string ValueType = null,
         string AccessorDeclarationId = null);
     internal sealed record StaticMethodPair(string ImplementationId, MethodDefinitionIdentity Signature);
+    internal sealed record WrapperMethodPair(MethodDefinitionIdentity Signature, MethodDefinitionIdentity Wrapper, int ReceiverArity);
     public sealed class LocalIndex
     {
         internal LocalIndex(IReadOnlyDictionary<string, Binding> bindings, bool embedExtensionMarker,
-            IReadOnlyList<StaticMethodPair> staticMethods) =>
-            (Bindings, EmbedExtensionMarker, StaticMethods) = (bindings, embedExtensionMarker, staticMethods);
+            IReadOnlyList<StaticMethodPair> staticMethods, IReadOnlyList<WrapperMethodPair> wrappers) =>
+            (Bindings, EmbedExtensionMarker, StaticMethods, Wrappers) = (bindings, embedExtensionMarker, staticMethods, wrappers);
         internal IReadOnlyDictionary<string, Binding> Bindings { get; }
         internal bool EmbedExtensionMarker { get; }
         internal IReadOnlyList<StaticMethodPair> StaticMethods { get; }
+        IReadOnlyList<WrapperMethodPair> Wrappers { get; }
+
+        internal void CompleteWrapperSignatures(IEnumerable<BirFileDeclaration> roots)
+        {
+            if (Wrappers.Count == 0) return;
+            var selected = Wrappers.SelectMany(pair => new[] { pair.Signature, pair.Wrapper }).ToHashSet();
+            var methods = roots.SelectMany(root => root.Types.OrEmpty()).SelectMany(type => type.Methods.OrEmpty())
+                .Where(method => method.LocalMethodDefinition is { } definition && selected.Contains(definition))
+                .ToDictionary(method => method.LocalMethodDefinition);
+            foreach (var pair in Wrappers)
+            {
+                var signature = methods[pair.Signature].Params.OrEmpty();
+                var wrapper = methods[pair.Wrapper].Params.OrEmpty();
+                if (signature.Length != wrapper.Length)
+                    throw new InvalidOperationException("Companion-extension wrapper does not match its selected marker signature");
+                // Roslyn links an extension marker to its static wrapper by the exact
+                // signature, including ordered modifiers. Allocate on the marker only;
+                // the wrapper flattens the receiver frame ahead of its method frame.
+                for (var i = 0; i < wrapper.Length; i++)
+                {
+                    wrapper[i].Type = RemapWrapperType(signature[i].Type.Value, pair.ReceiverArity);
+                    wrapper[i].FunctionSignatureType = signature[i].FunctionSignatureType.HasValue
+                        ? RemapWrapperType(signature[i].FunctionSignatureType.Value, pair.ReceiverArity) : default(OptionalField<TypeNode>);
+                }
+            }
+        }
     }
 
-    static TypeNode RemapWrapperType(TypeNode type, int methodShift) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv => tv with { Scope = "method" },
-        TypeNode.Tv { Scope: "method" } tv => tv with { I = tv.I + methodShift },
-        TypeNode.Fqn f => f with { Args = f.Args?.Select(arg => RemapWrapperType(arg, methodShift)).ToArray() },
-        TypeNode.Nullable nullable => new TypeNode.Nullable(RemapWrapperType(nullable.Of, methodShift)),
-        TypeNode.Oblivious oblivious => new TypeNode.Oblivious(RemapWrapperType(oblivious.Of, methodShift)),
-        TypeNode.Array array => new TypeNode.Array(RemapWrapperType(array.Elem, methodShift)),
-        TypeNode.ByRef byRef => new TypeNode.ByRef(RemapWrapperType(byRef.Of, methodShift)),
-        TypeNode.Fn function => new TypeNode.Fn(
-            function.Suspend,
-            RemapWrapperType(function.Ret, methodShift),
-            function.Params.Select(parameter => RemapWrapperType(parameter, methodShift)).ToArray(),
-            function.Recv == null ? null : RemapWrapperType(function.Recv, methodShift),
-            function.Clr,
-            function.Ctx?.Select(parameter => RemapWrapperType(parameter, methodShift)).ToArray()),
-        _ => type,
-    };
+    static TypeNode RemapWrapperType(TypeNode type, int methodShift) => TypedExecutableFrames.RewriteType(type, tv => tv.Scope switch {
+        "type" => tv with { Scope = "method" },
+        "method" when methodShift != 0 => tv with { I = tv.I + methodShift },
+        _ => null,
+    });
 
     static string CoreName(string kind, string sourceName)
     {

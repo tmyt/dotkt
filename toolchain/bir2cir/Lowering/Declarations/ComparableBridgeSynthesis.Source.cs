@@ -8,26 +8,28 @@ using DotKt.Cir;
 // must terminate this physical Int32 slot rather than return Nothing's CLR object erasure (#321).
 static partial class ComparableBridgeSynthesis
 {
-    // An existing non-generic face already supplies the erased slot. Otherwise
-    // keep every eligible application; interface order does not select a body.
-    static IReadOnlyList<TypeNode> ComparableArguments(IEnumerable<TypeNode> interfaces, Func<TypeNode,TypeNode> physical,
+    // A directly authored non-generic face owns its own map. A collapsed Kotlin
+    // face already supplies the interface, but its implicit slot can be displaced.
+    static (IReadOnlyList<TypeNode> Arguments, bool Collapsed) ComparableArguments(IEnumerable<TypeNode> interfaces, Func<TypeNode,TypeNode> physical,
         Func<TypeNode.Fqn, bool> isComparable, Func<TypeNode.Fqn, bool> isKotlinComparable, ReferenceMetadataIndex references)
     {
         var arguments = new List<TypeNode>();
+        var collapsed = new List<TypeNode>();
         foreach (var type in interfaces)
         {
             if (type is not TypeNode.Fqn face || !isComparable(face)) continue;
-            if (face.Args == null) return [];
+            if (face.Args == null) return ([], false);
             if (face.Args is [var argument])
             {
                 // CLR IComparable<object> is still a generic native slot.
                 // Only the Kotlin alias's application collapses to IComparable.
                 if (isKotlinComparable(face)
-                    && BirTypeLowering.ComparableApplicationCollapses(physical?.Invoke(argument) ?? argument, references)) return [];
-                arguments.Add(argument);
+                    && BirTypeLowering.ComparableApplicationCollapses(physical?.Invoke(argument) ?? argument, references))
+                    collapsed.Add(argument);
+                else arguments.Add(argument);
             }
         }
-        return arguments;
+        return collapsed.Count != 0 ? (collapsed, true) : (arguments, false);
     }
 
     // The selected declaration identity decides the role: an override edge implements Comparable's compareTo
@@ -50,7 +52,7 @@ static partial class ComparableBridgeSynthesis
         foreach (var declaration in file.Types.OrEmpty())
         {
             if (declaration.Kind.OrDefault() != "class" || !declaration.Interfaces.HasValue) continue;
-            var arguments = ComparableArguments(declaration.Interfaces.Value, physical, isComparable, isKotlinComparable, references);
+            var (arguments, collapsed) = ComparableArguments(declaration.Interfaces.Value, physical, isComparable, isKotlinComparable, references);
             if (arguments.Count == 0) continue;
             if (!declaration.Methods.HasValue) declaration.Methods = Array.Empty<BirFunctionDeclaration>();
             var methods = declaration.Methods.Value;
@@ -62,7 +64,7 @@ static partial class ComparableBridgeSynthesis
                 method.Params.HasValue && method.Params.Value.Length == 1
                 && method.Overrides.OrEmpty().Any(edge => IsComparableOverride(edge, arguments, selects))).ToArray();
             var targets = Targets(selectsCompareTo);
-            if (targets.Length == 0 && selectsNativeCompareTo != null)
+            if (targets.Length == 0 && !collapsed && selectsNativeCompareTo != null)
             {
                 // A unique native face can be bridged, but independent native
                 // applications are not evidence for a single erased contract.
@@ -74,6 +76,19 @@ static partial class ComparableBridgeSynthesis
             if (targets.Length != 1 || !targets[0].Params.Value[0].Type.HasValue)
                 throw new InvalidOperationException($"bir2cir: '{name}' has no unique selected Comparable.compareTo implementation");
             var target = targets[0];
+            var slot = erasedSlot();
+            TypeNode OwnerKey(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(type, references);
+            if (methods.SelectMany(method => method.ClrInterfaceImpls.OrEmpty()
+                    .Concat(DeclarationSignatureIdentity.SelectedInterfaceSlots(method))).Any(existing =>
+                ClrMemberResolution.SameSelectedMethodImplDeclaration(existing, slot, references)
+                && OwnerKey(existing.Owner.Value) == OwnerKey(slot.Owner.Value))) continue;
+            if (collapsed)
+            {
+                // CLR lowering already emits this interface. Retain the selected
+                // MethodDef for allocation without replacing an ordinary match.
+                DeclarationSignatureIdentity.RecordSelectedPhysicalSlot(target, slot, isInterface: true);
+                continue;
+            }
             var targetParameter = target.Params.Value[0].Type.Value;
             var input = new BirParameter { Name = "obj", Type = new TypeNode.Fqn("kotlin.Any") };
             var call = ClrMemberResolution.SelectedPhysicalInstanceCall(new TypeNode.Fqn(name), target, new BirThis(),
@@ -92,7 +107,6 @@ static partial class ComparableBridgeSynthesis
             var suffix = 0;
             string bridgeName;
             do { bridgeName = "$comparableCompareTo$" + suffix++; } while (used.Contains(bridgeName));
-            var slot = erasedSlot();
             var bridge = MaterializedExecutable.NormalizeSource(new BirFunctionDeclaration {
                 Name = bridgeName, Static = false, Override = false, Virtual = true,
                 Abstract = false, Vis = "private", Generated = true, PhysicalSlotBridge = true,

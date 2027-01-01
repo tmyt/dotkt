@@ -1,6 +1,16 @@
 """Read value flow in CIR assertions without assuming that call operands are inline."""
 
 
+def signature_value_type(slot):
+    """Drop declaration discriminators only when inspecting the value representation."""
+    while slot.get("t") == "mod" and slot.get("req") is False:
+        marker = slot["m"]
+        if marker.get("t") != "fqn" or not marker["name"].startswith("DotKt.Runtime.CompilerServices.$Signature$"):
+            break
+        slot = slot["of"]
+    return slot
+
+
 def result_value(node):
     while node.get("k") == "valueBlock":
         node = node["result"]

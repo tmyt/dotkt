@@ -228,7 +228,11 @@ internal static class CallableVisibilityMetadataInspector
         Require((method.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public,
             "reference helper lost public physical access");
         // Opaque value transport does not remove the independent source/storage frame or its source constraint.
-        Require(md.GetBlobBytes(method.Signature).SequenceEqual(new byte[] { 0x10, 2, 1, 0x1c, 0x1c }),
+        var encoded = md.GetBlobReader(method.Signature);
+        Require(encoded.ReadSignatureHeader().RawValue == 0x10
+            && encoded.ReadCompressedInteger() == 2 && encoded.ReadCompressedInteger() == 1
+            && encoded.ReadSignatureTypeCode() == SignatureTypeCode.Object
+            && encoded.ReadValueCode(md) == SignatureTypeCode.Object && encoded.RemainingBytes == 0,
             "reference generic identity signature changed: " + Convert.ToHexString(md.GetBlobBytes(method.Signature)));
         Require(method.GetGenericParameters().Count == 2, "reference physical generic frame changed");
         var parameter = method.GetGenericParameters().Select(md.GetGenericParameter).Single(parameter => parameter.Index == 0);

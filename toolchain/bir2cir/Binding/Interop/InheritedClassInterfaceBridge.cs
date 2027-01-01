@@ -153,7 +153,9 @@ static partial class InheritedClassInterfaceBridge
                     PropertyAssociation = copy.PropertyAssociation, TypeParams = copy.TypeParams,
                     RetSuspendFnTypePre = copy.RetSuspendFnTypePre,
                     MethodTypeParameterBoundsPre = copy.MethodTypeParameterBoundsPre,
-                    SignatureOverrideDeclarations = copy.SignatureOverrideDeclarations,
+                    // The inherited class method is the callee, not a slot
+                    // overridden by this bridge (including both suspend entries).
+                    SignatureOverrideDeclarations = DeclarationSignatureIdentity.OverrideIds(interfaceEdges),
                     Static = false, Override = false, Abstract = false, Virtual = true, Vis = "public",
                     Attrs = Array.Empty<BirAttribute>(),
                     Overrides = interfaceEdges.Select(edge => (BirOverride)edge.Rewrite(node => node)).ToArray(),
@@ -171,7 +173,6 @@ static partial class InheritedClassInterfaceBridge
                 {
                     bridge.MaterialFrameOrigin = declarationId;
                     bridge.LocalBodyEntry = new(bridge.DeclarationId.Value, null);
-                    bridge.SignatureOverrideDeclarations = interfaceEdges.Select(edge => edge.DeclarationId.Value).Distinct().ToArray();
                 }
                 owner.Methods = owner.Methods.OrEmpty().Append(bridge).ToArray();
             }

@@ -196,7 +196,13 @@ static partial class EnumValueLowering
         var evaluations = 0;
         file.Visit(node => { if (node is BirCallStatic { Method.Value: "sourceName" }) evaluations++; });
         if (evaluations != 1) throw new InvalidOperationException("Typed enum parse evaluates its name more than once");
-        LocalRuntimeStaticCalls.PublishReferences(new BirInlinePayload { Body = method.Body });
+        var any = new TypeNode.Fqn("kotlin.Any");
+        var runtime = new BirFileDeclaration { FileClass = "DotKt.Runtime.CompilerServices.EnumRuntimeKt",
+            Methods = new[] { new BirFunctionDeclaration {
+                Name = "kotlinEnumValueOf", DeclarationId = "parse", Static = true, Ret = any,
+                Params = new[] { new BirParameter { Type = any }, new BirParameter { Type = nameInput.Type } },
+            } } };
+        LocalRuntimeStaticCalls.PublishReferences(new BirInlinePayload { Body = method.Body }, new SourceHelperBinder([runtime], null));
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer)) { file.WriteJson(writer); writer.Flush(); }
         if (!ExecutableLocalBindings.AlphaEquivalent(file, BirGraphJson.ReadFile(buffer.WrittenSpan.ToArray()))

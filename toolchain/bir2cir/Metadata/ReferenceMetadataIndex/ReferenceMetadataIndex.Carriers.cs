@@ -59,7 +59,8 @@ sealed partial class ReferenceMetadataIndex
         if (_compilerRuntimeSourceTypes?.Contains(name) == true)
         {
             var methods = _compilerRuntimeSourceInstanceMethods[name].Where(method =>
-                method.Name == member && method.Getter == getter && method.Parameters.Length == parameterCount).ToArray();
+                method.Name == member && method.Getter == getter && method.MethodArity == 0
+                && method.Parameters.Length == parameterCount).ToArray();
             return methods.Length switch {
                 0 => null,
                 1 => (open, methods[0].Identity),
@@ -135,7 +136,8 @@ sealed partial class ReferenceMetadataIndex
     Dictionary<string, SourceAlias> _compilerSourceAliases;
     Dictionary<string, ValueRepresentationBinding> _compilerSourceRepresentations;
     readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
-    readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, TypeNode[] Parameters, bool Getter);
+    readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, int MethodArity,
+        TypeNode[] Parameters, bool Getter);
     ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
     ILookup<string, RuntimeSourceInstanceMethod> _compilerRuntimeSourceInstanceMethods;
     readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
@@ -171,7 +173,8 @@ sealed partial class ReferenceMetadataIndex
                 declaration.Ret.OrDefault());
         }
     }
-    readonly Dictionary<(string Owner, int OwnerArity, string Member, int Parameters, bool Getter), RuntimeInstanceSlot> _compilerRuntimeInstanceSlots = new();
+    readonly Dictionary<(string Owner, int OwnerArity, string Member, int MethodArity, int Parameters, bool Getter),
+        RuntimeInstanceSlot> _compilerRuntimeInstanceSlots = new();
 
     internal void CaptureCompilerRuntimeDeclarations(IEnumerable<BirFileDeclaration> roots)
     {
@@ -216,14 +219,13 @@ sealed partial class ReferenceMetadataIndex
 
         _compilerRuntimeSourceInstanceMethods = types
             .SelectMany(owner => owner.Methods.OrEmpty().Where(method =>
-                    method.DeclarationId.HasValue && !method.Static.OrDefault()
-                    && method.TypeParams.OrEmpty().Length == 0)
+                    method.DeclarationId.HasValue && !method.Static.OrDefault())
                 .Select(method => {
                     var property = KotlinPropertyAccessors.TryIdentity(method, out var name, out var role);
                     var recipeName = property ? role == "get" ? name : null
                         : method.DeclarationSourceName.OrDefault() ?? method.Name.OrDefault();
                     return (Owner: owner.Name.Value, Method: new RuntimeSourceInstanceMethod(
-                        method.DeclarationId.Value, recipeName,
+                        method.DeclarationId.Value, recipeName, method.TypeParams.OrEmpty().Length,
                         method.Params.OrEmpty().Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray(), property));
                 }).Where(row => row.Method.Name != null))
             .ToLookup(row => row.Owner, row => row.Method, StringComparer.Ordinal);
@@ -287,15 +289,16 @@ sealed partial class ReferenceMetadataIndex
     // Choose a fixed generated operation on the owning compiler stdlib.
     // The recipe's name is not a substitute for a MethodDef at any use site.
     internal RuntimeInstanceSlot CompilerRuntimeInstanceSlot(string name, string member, int parameters,
-        bool getter = false, int ownerArity = 0)
+        bool getter = false, int ownerArity = 0, int methodArity = 0)
     {
-        var key = (name, ownerArity, member, parameters, getter);
+        var key = (name, ownerArity, member, methodArity, parameters, getter);
         if (_compilerRuntimeInstanceSlots.TryGetValue(key, out var selected)) return selected;
         var owner = CompilerRuntimeDeclaration(name);
         if (owner.DeclarationAssembly == null)
         {
             if (_compilerRuntimeSourceInstanceMethods?[name].Where(method =>
-                method.Getter == getter && method.Parameters.Length == parameters && method.Name == member).ToArray() is not [var source])
+                method.Getter == getter && method.MethodArity == methodArity
+                && method.Parameters.Length == parameters && method.Name == member).ToArray() is not [var source])
                 throw NoRuntimeSlot();
             return _compilerRuntimeInstanceSlots[key] = new(owner, source.Identity, member, getter);
         }
@@ -309,7 +312,8 @@ sealed partial class ReferenceMetadataIndex
             ? properties.Select(property => (Method: property.GetGetMethod(nonPublic: true), Property: property.Name))
             : MetadataDeclaredMembers.Methods(definition).Where(method => !accessors.Contains(method.MetadataToken))
                 .Select(method => (Method: method, Property: (string)null));
-        if (declared.Where(row => row.Method != null && !row.Method.IsStatic && !row.Method.IsGenericMethod
+        if (declared.Where(row => row.Method != null && !row.Method.IsStatic
+                && row.Method.GetGenericArguments().Length == methodArity
                 && row.Method.GetParameters().Length == parameters)
             .Select(row => (row.Method, Slot: ReadRuntimeInstanceRole(row.Method, row.Property)))
             .Where(row => row.Slot?.Name == member).ToArray() is not [var imported])
@@ -327,7 +331,7 @@ sealed partial class ReferenceMetadataIndex
         var expected = parameters.Select(ParameterKey).ToArray();
         if (owner.DeclarationAssembly == null)
         {
-            if (_compilerRuntimeSourceInstanceMethods?[name].Where(method => !method.Getter && method.Name == member
+            if (_compilerRuntimeSourceInstanceMethods?[name].Where(method => !method.Getter && method.MethodArity == 0 && method.Name == member
                     && Matches(method.Parameters))
                 .ToArray() is not [var source])
                 throw NoDeclaration();

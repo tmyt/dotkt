@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native location/proof roles remain exact without changing ordinary Kotlin storage."""
-from carrier_inspection import member_payloads, property_accessors
+from carrier_inspection import member_payloads, member_payloads_in_owners, property_accessors
 import json
 import sys
 
@@ -110,18 +110,31 @@ proof = {"t": "fqn", "name": "roundtrip.dependentnative.ForeignBoundBase`1",
          "args": [{"t": "fqn", "name": "System.String"}], "assembly": "RoundtripProducer"}
 bridge_owner = next(item for item in native["types"] if item["name"].endswith(".GenericNativeProofBridge"))
 checked = next(item for item in bridge_owner["methods"] if item["name"] == "checked")
-forwarder, = (item for item in bridge_owner["methods"] if item.get("clrInterfaceImpls")
-              and any(call.get("k") == "callInstance"
-                      and call.get("localMethodDefinitionSlot") == checked["localMethodDefinitionSlot"]
-                      for call in nodes(item["body"])))
-edge, = forwarder["clrInterfaceImpls"]
-bridge_carrier, = (item for item in native["types"] if item["name"] == edge["owner"]["name"])
+edges = [(method, edge) for method in bridge_owner["methods"]
+         for edge in method.get("clrInterfaceImpls", [])]
+interface_owners = {edge["owner"]["name"] for _, edge in edges}
+carriers = [owner for owner in native["types"] if owner["name"] in interface_owners]
+slots = {slot["localMethodDefinitionSlot"]: (carrier, slot) for carrier in carriers
+         for slot in carrier["methods"] if "localMethodDefinitionSlot" in slot}
+facts = member_payloads_in_owners(carriers)
+# The carrier declaration with checked's exact origin is distinct from
+# the read projection and from its constraint-only sibling.
+selected = [(forwarder, edge, *slots[edge["localMethodDefinitionSlot"]]) for forwarder, edge in edges]
+(forwarder, edge, bridge_carrier, slot), = (
+    row for row in selected if facts[id(row[3])].get("origin", {}).get("sourceDeclaration") == checked["definitionKey"]
+)
+assert edge["owner"] == {"t": "fqn", "name": bridge_carrier["name"]}
 assert bridge_carrier["vis"] == "internal"
-slot, = (item for item in bridge_carrier["methods"]
-         if item.get("localMethodDefinitionSlot") == edge["localMethodDefinitionSlot"])
-assert member_payloads(bridge_carrier)[id(slot)]["origin"]["sourceDeclaration"] == checked["definitionKey"]
-for declaration in (slot, forwarder, *forwarder["clrInterfaceImpls"]):
-    assert proof in declaration["typeParams"][0]["constraints"]
+assert edge["params"] == [parameter["type"] for parameter in slot["params"]] == [
+    parameter["type"] for parameter in forwarder["params"]
+]
+call, = (call for call in nodes(forwarder["body"]) if call.get("k") == "callInstance")
+assert call["localMethodDefinitionSlot"] == checked["localMethodDefinitionSlot"]
+assert call.get("calleeParams", call["sig"]) == [parameter["type"] for parameter in checked["params"]]
+assert slot["typeParams"] == forwarder["typeParams"] == checked["typeParams"]
+assert proof in slot["typeParams"][0]["constraints"]
+assert edge["arity"] == len(slot["typeParams"])
+assert call["typeArgs"] == [{"t": "tv", "scope": "method", "i": index} for index in range(edge["arity"])]
 
 bound_name = "roundtrip.dependentnative.ForeignBoundBase"
 source_bound = {"t": "fqn", "name": bound_name + "$star", "assembly": "RoundtripProducer"}

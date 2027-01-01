@@ -208,6 +208,13 @@ static class SupertypeGraph
     internal static TypeNode.Fqn[] SelectedOverrideOwners(Def owner, IReadOnlyDictionary<string, Def> hierarchy, ReferenceMetadataIndex refs,
         IReadOnlyList<(string Id, TypeNode.Fqn Owner)> selections, string id, string declaringOwner, System.Reflection.MethodInfo reference)
     {
+        var applications = (selections ?? []).Where(edge => edge.Id == id).Select(edge => edge.Owner);
+        return SelectedOverrideOwners(owner, hierarchy, refs, applications, declaringOwner, reference);
+    }
+
+    internal static TypeNode.Fqn[] SelectedOverrideOwners(Def owner, IReadOnlyDictionary<string, Def> hierarchy, ReferenceMetadataIndex refs,
+        IEnumerable<TypeNode.Fqn> applications, string declaringOwner, System.Reflection.MethodInfo reference)
+    {
         // The selected MethodDef identifies the TypeDef across reference spellings;
         // the Kotlin override edge distinguishes applications of that declaration.
         // Reachable edges resolve in the reference universe. The shipped twin
@@ -219,8 +226,8 @@ static class SupertypeGraph
         var candidates = Reachable(owner, hierarchy, refs).Select(e => e.spec).Where(Declares)
             .Select(s => s with { Name = declaringOwner }).Distinct().ToArray();
         if (candidates.Length == 1) return candidates;
-        var selected = (selections ?? []).Where(e => e.Id == id && Declares(e.Owner))
-            .Select(e => e.Owner with { Name = declaringOwner }).Distinct().ToArray();
+        var selected = applications.Where(Declares)
+            .Select(s => s with { Name = declaringOwner }).Distinct().ToArray();
         if (selected.Length == 0 || selected.Any(s => !candidates.Contains(s)))
             throw new InvalidOperationException($"Selected override of '{declaringOwner}' has no matching constructed supertype on '{owner.Name}'");
         return selected;
