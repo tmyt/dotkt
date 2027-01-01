@@ -216,6 +216,23 @@ class DeclarationIdentityTest {
     }
 
     @Test
+    fun callableKeysUseBinderPositionsRatherThanSourceNames() {
+        val container = owner("Box")
+        val outer = parameter(container, "T", 0)
+        container.typeParameters = listOf(outer)
+        fun key(name: String, useOwner: Boolean): String {
+            val fn = IrFactoryImpl.buildFun { this.name = Name.identifier("get"); returnType = outer.defaultType }
+                .apply { parent = container }
+            val inner = parameter(fn, name, 0)
+            fn.typeParameters = listOf(inner)
+            fn.addValueParameter("value", (if (useOwner) outer else inner).defaultType)
+            return BirEmitter().declarationId(fn)
+        }
+        assertEquals(key("U", false), key("Renamed", false))
+        assertNotEquals(key("T", false), key("T", true))
+    }
+
+    @Test
     fun selectedDeclarationsIgnoreAmbientGenericFramesAndRestoreCallerState() {
         val outer = owner("Outer")
         val t = parameter(outer, "T", 0)

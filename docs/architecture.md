@@ -106,8 +106,10 @@ For inherited defaults a separate, sparse relation links each runtime MethodImpl
 body to the reference MethodDef it forwards to. One source may have multiple bridges;
 the slot itself comes from the runtime MethodImpl, not the reference interface map.
 
-The same sidecar indexes selected private reference rows by a compact key derived from
-the compiler definition key and its metadata kind. When publishing inline bodies,
+The same sidecar also indexes reference MethodDefs and FieldDefs, including
+compile-only members. TypeDefs participate in the twin map, but an external
+type operand already has a scoped classifier. Only a member operand needs
+this second kind of link. When publishing inline bodies,
 defaults, constructor adapters, or inherited method lineage, `bir2cir` uses that key
 in place of the private stdlib MVID and token. On import it resolves the key in the
 consuming reference image before lowering the body or indexing the inherited slot.
@@ -115,6 +117,17 @@ Local fixups and exact references to other DLLs keep their own identities.
 When no executable MethodDef describes a stdlib callable reference, its equality token
 uses the same portable key. A signature-only row can supply this key without becoming
 an invocation target. The original definition keys are only needed when building the SDK.
+
+For V1, the member key is SHA-256 over the ECMA-335 table byte (Field 0x04,
+MethodDef 0x06) and the UTF-8 definition key. For a source callable,
+[`SourceCallableKey`](../toolchain/kotc/src/main/kotlin/kotc/backend/SourceCallableKey.kt)
+encodes the already selected declaration in its own frame. The grammar uses
+explicit role and type tags, ordered parameters and bounds, owner and method
+binder **positions**, and length-prefixed names with their scopes. It does
+not hash BIR JSON, the spelling of a type parameter, a metadata row number
+or an enumeration order. This is neither a lookup by signature nor a second
+identity table in user DLLs. Only keys used outside the producing build need
+to survive a rebuild; local allocation and the temporary twin join are private.
 
 The split prevents frontend declarations, binding metadata, and executable implementations from being treated as one interchangeable artifact.
 

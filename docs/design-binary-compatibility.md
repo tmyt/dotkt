@@ -330,6 +330,9 @@ fixed by making the final emitter search harder.
 5. Keep exact `.links` MVID checks. Keys for aliases/intrinsics and callable
    equality must survive rebuilding and reordering the stdlib. Keep compile-only
    selections in the private index even where the runtime has no row.
+   The [V1 member key](architecture.md#standard-library-artifacts) must not depend on
+   a compiler graph serializer. A lifted or generated role that escapes needs
+   a stable owner and role, not the producer's source coordinates.
    Never use a producer's private KLIB, link file or SDK cache as the solution.
 
 ## 3. Make the published shape independent of the implementation
