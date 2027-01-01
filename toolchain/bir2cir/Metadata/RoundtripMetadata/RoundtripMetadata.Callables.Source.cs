@@ -68,11 +68,13 @@ static partial class RoundtripMetadata
                 }
                 else StampMethodMetadata(method);
                 method.RoundtripSuspend = default;
-                Parameters(method.Params.OrEmpty());
+                // A private body needs logical parameter types while lowering its
+                // executable, but only the declaration publishes those types.
+                Parameters(method.Params.OrEmpty(), NullableRepresentationViews.IsPrivateBodyEntry(method));
             }
         }
 
-        void Parameters(BirParameter[] parameters)
+        void Parameters(BirParameter[] parameters, bool privateBody = false)
         {
             foreach (var parameter in parameters)
             {
@@ -88,7 +90,7 @@ static partial class RoundtripMetadata
                 var context = parameter.Mods.OrDefault()?.Context.OrDefault() == true;
                 var extension = parameter.Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true;
                 if (context && extension) throw new InvalidOperationException("Conflicting Kotlin declaration parameter roles");
-                parameter.RoundtripSlot = PrepareSlot(parameter.Type.OrDefault(), parameter.KotlinType,
+                parameter.RoundtripSlot = PrepareSlot(parameter.Type.OrDefault(), privateBody ? default : parameter.KotlinType,
                     parameter.SuspendFnType, parameter.NullableGeneric, parameter.CtxFnType,
                     context ? DeclarationSlotRole.ContextParameter
                         : extension ? DeclarationSlotRole.ExtensionReceiver : DeclarationSlotRole.Ordinary);

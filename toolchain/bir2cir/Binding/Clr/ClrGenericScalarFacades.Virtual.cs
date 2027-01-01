@@ -146,15 +146,23 @@ sealed partial class ClrGenericScalarFacades
                     var selected = new SelectedMethod(owner, method, method.Name.Value);
                     if (target == null)
                     {
+                        // A concrete implementation can explicitly fill an inherited
+                        // slot. An abstract one cannot: there is no body to forward
+                        // to, and a private proxy would hide the CLR override point.
+                        if (method.Abstract.OrDefault())
+                            throw new InvalidOperationException($"Cannot expose inherited CLR virtual '{owner.Name}.{slot.Member.Value}' "
+                                + $"(generic arity {view.Parameters.Length}): no unambiguous abstract override. Use a distinct @ClrName for conflicting declarations.");
                         var arguments = Enumerable.Range(0, view.Frame.PhysicalArity)
                             .Select(i => (TypeNode)new TypeNode.Tv("method", view.Frame.PhysicalSlot(i).SourceIndex)).ToArray();
                         var parameters = slot.Params.Value.Select((type, i) => new BirParameter {
                             Name = method.Params.Value[i].Name, Type = BirGraphValue.CopyType(type),
                         }).ToArray();
                         var signature = method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
-                        target = Forward(owner, method, refs, referenceBuild, view.Parameters, arguments,
+                        var draft = Forward(owner, method, refs, referenceBuild, view.Parameters, arguments,
                             signature, method.Ret.Value, parameters, slot.Ret.Value, [],
-                            slot.Params.Value.Select(type => type is TypeNode.Tv).ToArray(), slot.Ret.Value is TypeNode.Tv, []).Method;
+                            slot.Params.Value.Select(type => type is TypeNode.Tv).ToArray(), slot.Ret.Value is TypeNode.Tv, []);
+                        BindArrayArguments(selected, selected.Name, draft, view.Frame, refs, _ => Allocate());
+                        target = draft.Method;
                         target.Name = Allocate();
                         target.Vis = "private";
                         target.Virtual = true;

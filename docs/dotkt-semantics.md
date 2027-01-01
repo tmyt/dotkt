@@ -2956,6 +2956,15 @@ An array argument's value-storage companion is `System.Array` for both open and 
 instantiations; its ordinary argument still names the exact native array witness. This
 keeps a separately compiled `Cargo<Array<T?>, U>` consistent with its concrete consumer.
 
+For a generic virtual method such as `fun <T> values(): Array<T?>`, a
+C# implementation declares `override Array values<T>()` on a class. The
+CLR entry uses the declared method arity. An owner parameter remains an
+owner parameter. Kotlin allocates an `object[]` for an ordinary nullable
+`int` component and a `string[]` for a `string` component. The boundary
+does not copy an array to adapt its component type. An abstract override
+needs an unambiguous CLR entry: a conflicting explicit `@ClrName` must
+be changed rather than hiding the override behind a private forwarder.
+
 The Kotlin transport is not the C# signature. For example, on an ordinary
 `Box<T>`, a final `fun <U> second(first: T, other: U): U` is callable as
 `int n = box.second("text", 42)` on a `Box<string>`. The receiver supplies
