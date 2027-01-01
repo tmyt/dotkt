@@ -24,6 +24,32 @@ if len(sys.argv) != 2:
 with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
 
+def one(items, description):
+    matches = list(items)
+    if len(matches) != 1:
+        raise SystemExit(f"CIR: found {len(matches)} {description}, expected 1")
+    return matches[0]
+
+
+def binders(declaration, scope):
+    count = len(declaration.get("capturedTypeParams", [])) + len(declaration.get("typeParams", []))
+    return [{"t": "tv", "scope": scope, "i": i} for i in range(count)]
+
+
+def selected_call(body, methods):
+    call = one((node for node in objects(body)
+                if node.get("k") in ("callInstance", "callStatic")
+                and node.get("localMethodDefinitionSlot") in methods), "calls to the selected owner")
+    return call, methods[call["localMethodDefinitionSlot"]]
+
+
+def selected_machine(entry, nested):
+    allocation = one((node for node in objects(entry["body"])
+                      if node.get("k") == "new" and node["type"].get("name") in nested),
+                     f"state machine allocations in {entry['name']}")
+    return allocation["type"].get("args", []), nested[allocation["type"]["name"]]
+
+
 owner_t = {"t": "tv", "scope": "type", "i": 0}
 constructed_box = {
     "t": "fqn",
@@ -32,8 +58,8 @@ constructed_box = {
         {"t": "fqn", "name": "System.Object"}
     ],
 }
-# The outer owner needs its full frame, but the box stores the tag in
-# an erased scalar field. Its two declared binders take only A and B.
+# The box stores the tag in an erased scalar field. Its two declared binders
+# take the erased list argument and the owner parameter, not its storage slot.
 mixed_box = {
     "t": "fqn",
     "name": "MaterializedMixedBox",
@@ -43,28 +69,33 @@ mixed_box = {
     ],
 }
 
-for state_machine_name, box_name, expected in (
-    ("MaterializedConstructedOwner_awaitList$sm", "MaterializedConstructedBox", constructed_box),
-    ("MaterializedMixedOwner_awaitTaggedList$sm", "MaterializedMixedBox", mixed_box),
+for owner_name, method_name, box_name, expected in (
+    ("MaterializedConstructedOwner", "awaitList", "MaterializedConstructedBox", constructed_box),
+    ("MaterializedMixedOwner", "awaitTaggedList", "MaterializedMixedBox", mixed_box),
 ):
-    state_machines = [
-        item
-        for item in root.get("types", [])
-        if isinstance(item, dict) and item.get("name") == state_machine_name
-    ]
-    if len(state_machines) != 1:
-        raise SystemExit(
-            f"CIR: found {len(state_machines)} {state_machine_name} state machines, expected 1"
-        )
+    owner = one((item for item in root["types"] if item.get("name") == owner_name), owner_name)
+    bridge = one((method for method in owner["methods"] if method["name"] == method_name), method_name)
+    methods = {method["localMethodDefinitionSlot"]: method for method in owner["methods"]
+               if "localMethodDefinitionSlot" in method}
+    nested = {item["name"]: item for item in root["types"] if item.get("nestedIn") == owner_name}
 
-    state_machine = state_machines[0]
-    frame = [parameter["name"] for parameter in
-             state_machine.get("capturedTypeParams", []) + state_machine.get("typeParams", [])]
-    # Both enclosing owners store T and construct a Kotlin list with T elements.
-    if frame != ["dotkt$outer0", "dotkt$outer1", "dotkt$outer2"]:
-        raise SystemExit(
-            f"CIR: {state_machine_name} does not capture its enclosing owner's native/storage/element frame: {frame}"
-        )
+    _, entry = selected_call(bridge["body"], methods)
+    arguments, entry_machine = selected_machine(entry, nested)
+    owner_frame = binders(owner, "type")
+    if (owner_frame != [owner_t] or arguments != owner_frame or entry_machine.get("typeParams")
+            or len(entry_machine.get("capturedTypeParams", [])) != len(owner_frame)):
+        raise SystemExit(f"CIR: {method_name} cold entry does not capture its owner frame: {arguments!r}")
+
+    # The body-only storage demand is carried by the private static body,
+    # not by the owner TypeDef or the authored suspend entry's machine.
+    call, body = selected_call(entry_machine["methods"], methods)
+    arguments, state_machine = selected_machine(body, nested)
+    body_frame = binders(body, "method")
+    if (body.get("static") is not True or body.get("vis") != "private"
+            or call.get("typeArgs") != [*owner_frame, {"t": "fqn", "name": "object"}]
+            or len(body_frame) != len(call["typeArgs"]) or arguments != body_frame
+            or state_machine.get("capturedTypeParams") or len(state_machine.get("typeParams", [])) != len(body_frame)):
+        raise SystemExit(f"CIR: {method_name} private body did not keep its ordered owner and storage operands")
 
     constructions = [
         item
@@ -75,7 +106,7 @@ for state_machine_name, box_name, expected in (
     ]
     if len(constructions) != 1:
         raise SystemExit(
-            f"CIR: found {len(constructions)} {box_name} constructions in {state_machine_name}, "
+            f"CIR: found {len(constructions)} {box_name} constructions in {state_machine['name']}, "
             "expected 1"
         )
     if constructions[0].get("type") != expected:

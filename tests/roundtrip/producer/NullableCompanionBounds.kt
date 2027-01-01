@@ -84,6 +84,7 @@ open class OwnerBoundedCompanionSinkBase<Root : CompanionNamed> {
     fun roots(): List<Root?> = emptyList()
     fun <T : Root> count(values: List<T?>): Int = values.size
 }
+open class OwnerBoundedCompanionSinkMiddle<Root : CompanionNamed, Unused> : OwnerBoundedCompanionSinkBase<Root>()
 class LocalBoundedCompanionSink : BoundedCompanionSinkBase(), BoundedCompanionSink
 
 interface DefaultCompanionSink { fun <T> count(values: List<T?>): Int = values.size }

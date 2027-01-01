@@ -24,6 +24,7 @@ static partial class InheritedClassInterfaceBridge
         // lowering snapshot declarations. Inherited generic bodies also need the
         // declaration's lexical frame to adapt a newly introduced interface slot.
         var defs = SupertypeGraph.CollectSource(roots);
+        var sourceOrder = new InnerApplicationOrder(roots, refs);
         var declarations = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
         foreach (var declaration in roots.SelectMany(root => root.Types.OrEmpty()))
             if (declaration.Name.OrDefault() is { } name) declarations[name] = declaration;
@@ -58,17 +59,21 @@ static partial class InheritedClassInterfaceBridge
                 IBirTypeDeclaration localOwner = null;
                 if (selectedOwner.DeclarationAssembly == null)
                     declarations.TryGetValue(selectedOwner.Name, out localOwner);
+                var selectedType = selectedOwner.DeclarationAssembly != null ? refs?.FindSelectedType(selectedOwner) : null;
                 bool ReachesSelectedOwner(TypeNode.Fqn reached)
                 {
                     if (localOwner != null)
                         return reached.DeclarationAssembly == null && reached.Name == selectedOwner.Name;
                     // The implementation fact names a declaration, not its
                     // construction. Reachability supplies that declaring frame.
-                    return selectedOwner.DeclarationAssembly != null && reached.DeclarationAssembly != null
-                        && refs?.FindSelectedType(selectedOwner with { Args = reached.Args }) is { } definition
-                        && refs.FindSelectedType(reached) == definition;
+                    return selectedType != null && reached.DeclarationAssembly != null
+                        && refs.FindSelectedType(reached) == selectedType;
                 }
-                var owners = SupertypeGraph.Reachable(cls, defs, refs)
+                // The selected declaration or await protocol identifies a target, not
+                // its owner arguments. Construct those from source applications before
+                // nullable representation lowering, including across referenced bases.
+                var owners = SupertypeGraph.Reachable(cls, defs, refs, sourceFrames: true,
+                        sourceOrder: sourceOrder, includeInterfaces: false)
                     .Where(edge => !edge.isInterface && ReachesSelectedOwner(edge.spec))
                     .Select(edge => edge.spec).Distinct().ToList();
                 // A class reaches its selected implementation's declaring class exactly once along its base chain.
@@ -90,7 +95,8 @@ static partial class InheritedClassInterfaceBridge
                 if (interfaceEdges.Count == 0) continue;
                 if (!suspend)
                 {
-                    declaredFaces ??= SupertypeGraph.Reachable(new SupertypeGraph.Def { Interfaces = cls.Interfaces }, defs, refs, sourceFrames: true)
+                    declaredFaces ??= SupertypeGraph.Reachable(new SupertypeGraph.Def { Interfaces = cls.Interfaces }, defs, refs,
+                            sourceFrames: true, sourceOrder: sourceOrder)
                         .Where(edge => edge.isInterface).Select(edge => edge.spec).ToHashSet();
                     // The selected edge must survive whether the interface later
                     // publishes an ordinary slot or a separate witness frame.

@@ -42,16 +42,21 @@ def tv(index, scope="type"):
     return {"t": "tv", "scope": scope, "i": index}
 
 
-def projected_getter(source, projection, entries, name):
-    prop, = (p for p in source["properties"] if p["name"] == name)
-    definition, = (m for m in source["methods"] if m.get("localMethodDefinitionSlot") == prop["getSlot"])
+def kotlin_entry(source, definition):
     if "definitionKey" not in definition:
-        # The typed CLR getter must forward to the same declaration as the projected slot.
+        # The CLR-facing entry forwards to a selected Kotlin declaration.
         call, = (node for node in nodes(definition["body"]) if node.get("k") == "callInstance")
         arity = len(source.get("capturedTypeParams", [])) + len(source["typeParams"])
         assert call["ownerType"] == {"t": "fqn", "name": source["name"], "args": [tv(i) for i in range(arity)]}
         definition, = (m for m in source["methods"]
                        if m.get("localMethodDefinitionSlot") == call["localMethodDefinitionSlot"])
+    return definition
+
+
+def projected_getter(source, projection, entries, name):
+    prop, = (p for p in source["properties"] if p["name"] == name)
+    definition, = (m for m in source["methods"] if m.get("localMethodDefinitionSlot") == prop["getSlot"])
+    definition = kotlin_entry(source, definition)
     getter, = (m for m in projection["methods"] if entries.get(id(m), {}).get("projection") == definition["definitionKey"])
     return getter
 
@@ -74,6 +79,7 @@ def check_body(owner):
     # Nullable arguments derived inside the implementation belong to its
     # private method frame. Follow the selected definitions, not helper names.
     method, = (m for m in owner["methods"] if m["name"] == "check")
+    method = kotlin_entry(owner, method)
     receiver = [tv(i) for i in range(len(owner["typeParams"]))]
     helpers = {m["localMethodDefinitionSlot"]: m for m in owner["methods"]
                if m.get("static") and m.get("vis") == "private" and "localMethodDefinitionSlot" in m}

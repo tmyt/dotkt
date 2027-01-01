@@ -77,9 +77,9 @@ esac
 # Reviewed on the v0.9.8 main baseline at the start of #227. Updating a suite requires updating this number in
 # the same change, making otherwise-silent test proliferation or accidental deletion an explicit review event.
 declare -A EXPECTED_DISCOVERED=(
-	["tests/basic"]=1127
+	["tests/basic"]=1128
 	["tests/coroutines"]=310
-	["tests/roundtrip/consumer"]=882
+	["tests/roundtrip/consumer"]=885
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=5
 	["tests/roundtrip/bidirectional/consumer"]=80
 	["tests/interop/consumer"]=606

@@ -139,16 +139,32 @@ writable_ops = list(storage_accesses(writable_storage, objects))
 if {op for op, _, _ in writable_ops} != {"readProjectedArray", "writeProjectedArray"} or any(
         vector != array(producer_carrier) for _, vector, _ in writable_ops):
     raise SystemExit(f"projected array storage operations did not use Producer$star: {writable_ops!r}")
-helper_read, = [slot for slot in type_def("ProjectedArrayHelper")["methods"] if slot.get("name") == "first"]
-for target in (method("firstProjectedValue"), helper_read):
-    call, = [node for node in objects(writable_storage["body"])
-             if node.get("method") == target["name"] and node.get("typeArgs") is not None]
+helper_methods = type_def("ProjectedArrayHelper")["methods"]
+helper_read, = [slot for slot in helper_methods if slot.get("name") == "first"]
+for facade, declarations, kind, owner in (
+    (method("firstProjectedValue"), root["methods"], "callStatic", root["fileClass"]),
+    (helper_read, helper_methods, "callInstance", "ProjectedArrayHelper"),
+):
+    # A CLR-facing facade can have a different name and frame from the
+    # Kotlin operation. Use its forwarder's local MethodDef selection.
+    forwards = [node for node in objects(facade["body"])
+                if node.get("k") == kind and "localMethodDefinitionSlot" in node]
+    if len(forwards) != 1:
+        raise SystemExit(f"{facade['name']} did not forward to a unique Kotlin operation: {forwards!r}")
+    slot = forwards[0]["localMethodDefinitionSlot"]
+    target, = [item for item in declarations if item.get("localMethodDefinitionSlot") == slot]
+    calls = [node for node in objects(writable_storage["body"])
+             if node.get("k") == kind and node.get("localMethodDefinitionSlot") == slot]
     # The logical, generic-value storage and array-component slots all close over the carrier.
     frame = [producer_carrier] * 3
-    if (call.get("localMethodDefinitionSlot") != target["localMethodDefinitionSlot"]
-            or len(target["typeParams"]) != len(frame) or call["typeArgs"] != frame
-            or call.get("ret") != fqn("object") or call.get("calleeRet") != fqn("object")):
-        raise SystemExit(f"generic projected-array read did not bind the selected Producer$star slot: {call!r}")
+    open_t = {"t": "tv", "scope": "method", "i": 0}
+    owner_key = "calleeOwner" if kind == "callStatic" else "ownerType"
+    if (len(calls) != 1 or calls[0].get(owner_key) != fqn(owner)
+            or len(facade["typeParams"]) != 1 or len(target["typeParams"]) != len(frame)
+            or forwards[0].get("typeArgs") != [open_t] * len(frame) or calls[0].get("typeArgs") != frame
+            or target.get("ret") != fqn("object") or calls[0].get("ret") != fqn("object")
+            or calls[0].get("calleeRet") != target["ret"]):
+        raise SystemExit(f"generic projected-array read did not bind the selected Producer$star slot: {calls!r}")
 
 holders = [item for item in root.get("types", []) if item.get("name") == "ProjectedProducerArrayHolder"]
 if len(holders) != 1:

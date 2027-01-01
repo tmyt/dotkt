@@ -107,6 +107,8 @@ static partial class DeclarationSignatureIdentity
         var liveCallback = new TypeNode.Mod(false, callback, new TypeNode.Mod(false, boundMarker, obj));
         var callbackSlot = Method("callback-slot", obj) with { Virtual = true, Abstract = true };
         callbackSlot.Params.Value[0].FunctionSignatureType = function;
+        var nested = new TypeNode.Array(new TypeNode.Mod(false, boundMarker, obj));
+        callbackSlot.Params = new[] { callbackSlot.Params.Value[0], new BirParameter { Name = "values", Type = nested } };
         var linked = RuntimeMethodDefinitions.IdentityOf(callbackSlot);
         var callbackContract = new BirInterfaceDefinition { Kind = "interface", Name = "CallbackContract", Methods = new[] { callbackSlot } };
         var callbackOwners = new List<IBirTypeDeclaration> { callbackContract };
@@ -114,24 +116,26 @@ static partial class DeclarationSignatureIdentity
         {
             var slot = new BirMethodImpl {
                 Owner = new TypeNode.Fqn("CallbackContract"), Member = "keep", Arity = 0,
-                Params = new TypeNode[] { obj }, Ret = nothing,
+                Params = new TypeNode[] { obj, nested }, Ret = nothing,
                 LocalMethodDefinition = useHandle ? linked : null,
                 LocalOverrideTarget = useHandle ? null : "callback-slot",
             };
             var bridge = Method(useHandle ? "linked-adapter" : "id-adapter", obj) with {
                 PhysicalSlotBridge = true, Virtual = true, ClrInterfaceImpls = new[] { slot },
             };
+            bridge.Params = new[] { bridge.Params.Value[0], new BirParameter { Name = "values", Type = nested } };
             callbackOwners.Add(new BirClassDefinition { Kind = "class", Name = bridge.DeclarationId.Value,
                 Interfaces = new[] { slot.Owner.Value }, Methods = new[] { bridge } });
         }
         ApplyPrivate(new BirFileDeclaration { FileClass = "CallbackOrder", Types = callbackOwners.ToArray() },
-            new SignatureAllocationPlan(new Dictionary<string, TypeNode[]> { ["callback-slot"] = [plannedCallback] }));
+            new SignatureAllocationPlan(new Dictionary<string, TypeNode[]> { ["callback-slot"] = [plannedCallback, nested] }));
         Require(FunctionSignatureIdentity.SignatureType(callbackSlot.Params.Value[0]) == liveCallback
             && callbackOwners.Skip(1).All(owner => {
                 var bridge = owner.Methods.Value.Single();
                 return bridge.Params.Value[0].Type.Value == liveCallback
-                    && bridge.ClrInterfaceImpls.Value[0].Params.Value[0] == liveCallback;
-            }), "a forwarding MethodImpl used planned instead of selected callback modifier order");
+                    && bridge.ClrInterfaceImpls.Value[0].Params.Value[0] == liveCallback
+                    && bridge.Params.Value[1].Type.Value == nested && bridge.ClrInterfaceImpls.Value[0].Params.Value[1] == nested;
+            }), "a forwarding MethodImpl lost the selected callback order or nested signature modifiers");
 
         // Signature allocation can separate two already selected slots
         // whose value signatures shared a covariant PropertyDef getter.

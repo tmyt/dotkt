@@ -16,6 +16,7 @@ import ByRefLikeInterop.RelayResult
 import ByRefLikeInterop.SpecificRelayResult
 import ByRefLikeInterop.StackFactoryBase
 import NUnit.Framework.TestAttribute
+import kotlin.clr.ClrRef
 
 private open class KotlinValueRelay : IValueRelay {
     override fun <T : IRelayValue> Read(value: T): Int = value.Read()
@@ -48,7 +49,7 @@ private class ExplicitNativeFactory : NativeHeapFactory(), IStackFactory {
 }
 
 private class IntKeyRelay : KeyedRelay<Int>() {
-    override fun <T : IRelayValue> Read(value: T, key: Int): Int = value.Read() + key
+    override fun <T : IRelayValue> Read(value: T, key: ClrRef<Int>): Int = value.Read() + key.value
     override fun <T : IRelayValue> Read(value: T, key: String): Int = value.Read() + key.length
 }
 
