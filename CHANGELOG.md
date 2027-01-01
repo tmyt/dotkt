@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Kotlin inline bodies and default arguments now link external declarations
+  through the publishing DLL's metadata. A consuming project can use the
+  dependency's implementation DLL instead of its reference DLL, or a
+  compatible replacement with different metadata rows.
+
 - C# can use ordinary bracket syntax for supported public Kotlin member
   `get` and `set` operators. Their original methods and override slots remain
   callable.

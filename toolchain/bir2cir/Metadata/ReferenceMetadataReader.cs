@@ -100,7 +100,7 @@ static class ReferenceMetadataReader
     // vocabulary rule reads that spelling in the compile stdlib. No other leaf is a bare spelling, so no consumer can
     // re-resolve one in a different reference.
     internal sealed record ScanScope(Assembly CoreAssembly, Func<string, string> LinkName, string CompileStdlib = null,
-        Action<string> TraceSuspend = null, StdlibDefinitionScope StdlibDefinitions = null)
+        Action<string> TraceSuspend = null, DefinitionImports DefinitionImports = null)
     {
         // Hierarchy edges record the image that defines the TypeDef.
         internal static ScanScope Defining(Assembly core, string compileStdlib = null) => new(core, name => name, compileStdlib);
@@ -231,7 +231,7 @@ static class ReferenceMetadataReader
         // Module facts retain the producer's operands. Each scan indexes lineage
         // against its own selected private stdlib without changing the cache.
         IEnumerable<string> ReadLineage(MethodLink link) =>
-            link.Sources.Select(source => StdlibDefinitionScope.Resolve(source, scan.StdlibDefinitions));
+            link.Sources.Select(source => DefinitionImports.Resolve(source, scan.DefinitionImports));
         var metadata = new ReferenceDotKtMetadata();
         var trusted = false;
         try
@@ -507,7 +507,7 @@ static class ReferenceMetadataReader
                         var executableOwner = dotKtAuthored ? ReadMethodDefinitionId(method) : null;
                         var defaults = executableOwner != null
                             ? CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false),
-                                Declare, scan.StdlibDefinitions)
+                                Declare, scan.DefinitionImports)
                             : null;
                         var suspend = ((member?.Flags ?? MemberFlags.None) & MemberFlags.Suspend) != 0;
                         var suspendReturn = suspend
@@ -607,22 +607,24 @@ static class ReferenceMetadataReader
                                 ? method.GetParameters().Select((parameter, i) => ReferenceParameterNullableFlags(parameter,
                                     nativeSignature?.Parameters[i] ?? Declare(parameter.ParameterType))).ToArray() : null,
                         };
-                        if (defaults != null) metadata.KotlinDefaultsByDeclarationId.Add(executableOwner, defaults);
-                        metadata.MemberBindings.Add(binding);
                         // Index the imported inline body by the declaration that owns it.
                         if (executableOwner is string declarationId
                             && ExecutableCarrier(method.Module, method.MetadataToken, CompilerCarrierCatalog.Body) is { } inline)
                         {
                             var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!,
-                                method.Module.ModuleVersionId, scan.StdlibDefinitions);
+                                method.Module.ModuleVersionId, scan.DefinitionImports);
                             OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!,
-                                method.Module.ModuleVersionId, scan.StdlibDefinitions);
+                                method.Module.ModuleVersionId, scan.DefinitionImports);
                             metadata.InlinePayloadsByDeclarationId.Add(declarationId, decoded);
                         }
+                        // A dependency may first be reached by a MemberRef in
+                        // the body. Never publish a partially imported method.
+                        if (defaults != null) metadata.KotlinDefaultsByDeclarationId.Add(executableOwner, defaults);
+                        metadata.MemberBindings.Add(binding);
                     }
-                    catch (FileNotFoundException missing) when (trusted)
+                    catch (Exception missing) when (trusted && missing is FileNotFoundException or UnavailablePublishedMemberException)
                     {
-                        // A signature may mention an assembly outside the consumer's compile references.
+                        // A signature or executable operand may mention an absent compile reference.
                         // Publish the failed MethodDef by identity, not a partially read member or an absent row.
                         metadata.UnavailableMethods.Add(new(DeclaringReference.Of(type), method.MetadataToken,
                             DeclarationIdentityRecord(method), MemberFacts(method), missing));
@@ -919,7 +921,7 @@ static class ReferenceMetadataReader
     static MetadataAttributes.Attr ExecutableCarrier(Module module, int token, string name) =>
         ModuleFacts.GetValue(module, ReadModuleFacts).ExecutableCarriers.GetValueOrDefault((token, name));
 
-    internal static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor, StdlibDefinitionScope stdlibDefinitions)
+    internal static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor, DefinitionImports imports)
     {
         var carrier = ExecutableCarrier(ctor.Module, ctor.MetadataToken, CompilerCarrierCatalog.Body);
         if (carrier == null) return null;
@@ -927,7 +929,7 @@ static class ReferenceMetadataReader
         {
             return ConstructorAdapterCarrier.Import(carrier.StringValue!, carrier.BytesValue!,
                 ctor.Module.Assembly.GetName().Name!, $"constructor adapter of {ctor.DeclaringType!.FullName}",
-                ctor.Module.ModuleVersionId, stdlibDefinitions);
+                ctor.Module.ModuleVersionId, imports);
         }
         catch (Exception ex) when (ex is not InvalidDataException)
         {
@@ -1574,7 +1576,7 @@ static class ReferenceMetadataReader
 
     // Parameter metadata owns the argument position, codec and bytes. Decode once at this boundary; consumers clone
     // the raw source expression before splicing rather than serializing it between compiler passes.
-    static Dictionary<int, IBirExpression> KotlinDefaultsOf(MethodBase method, StdlibDefinitionScope stdlibDefinitions)
+    static Dictionary<int, IBirExpression> KotlinDefaultsOf(MethodBase method, DefinitionImports imports)
     {
         Dictionary<int, IBirExpression> map = null;
         foreach (var p in method.GetParameters())
@@ -1583,7 +1585,7 @@ static class ReferenceMetadataReader
             if (a == null) continue;
             var bir = DefaultBirCarrier.Import(a.StringValue!, a.BytesValue!, method.Module.Assembly.GetName().Name!,
                 $"default payload of {method.DeclaringType!.FullName}.{method.Name} parameter {p.Position}",
-                method.Module.ModuleVersionId, stdlibDefinitions);
+                method.Module.ModuleVersionId, imports);
             (map ??= new()).Add(a.Int32Value!.Value, bir);
         }
         return map;
@@ -1593,9 +1595,9 @@ static class ReferenceMetadataReader
     // Kotlin expression (including reads of earlier parameters/receivers); otherwise use the ECMA-335 constant directly.
     // This is deliberately a reference-DLL scan. Neither dll2klib nor kotc materializes a default value.
     internal static Dictionary<int, IBirExpression> CallableDefaultsOf(MethodBase method, Func<string, Type> coreType,
-        Func<Type, TypeNode> declare, StdlibDefinitionScope stdlibDefinitions = null)
+        Func<Type, TypeNode> declare, DefinitionImports imports = null)
     {
-        var map = KotlinDefaultsOf(method, stdlibDefinitions);
+        var map = KotlinDefaultsOf(method, imports);
         foreach (var p in method.GetParameters())
         {
             if (map?.ContainsKey(p.Position) == true || !p.HasDefaultValue) continue;

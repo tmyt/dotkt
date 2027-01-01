@@ -33,6 +33,10 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     // '@' is outside the base64 alphabet of portable native keys.
     internal static bool IsDefinitionReference(string key) => key.StartsWith('@');
 
+    // Field keys are @row; event keys are @name:kind:row. Only the selected
+    // row crosses the publication boundary. Its definition supplies the rest.
+    internal static string SelectedDefinition(string key) => key[^41..];
+
     // Owned by an open CLR declaration. The signature shape never contains metadata row
     // numbers; its ordered nominal leaves retain their scopes across inline publication.
     public static string ConstructorKey(MetadataReader reader, MethodDefinitionHandle handle) =>
@@ -41,7 +45,15 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     public static string FieldKey(MetadataReader reader, FieldDefinitionHandle handle)
     {
         var field = reader.GetFieldDefinition(handle);
-        var declaring = NominalLeaf(reader, field.GetDeclaringType());
+        var kind = (field.Attributes & FieldAttributes.Static) != 0 ? "static" : "instance";
+        return FieldKey(reader, handle, NominalLeaf(reader, field.GetDeclaringType()), kind);
+    }
+
+    // A FieldDef has a storage kind, but a MemberRef describes only the
+    // declaring type, name and open field signature (ECMA-335 II.23.2.4).
+    internal static string FieldKey(MetadataReader reader, EntityHandle handle,
+        (string Scope, string Name) declaring, string? kind = null)
+    {
         var leaves = new List<string> { declaring.Scope, declaring.Name };
         var provider = new RawSignatureTypeProvider<TContext>((md, type) =>
         {
@@ -49,9 +61,12 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
             leaves.Add(scope); leaves.Add(name);
             return "_";
         });
-        var signature = field.DecodeSignature(provider, default(TContext)!);
-        var name = Convert.ToBase64String(Encoding.UTF8.GetBytes(reader.GetString(field.Name)));
-        var kind = (field.Attributes & FieldAttributes.Static) != 0 ? "static" : "instance";
+        var (fieldName, signature) = handle.Kind == HandleKind.FieldDefinition
+            ? (reader.GetFieldDefinition((FieldDefinitionHandle)handle).Name,
+                reader.GetFieldDefinition((FieldDefinitionHandle)handle).DecodeSignature(provider, default(TContext)!))
+            : (reader.GetMemberReference((MemberReferenceHandle)handle).Name,
+                reader.GetMemberReference((MemberReferenceHandle)handle).DecodeFieldSignature(provider, default(TContext)!));
+        var name = Convert.ToBase64String(Encoding.UTF8.GetBytes(reader.GetString(fieldName)));
         return $"{name}:{kind}:{signature}|{JsonSerializer.Serialize(leaves)}";
     }
 

@@ -42,7 +42,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "eventAdderId":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "inherited":
                     Seen(ref seen, 1UL << 4);
@@ -54,7 +54,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "inheritedEventAdderKey":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -110,7 +110,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.EventAdderId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.EventAdderId.Value);
+                WriteDefinition(ref writer, value.EventAdderId.Value);
             }
         }
         if (value.Inherited.IsPresent)
@@ -137,7 +137,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.InheritedEventAdderKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.InheritedEventAdderKey.Value);
+                WriteNativeKey(ref writer, value.InheritedEventAdderKey.Value);
             }
         }
     }
@@ -1807,7 +1807,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "methodKey":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 4);
@@ -1885,7 +1885,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.MethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.MethodKey.Value);
+                WriteNativeKey(ref writer, value.MethodKey.Value);
             }
         }
         if (value.DeclarationId.IsPresent)
@@ -4331,7 +4331,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -4376,7 +4376,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
     }
@@ -4408,7 +4408,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "projectedDeclaringOwner":
                     Seen(ref seen, 1UL << 3);
@@ -4476,7 +4476,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value.ProjectedDeclaringOwner.IsPresent)
@@ -4578,7 +4578,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "projectedDeclaringOwner":
                     Seen(ref seen, 1UL << 7);
@@ -4606,7 +4606,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeFieldKey":
                     Seen(ref seen, 1UL << 13);
-                    field13 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field13 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "awaitBridge":
                     Seen(ref seen, 1UL << 14);
@@ -4716,7 +4716,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value.ProjectedDeclaringOwner.IsPresent)
@@ -4779,7 +4779,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeFieldKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeFieldKey.Value);
+                WriteNativeKey(ref writer, value.NativeFieldKey.Value);
             }
         }
         if (value.AwaitBridge.IsPresent)
@@ -4853,7 +4853,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "externalMember":
                     Seen(ref seen, 1UL << 6);
@@ -4938,7 +4938,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value.ExternalMember.IsPresent)
@@ -5787,7 +5787,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "overrides":
                     Seen(ref seen, 1UL << 4);
@@ -5854,7 +5854,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value.Overrides.IsPresent)
@@ -7460,7 +7460,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeFieldKey":
                     Seen(ref seen, 1UL << 12);
-                    field12 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field12 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "_erasedValueVariable":
                     Seen(ref seen, 1UL << 13);
@@ -7690,7 +7690,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeFieldKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeFieldKey.Value);
+                WriteNativeKey(ref writer, value.NativeFieldKey.Value);
             }
         }
         if (value._erasedValueVariable.IsPresent)
@@ -7929,7 +7929,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeFieldKey":
                     Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "retSuspendFnTypePre":
                     Seen(ref seen, 1UL << 12);
@@ -8104,7 +8104,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeFieldKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeFieldKey.Value);
+                WriteNativeKey(ref writer, value.NativeFieldKey.Value);
             }
         }
         if (value.RetSuspendFnTypePre.IsPresent)
@@ -8248,7 +8248,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeFieldKey":
                     Seen(ref seen, 1UL << 10);
-                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "localFieldDefinitionSlot":
                     Seen(ref seen, 1UL << 11);
@@ -8443,7 +8443,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeFieldKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeFieldKey.Value);
+                WriteNativeKey(ref writer, value.NativeFieldKey.Value);
             }
         }
         if (value.LocalFieldDefinitionSlot.IsPresent)
@@ -8641,7 +8641,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeFieldKey":
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field9 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "fieldRef":
                     Seen(ref seen, 1UL << 10);
@@ -8776,7 +8776,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeFieldKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeFieldKey.Value);
+                WriteNativeKey(ref writer, value.NativeFieldKey.Value);
             }
         }
         if (value.FieldRef.IsPresent)
@@ -10909,7 +10909,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 7);
-                    field7 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field7 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "awaitProtocol":
                     Seen(ref seen, 1UL << 8);
@@ -11037,7 +11037,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value.AwaitProtocol.IsPresent)
@@ -11582,7 +11582,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "pendingOverrideNativeKey":
                     Seen(ref seen, (UInt128)1 << 77);
-                    field77 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field77 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "methodTypeParameterBoundsPre":
                     Seen(ref seen, (UInt128)1 << 78);
@@ -12560,7 +12560,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.PendingOverrideNativeKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.PendingOverrideNativeKey.Value);
+                WriteNativeKey(ref writer, value.PendingOverrideNativeKey.Value);
             }
         }
         if (value.MethodTypeParameterBoundsPre.IsPresent)
@@ -13450,7 +13450,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "executableFieldId":
                     Seen(ref seen, 1UL << 32);
-                    field32 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field32 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "valueClassStorage":
                     Seen(ref seen, 1UL << 33);
@@ -13883,7 +13883,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.ExecutableFieldId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.ExecutableFieldId.Value);
+                WriteDefinition(ref writer, value.ExecutableFieldId.Value);
             }
         }
         if (value.ValueClassStorage.IsPresent)
@@ -19465,15 +19465,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             {
                 case "addKey":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "removeKey":
                     Seen(ref seen, 1UL << 1);
-                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "raiseKey":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "declaringOwner":
                     Seen(ref seen, 1UL << 3);
@@ -19503,7 +19503,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.AddKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.AddKey.Value);
+                WriteNativeKey(ref writer, value.AddKey.Value);
             }
         }
         if (value.RemoveKey.IsPresent)
@@ -19512,7 +19512,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.RemoveKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.RemoveKey.Value);
+                WriteNativeKey(ref writer, value.RemoveKey.Value);
             }
         }
         if (value.RaiseKey.IsPresent)
@@ -19521,7 +19521,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.RaiseKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.RaiseKey.Value);
+                WriteNativeKey(ref writer, value.RaiseKey.Value);
             }
         }
         if (value.DeclaringOwner.IsPresent)
@@ -25004,7 +25004,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeFieldKey":
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field9 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "localFieldDefinitionSlot":
                     Seen(ref seen, 1UL << 10);
@@ -25189,7 +25189,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeFieldKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeFieldKey.Value);
+                WriteNativeKey(ref writer, value.NativeFieldKey.Value);
             }
         }
         if (value.LocalFieldDefinitionSlot.IsPresent)
@@ -26637,7 +26637,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "memberRef":
                     Seen(ref seen, 1UL << 4);
@@ -26688,7 +26688,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value.MemberRef.IsPresent)
@@ -28938,7 +28938,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 14);
-                    field14 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field14 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -29133,7 +29133,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
     }
@@ -29251,7 +29251,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 20);
-                    field20 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field20 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -29506,7 +29506,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
     }
@@ -29783,7 +29783,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 12);
-                    field12 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field12 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "nativeDeclaringOwner":
                     Seen(ref seen, 1UL << 13);
@@ -29978,7 +29978,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value.NativeDeclaringOwner.IsPresent)
@@ -30141,7 +30141,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 12);
-                    field12 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field12 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "nativeDeclaringOwner":
                     Seen(ref seen, 1UL << 13);
@@ -30336,7 +30336,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value.NativeDeclaringOwner.IsPresent)
@@ -30551,7 +30551,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 24);
-                    field24 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field24 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -30856,7 +30856,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
     }
@@ -30974,7 +30974,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 20);
-                    field20 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field20 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -31239,7 +31239,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
     }
@@ -32383,7 +32383,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 13);
-                    field13 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field13 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "_resolvedMethodTypeParams":
                     Seen(ref seen, 1UL << 14);
@@ -32573,7 +32573,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value._resolvedMethodTypeParams.IsPresent)
@@ -32692,7 +32692,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 10);
-                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
                 case "argTypes":
                     Seen(ref seen, 1UL << 11);
@@ -32857,7 +32857,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.NativeMethodKey.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+                WriteNativeKey(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value.ArgTypes.IsPresent)
