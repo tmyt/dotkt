@@ -54,18 +54,18 @@ build projects/csharp/AbiClrClient.csproj
 check_package_closure() {
     local project="$1" assets="projects/$1/obj/project.assets.json"
     if ! jq -e --arg tfm "$tfm" --arg project "$project" '
-        def has_dll($id):
+        def has_dll($id; $compile_dir):
             .type == "package"
-            and any((.compile // {}) | keys[]; endswith("/" + $id + ".dll"))
-            and any((.runtime // {}) | keys[]; endswith("/" + $id + ".dll"));
+            and ((.compile // {}) | has($compile_dir + "/" + $tfm + "/" + $id + ".dll"))
+            and ((.runtime // {}) | has("lib/" + $tfm + "/" + $id + ".dll"));
         (.targets[$tfm] | with_entries(.key |= split("/")[0])) as $graph
         | .project.frameworks[$tfm].dependencies as $direct
         | ($direct | has("AbiMiddle") and (has("AbiProducer") | not))
           and ($graph.AbiMiddle.dependencies | has("AbiProducer"))
-          and all("AbiProducer", "AbiMiddle"; . as $id | $graph[$id] | has_dll($id))
+          and all("AbiProducer", "AbiMiddle"; . as $id | $graph[$id] | has_dll($id; "ref"))
+          and ($graph["DotKt.Stdlib"] | has_dll("DotKt.Stdlib"; "lib"))
           and (if $project == "csharp" then
               ($direct | has("DotKt.Stdlib") | not)
-              and ($graph["DotKt.Stdlib"] | has_dll("DotKt.Stdlib"))
               and (any($graph | keys[]; test("^DotKt\\.(Toolchain|Sdk)(\\.|$)"; "i")) | not)
           else true end)
     ' "$assets" >/dev/null; then
@@ -87,10 +87,15 @@ for tfm in net8.0 net10.0; do
     done
     kotlin="projects/kotlin/bin/Release/$tfm"
     csharp="projects/csharp/bin/Release/$tfm"
-    cmp "$kotlin/DotKt.Stdlib.dll" "$csharp/DotKt.Stdlib.dll"
     cp "$kotlin/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json,DotKt.Stdlib.dll} "$images/"
     cp "$csharp/"{AbiClrClient.dll,AbiClrClient.runtimeconfig.json} "$images/"
     cp "$fixture/expected/"*.txt "$images/expected/"
+    # The packaged builds must deploy the same images that the replay supplies.
+    for client in "$kotlin" "$csharp"; do
+        for dll in AbiProducer.dll AbiMiddle.dll DotKt.Stdlib.dll; do
+            cmp "$images/$dll" "$client/$dll"
+        done
+    done
 
     for i in "${!previous[@]}"; do
         # A newly supported target has no obligations in an earlier cohort.
