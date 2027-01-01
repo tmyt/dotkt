@@ -21,7 +21,7 @@ static partial class DeclarationSignatureIdentity
         {
             var roots = new[] { file };
             var names = new DeclarationIdentityBinding.PhysicalNamePlan(roots, null);
-            return Plan(roots, null, names.PreferredNames);
+            return Plan(roots, null, names);
         }
 
         TypeNode[] BoundSignature(bool referenceBuild)
@@ -49,18 +49,20 @@ static partial class DeclarationSignatureIdentity
             var second = Method("overload-right", obj) with { Name = "right", ExplicitClrName = "shared" };
             first.Params.Value[0].GenericParameterSignatureBounds = new TypeNode[] { leftBound };
             second.Params.Value[0].GenericParameterSignatureBounds = new TypeNode[] { rightBound };
-            var helper = Method("helper", obj) with { Name = "shared", Generated = true, GeneratedNameCanMove = true };
-            var roots = new[] { new BirFileDeclaration { FileClass = "SharedOwner", Methods = new[] { first, helper, second } } };
+            var helper = Method("helper", obj) with { Name = "shared", Vis = "public", Generated = true, GeneratedNameCanMove = true };
+            var sibling = Method("private", obj) with { Name = "shared", Vis = "private" };
+            sibling.Params.Value[0].NominalParameterSignatureIdentity = Encode(new TypeNode.Fqn("Probe.Third"));
+            var roots = new[] { new BirFileDeclaration { FileClass = "SharedOwner", Methods = new[] { first, helper, second, sibling } } };
             var names = new DeclarationIdentityBinding.PhysicalNamePlan(roots, null);
-            var allocation = Plan(roots, null, names.PreferredNames);
-            Require(allocation.Parameters.Count == 2
-                && allocation.Parameters[first.DeclarationId.Value][0] == new TypeNode.Mod(false, leftBound, obj)
+            var allocation = Plan(roots, null, names);
+            Require(allocation.Parameters[first.DeclarationId.Value][0] == new TypeNode.Mod(false, leftBound, obj)
                 && allocation.Parameters[second.DeclarationId.Value][0] == new TypeNode.Mod(false, rightBound, obj),
                 "a movable generated name suppressed authored signature allocation");
             ApplyPrivate(roots[0], allocation);
             var finalNames = names.Complete(out _, null);
             Require(finalNames[first.DeclarationId.Value] == "shared" && finalNames[second.DeclarationId.Value] == "shared"
                 && helper.Params.Value[0].Type.Value == obj, "signature allocation renamed an authored declaration or rewrote the helper");
+            Require(finalNames["helper"] == "shared", "a private overload displaced a public generated entry");
         }
 
         var methodVariable = new TypeNode.Tv("method", 0);
@@ -116,6 +118,11 @@ static partial class DeclarationSignatureIdentity
             "physical capture leaked into source carrier");
         foreach (var method in captured.Methods.Value.Take(2)) method.Params.Value[0].Type = obj;
         foreach (var constructor in constructors) constructor.Params.Value[0].Type = obj;
+        constructors[1].RoundtripCallableVisibility = "private";
+        var published = PlanForTest(captured);
+        Require(!published.Parameters.ContainsKey("first-ctor") && published.Parameters["second-ctor"][0] is TypeNode.Mod,
+            "a promoted private constructor changed the public constructor signature");
+        constructors[1].RoundtripCallableVisibility = default;
         var plan = PlanForTest(captured);
         Require(plan.Parameters.Count == 4 && plan.Parameters.Values.All(types => types[0] is TypeNode.Mod), "nominal/constructor allocation missing");
         var receiver = new BirLocal { Binding = new BirLocalBinding() };

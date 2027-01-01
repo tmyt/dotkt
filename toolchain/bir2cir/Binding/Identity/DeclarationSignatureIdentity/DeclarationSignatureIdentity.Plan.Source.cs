@@ -15,12 +15,12 @@ static partial class DeclarationSignatureIdentity
     }
 
     sealed record SignatureParameter(TypeNode Type, TypeNode[] Bounds, TypeNode Nominal);
-    sealed record SignatureDeclaration(string Owner, string Name, string Identity, bool Generated,
+    sealed record SignatureDeclaration(string Owner, string Name, string Identity, bool Eligible,
         bool GeneratedNameCanMove, int Arity, TypeNode Return, SignatureParameter[] Parameters, string[] Overrides,
         IReadOnlyList<(string Id, TypeNode.Fqn Owner)> Constructions = null, bool Private = false);
 
     internal static SignatureAllocationPlan Plan(IReadOnlyList<BirFileDeclaration> roots,
-        ReferenceMetadataIndex refs, IReadOnlyDictionary<string, string> preferredNames)
+        ReferenceMetadataIndex refs, DeclarationIdentityBinding.PhysicalNamePlan names)
     {
         var rows = new List<SignatureDeclaration>();
         void Collect(string owner, BirFunctionDeclaration[] methods, BirConstructor[] constructors,
@@ -30,16 +30,16 @@ static partial class DeclarationSignatureIdentity
             {
                 var id = method.DeclarationId.OrDefault();
                 var generated = method.Generated.OrDefault();
-                rows.Add(new(owner, id == null ? method.Name.OrDefault() : preferredNames[id],
-                    id, generated, generated && method.GeneratedNameCanMove && id != null && !method.ExplicitClrName.HasValue,
+                rows.Add(new(owner, id == null ? method.Name.OrDefault() : names.PreferredNames[id],
+                    id, names.Authored(method), generated && method.GeneratedNameCanMove && id != null && !method.ExplicitClrName.HasValue,
                     method.TypeParams.OrEmpty().Length,
                     method.Ret.OrDefault(), ReadParameters(method.Params.OrEmpty()), method.SignatureOverrideDeclarations.OrEmpty(),
-                    method.ConstructedOverrideOwners, method.Vis.OrDefault() == "private"));
+                    method.ConstructedOverrideOwners, names.Private(method)));
             }
             foreach (var constructor in constructors)
-                rows.Add(new(owner, ".ctor", constructor.DeclarationId.OrDefault(), false, false, 0, null,
+                rows.Add(new(owner, ".ctor", constructor.DeclarationId.OrDefault(), constructor.DeclarationId.HasValue, false, 0, null,
                     ReadParameters(constructor.Params.OrEmpty()), Array.Empty<string>(),
-                    Private: constructor.Vis.OrDefault() == "private"));
+                    Private: (constructor.RoundtripCallableVisibility.OrDefault() ?? constructor.Vis.OrDefault()) == "private"));
             foreach (var type in types)
                 Collect(type.Name.OrDefault(), type.Methods.OrEmpty(), type.Ctors.OrEmpty(), Array.Empty<IBirTypeDeclaration>());
         }
@@ -57,10 +57,6 @@ static partial class DeclarationSignatureIdentity
     {
         var sourceMethods = methods.Where(item => item.Identity != null).GroupBy(item => item.Identity, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        bool Authored(SignatureDeclaration method) => method.Identity != null && !method.Generated;
-        bool Eligible(SignatureDeclaration method) => Authored(method)
-            || method.Identity?.EndsWith("|cold", StringComparison.Ordinal) == true
-                && sourceMethods.TryGetValue(method.Identity[..^5], out var source) && Authored(source);
         var result = new Dictionary<string, TypeNode[]>(StringComparer.Ordinal);
         string PhysicalParameters(TypeNode[] parameters) => string.Join(";",
             parameters.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter, refs)));
@@ -70,7 +66,7 @@ static partial class DeclarationSignatureIdentity
         {
             // A generated declaration whose name can move does not own this signature family.
             // Leave its signature unchanged; final name allocation still sees the whole group.
-            var candidates = group.Where(item => !item.GeneratedNameCanMove || Eligible(item)).ToArray();
+            var candidates = group.Where(item => !item.GeneratedNameCanMove || item.Eligible).ToArray();
             if (candidates.Length < 2) continue;
             // An optional modifier is part of the selected MethodDef signature.
             // Private declarations may need to move; they must never trigger or
@@ -81,7 +77,7 @@ static partial class DeclarationSignatureIdentity
                 var batch = tier.ToArray();
                 var ordinary = PhysicalParameters(batch[0].Parameters.Select(p => p.Type).ToArray());
                 if (batch.Length == 1 && occupied.Add(ordinary)) continue;
-                if (batch.All(Eligible) && (Allocate(false) || Allocate(true))) continue;
+                if (batch.All(m => m.Eligible) && (Allocate(false) || Allocate(true))) continue;
                 // If the names will have to move instead, the unmodified
                 // signature is still occupied by this tier.
                 occupied.Add(ordinary);

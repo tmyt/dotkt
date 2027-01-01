@@ -10,7 +10,7 @@ static partial class DeclarationIdentityBinding
         string SourceName, string Sig, string ExplicitName, bool Generated, bool IndependentAlias,
         int MethodArity, int ParamCount, bool IsStatic, string Property, string Accessor,
         bool HasBaseSlot, bool NativeBaseSlot, bool HasInterfaceSlot, bool InterfaceOwner, string[] OverrideIds,
-        bool FixedGeneratedName, bool GeneratedPropertySurface, bool ContinuationSlot);
+        bool FixedGeneratedName, bool GeneratedPropertySurface, bool ContinuationSlot, bool Private = false);
 
     internal static IReadOnlyDictionary<string, string> AllocatePhysicalNames(
         IReadOnlyList<BirFileDeclaration> physicalProjectionRoots,
@@ -26,11 +26,33 @@ static partial class DeclarationIdentityBinding
         readonly ReferenceMetadataIndex refs;
         readonly Dictionary<string, ReferencedDeclarationSlot> referenced = new(StringComparer.Ordinal);
         internal IReadOnlyDictionary<string, string> PreferredNames { get; }
+        readonly HashSet<string> authored = new(StringComparer.Ordinal);
+        readonly HashSet<string> privateSources = new(StringComparer.Ordinal);
+
+        // The Task and continuation entries belong to the same declaration.
+        // Physical visibility may already have been promoted for inline access.
+        static string Source(BirFunctionDeclaration method) =>
+            method.LocalMethodDefinition?.GeneratedFrom is { Role: MethodRole.Continuation } link
+                ? link.Source : method.DeclarationId.OrDefault();
+
+        internal bool Authored(BirFunctionDeclaration method) =>
+            method.DeclarationId.HasValue && authored.Contains(Source(method));
+
+        internal bool Private(BirFunctionDeclaration method) =>
+            (method.RoundtripCallableVisibility.OrDefault() ?? method.Vis.OrDefault()) == "private"
+            || privateSources.Contains(Source(method));
 
         internal PhysicalNamePlan(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
         {
             this.refs = refs;
             rows = CollectNames(roots);
+            foreach (var row in rows)
+            {
+                if (row.Id == null) continue;
+                if (!row.Method.Generated.OrDefault()) authored.Add(row.Id);
+                if ((row.Method.RoundtripCallableVisibility.OrDefault() ?? row.Method.Vis.OrDefault()) == "private")
+                    privateSources.Add(row.Id);
+            }
             PreferredNames = ResolvePreferredNames(rows, ReferencedSlot);
         }
 
@@ -53,7 +75,7 @@ static partial class DeclarationIdentityBinding
 
         internal IReadOnlyDictionary<string, string> Complete(out IReadOnlySet<string> semanticCarrierIds,
             IDictionary<string, string> displacedNames) =>
-            AllocatePhysicalNamesCore(rows.Select(row => row with { Sig = PhysicalSignature(row.MethodArity,
+            AllocatePhysicalNamesCore(rows.Select(row => row with { Private = Private(row.Method), Sig = PhysicalSignature(row.MethodArity,
                 row.Method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()),
                 row.Method.Ret.OrDefault(), refs) }).ToArray(), PreferredNames, ReferencedSlot,
                 out semanticCarrierIds, displacedNames);
@@ -302,8 +324,9 @@ static partial class DeclarationIdentityBinding
                 int Priority(NameAllocationRow d) => d.FixedGeneratedName || d.Id == null || d.HasBaseSlot || baseBound.Contains(d.Id)
                     || d.ExplicitName != null ? 2 : d.HasInterfaceSlot || d.GeneratedPropertySurface
                         || d.Generated && SourceOf(d).Accessor != null ? 1 : d.Method.GeneratedNameCanMove ? -1 : 0;
-                var ordered = members.OrderByDescending(Priority)
-                    .ThenBy(d => d.Method.Vis.OrDefault() == "private")
+                var ordered = members.OrderByDescending(d => Priority(d) == 2)
+                    .ThenBy(d => d.Private)
+                    .ThenByDescending(Priority)
                     .ThenBy(d => d.Accessor != null)
                     .ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
                 foreach (var move in ordered.Skip(1))
