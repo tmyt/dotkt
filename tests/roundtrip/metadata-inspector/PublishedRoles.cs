@@ -45,17 +45,11 @@ internal static class PublishedRoles
         var md = MetadataAttributes.ReadImage(image);
         var facts = new MetadataAttributes(md);
         if (!facts.IsDotKtAssembly) throw new InvalidOperationException($"{path}: expected a DotKt assembly");
-        var assembly = md.GetAssemblyDefinition().GetAssemblyName();
-        var fullIdentity = assembly.FullName;
-        assembly.Version = null;
-        var versionlessIdentity = assembly.FullName;
 
         string Leaf(MetadataReader reader, EntityHandle handle)
         {
             var (scope, name) = Signatures.NominalLeaf(reader, handle);
-            // Match the full identity, not just the simple name. External
-            // references (including namesakes) keep their exact version.
-            return $"{Encode(scope == fullIdentity ? versionlessIdentity : scope)}:{Encode(name)}";
+            return $"{Encode(scope)}:{Encode(name)}";
         }
 
         var provider = new Signatures(Leaf);
@@ -71,6 +65,7 @@ internal static class PublishedRoles
         // the other one. Use a scoped signature only after following the link.
         string Definition(EntityHandle handle)
         {
+            if (handle.Kind == HandleKind.TypeDefinition) return Leaf(md, handle);
             if (handle.Kind == HandleKind.MethodDefinition) return Method((MethodDefinitionHandle)handle);
             // A projected accessor can select storage directly, not a method.
             var field = md.GetFieldDefinition((FieldDefinitionHandle)handle);
@@ -103,6 +98,17 @@ internal static class PublishedRoles
         }
 
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Both images were linked from *one* FIR payload. Compare each
+        // source position's selected target, never an ordinal in a PE table.
+        var site = 0;
+        foreach (var part in facts.ReadDeclarations().Parts)
+        {
+            var fir = new FirCallableTypes(part.Message);
+            foreach (var token in fir.TypeLinks().Select(link => link.Operand)
+                .Concat(fir.FieldLinks().Select(link => link.Operand))
+                .Concat(fir.Links().Select(link => link.Operand)))
+                result.Add($"FIR site {site++}", Definition(MetadataTokens.EntityHandle(token)));
+        }
         foreach (var owner in md.TypeDefinitions)
         {
             if (!Visible(owner)) continue;
@@ -110,7 +116,7 @@ internal static class PublishedRoles
             var (_, name) = Signatures.NominalLeaf(md, owner);
             var ownerKey = Leaf(md, owner);
             var type = facts.TypeFacts(owner);
-            result.Add($"[{ownerKey}] {name}", $"type={type?.Role}, binders={Frame(type?.Hierarchy?.NullableFrame, definition.GetGenericParameters().Count)}");
+            result.Add($"[{ownerKey}] {name}", $"type={type?.Role}, captured={type?.InnerCaptured}, binders={Frame(type?.Hierarchy?.NullableFrame, definition.GetGenericParameters().Count)}");
             foreach (var handle in definition.GetMethods())
             {
                 var row = md.GetMethodDefinition(handle);
@@ -128,7 +134,8 @@ internal static class PublishedRoles
                 }
                 result.Add(Method(handle), $"binders={binders}; slots={string.Join(",", slots)}; " +
                     $"reified={Indices(identity?.Reified)}; witnesses={Indices(identity?.NullableWitness)}; " +
-                    $"reflected={Indices(identity?.ReflectedWitness)}; link={Association(member?.Link)}");
+                    $"reflected={Indices(identity?.ReflectedWitness)}; link={Association(member?.Link)}; " +
+                    $"inner map={(member?.InnerFactory is { } factory ? Indices(factory.TypeArguments) : "none")}");
             }
         }
         return result;

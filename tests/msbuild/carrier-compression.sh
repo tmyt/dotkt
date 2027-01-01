@@ -241,10 +241,9 @@ else:
     assert records and all(r['encoding']=='plain' for r in records), 'Debug build reused Release transport'
 PY
 done
-# Make the two TypeDef tables differ even when this fixture needs no body-only carrier.
-# Re-emit the Release CIR, prepending one implementation-only type before the linked declarations.
+# Move every linked definition table in just the implementation image.
 ilemit="$(dotnet msbuild "$producer" -getProperty:DotKtIlEmit -nologo)"
-echo "REPLAY shifted Release TypeDef rows with standalone ilemit"
+echo "REPLAY shifted Release TypeDef, MethodDef and FieldDef rows with standalone ilemit"
 python3 - "$work" "$ilemit" <<'PY'
 import base64,json,pathlib,struct,subprocess,sys,zlib
 p=pathlib.Path(sys.argv[1]).resolve()
@@ -252,7 +251,10 @@ out=p/'shifted'
 out.mkdir(exist_ok=True)
 shift=out/'shift.cir.json'
 shift.write_text(json.dumps(dict(fileClass='Shift',fields=[],methods=[],types=[
-    dict(kind='interface',name='Shift.Only',abstract=True,implementationOnly=True,fields=[],methods=[])])))
+    dict(kind='class',name='Shift.Only',abstract=True,implementationOnly=True,
+         fields=[dict(name='state',type=dict(t='fqn',name='System.Int32'),vis='private')],
+         methods=[dict(name='run',params=[],ret=dict(t='fqn',name='System.Void'),body=[],
+                       vis='public',static=False,override=False,virtual=True,abstract=True)])])))
 inputs=sorted((p/'export/Release').glob('*.cir.json'))
 obj=p/'producer/obj/Release/net10.0'
 def refs(kind): return ';'.join((obj/f'replay-{kind}-refs.txt').read_text().splitlines())
@@ -263,12 +265,19 @@ def read(name):
     data=json.loads(subprocess.check_output(['dotnet',p/'inspector/Inspector.dll',out/name]))
     return zlib.decompress(base64.b64decode(data['module']),-15)
 ref=read('ref.dll')
+impl=read('producer.dll')
 expected=bytearray(ref)
 resource,=[r for f in inputs for r in json.loads(f.read_text()).get('linkedResources',[]) if r['name']=='DotKt.KotlinMetadata']
+moved=set()
 for offset in resource['tokenOffsets']:
     token,=struct.unpack_from('<I',ref,offset)
-    if token>>24==2: struct.pack_into('<I',expected,offset,token+1)
-assert ref!=expected and read('producer.dll')==expected, 'resource did not use each image’s TypeDef rows'
+    actual,=struct.unpack_from('<I',impl,offset)
+    assert token>>24==actual>>24
+    if token!=actual: moved.add(token>>24)
+    # The inspector below follows both operands. File-facade members can
+    # precede the inserted type, so not all tokens move by the same amount.
+    struct.pack_into('<I',expected,offset,actual)
+assert moved=={2,4,6} and impl==expected, 'expected only relocated token sites in all three definition tables'
 PY
 # Match exposed operations, not MethodDef/TypeDef ordinals. A runtime-only
 # definition in the shifted image is not an additional reference obligation.
