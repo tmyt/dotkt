@@ -21,6 +21,7 @@ internal static class PublishedRoles
         ConcreteMethod = 4,
         ClassOverride = 8,
         InterfaceImplementation = 16,
+        Construct = 32,
     }
 
     enum ClassSlot { NotApplicable, Independent, Reuse }
@@ -377,6 +378,11 @@ internal static class PublishedRoles
                     if ((attributes & MethodAttributes.Abstract) == 0
                         && CanUse((attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public, isSealed))
                         rights |= Rights.ConcreteMethod;
+                    // A base .ctor remains callable from a subclass even when
+                    // abstracting the type takes newobj away from old clients.
+                    if (!isStatic && (attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public
+                        && (definition.Attributes & TypeAttributes.Abstract) == 0 && md.StringComparer.Equals(row.Name, ".ctor"))
+                        rights |= Rights.Construct;
                     if (isVirtual && (attributes & MethodAttributes.Final) == 0)
                     {
                         if (isInterface) rights |= Rights.InterfaceImplementation;

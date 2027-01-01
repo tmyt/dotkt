@@ -229,21 +229,27 @@ for tfm in net8.0 net10.0; do
     done
 done
 
-# Reuse the current net10.0 middle, originally built against A1. Only A2 and
-# this reader are built here; A2 is never packed or captured as the baseline.
+# Each frozen middle selected A1's declarations. Build A2 once and
+# compile the frozen clients with its reference image, retaining B.
 tfm=net10.0
 control="$work/reader/selected-targets"
 images="$current/$tfm"
-mkdir -p "$control/"{producer,kotlin,refs,run}
+mkdir -p "$control/producer"
 cp projects/producer/{AbiProducer.ktproj,*.kt} "$control/producer/"
 cp projects/replacement/ReplayTargets.kt "$control/producer/"
 build "$control/producer/AbiProducer.ktproj" -f "$tfm"
-cp "$control/producer/obj/Release/$tfm/ref/AbiProducer.dll" "$images/ref/AbiMiddle.dll" "$control/refs/"
-cp projects/kotlin/AbiKotlinClient.ktproj "$current/Client.kt" "$control/kotlin/"
-build "$control/kotlin/AbiKotlinClient.ktproj" -f "$tfm" -p:BaselineRefs="$control/refs"
-cp "$control/kotlin/bin/Release/$tfm/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json} "$control/run/"
-cp "$control/producer/bin/Release/$tfm/AbiProducer.dll" "$images/"{AbiMiddle.dll,DotKt.Stdlib.dll} "$control/run/"
-compare_output "$control/run" AbiKotlinClient "$images/expected/kotlin.txt" reader-selected-targets --selected-replacement
+for i in "${!previous[@]}"; do
+    frozen="${previous[i]}/$tfm"
+    [[ -d "$frozen" ]] || continue
+    reader="$control/$i"
+    mkdir -p "$reader/"{kotlin,refs,run}
+    cp "$control/producer/obj/Release/$tfm/ref/AbiProducer.dll" "$frozen/ref/AbiMiddle.dll" "$images/DotKt.Stdlib.dll" "$reader/refs/"
+    cp projects/kotlin/AbiKotlinClient.ktproj "${previous[i]}/Client.kt" "$reader/kotlin/"
+    build "$reader/kotlin/AbiKotlinClient.ktproj" -f "$tfm" -p:BaselineRefs="$reader/refs"
+    cp "$reader/kotlin/bin/Release/$tfm/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json} "$reader/run/"
+    cp "$control/producer/bin/Release/$tfm/AbiProducer.dll" "$frozen/AbiMiddle.dll" "$images/DotKt.Stdlib.dll" "$reader/run/"
+    compare_output "$reader/run" AbiKotlinClient "$frozen/expected/kotlin.txt" "reader-selected-targets-$i" --selected-replacement
+done
 
 # Use the exact net8.0 client binaries on the .NET 10 runner, first retaining
 # both net8.0 libraries and then substituting one library at a time.

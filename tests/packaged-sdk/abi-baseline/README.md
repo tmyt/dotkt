@@ -27,7 +27,8 @@ framework assembly versions.
 
 Compare **operations**, not all attributes on the matching definitions.
 Callers must retain an address for nonliteral storage, the ability to
-write mutable fields and to invoke concrete methods. Old implementers
+write mutable fields, construct concrete classes and invoke concrete
+methods. Old implementers
 must retain their override or interface implementation rights. Switching
 an inherited class slot to an independent entry (or vice versa) needs
 specific dispatch evidence even with the same method signature. The
@@ -110,8 +111,8 @@ the same declared parameter materialized inside the producer and with an
 unrelated parameter at the same position. A frozen caller and a replacement
 therefore have to agree on declaration identity in one process.
 
-One controlled .NET 10 reader run also replaces the candidate's own producer
-with a separately built variant. The unchanged middle's inline operation
+Each .NET 10 reader cohort also uses a separately built replacement
+producer. The unchanged middle's inline operation
 references a field, an inherited virtual method, and an ordinary method in
 that producer. The replacement changes their results and introduces earlier
 same-spelled fields and method overloads. The reader builds against the

@@ -1167,6 +1167,8 @@ cat > "$lib/RoleControls.kt" <<'EOF'
 package roleprobe
 
 const val storage: Int = 23
+@kotlin.clr.ClrField var added: Int = 23
+abstract class Constructible
 open class Parent { open fun call() = 1 }
 open class Derived : Parent() { @kotlin.clr.ClrName("call") open fun independent() = 2 }
 
@@ -1235,6 +1237,8 @@ cat > "$lib/RoleControls.kt" <<'EOF'
 package roleprobe
 
 @kotlin.clr.ClrField var storage: Int = 23
+const val added: Int = 23
+open class Constructible
 open class Parent { open fun call() = 1 }
 open class Derived : Parent() { override fun call() = 2 }
 
@@ -1283,10 +1287,12 @@ fi
 # Require only the deliberate contract changes and the existing CLR shim's lack
 # of source binder evidence. The unchanged frozen replay proves that shim.
 diff -u <(printf '%s\n' 'refprobe.DefaultsKt.dotkt$kotlin$previous' \
-    roleprobe.Derived.call roleprobe.RoleControlsKt.changeReceiver \
+    roleprobe.Constructible..ctor roleprobe.Derived.call \
+    roleprobe.RoleControlsKt.changeReceiver \
     'roleprobe.RoleControlsKt.dotkt$kotlin$changeCallback' roleprobe.RoleControlsKt.storage) \
     <(sed -E '1d; s/^\[[^]]+\] ([^:]+): .*/\1/' "$roles_log" | LC_ALL=C sort)
 if ! grep -Fq 'refprobe.DefaultsKt.dotkt$kotlin$previous: retained CLR entry lacks source binder evidence' "$roles_log" ||
+   ! grep -Fq 'roleprobe.Constructible..ctor: lost published rights [Construct]' "$roles_log" ||
    ! grep -Fq 'roleprobe.Derived.call: class slot reuse changed (Reuse -> Independent)' "$roles_log" ||
    ! grep -Fq 'roleprobe.RoleControlsKt.storage: lost published rights [AddressableField, WritableField]' "$roles_log" ||
    ! grep -Eq 'roleprobe\.RoleControlsKt\.changeReceiver: .*slots=Ordinary;.* -> .*slots=ExtensionReceiver;' "$roles_log" ||

@@ -16,6 +16,7 @@ open class Step(private val seed: Int) {
 // the concrete argument of either call.
 inline fun <T> declaredShape(use: (KType) -> KType): KType = use(typeOf<List<T>>())
 fun producerShape(): KType = declaredShape<String> { it }
+fun <T> distinctShape() = typeOf<List<T>>()
 
 interface Combine {
     fun mix(left: Int, right: Int): Int

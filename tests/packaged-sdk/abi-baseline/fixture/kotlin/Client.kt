@@ -2,9 +2,6 @@ import abi.baseline.*
 import kotlin.coroutines.*
 import kotlin.reflect.KTypeParameter
 import kotlin.reflect.full.companionObjectInstance
-import kotlin.reflect.typeOf
-
-private fun <T> distinctShape() = typeOf<List<T>>()
 
 private fun escape(): Int {
     // This only compiles if the imported transform is still inline.
