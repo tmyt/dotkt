@@ -3,6 +3,8 @@ import json
 import sys
 from pathlib import Path
 
+from roundtrip.cir_operands import signature_value_type
+
 
 def walk(value):
     if isinstance(value, dict):
@@ -19,7 +21,8 @@ module = json.loads((runtime_dir / "UuidClr.cir.json").read_text())
 method, = [entry for entry in module["methods"] if entry["name"] == "secureRandomBytes"]
 destination, = method["params"]
 assert method["static"] is True
-assert destination["type"] == {"t": "array", "elem": {"t": "fqn", "name": "System.SByte"}}
+storage = signature_value_type(destination["type"])
+assert storage == {"t": "array", "elem": {"t": "fqn", "name": "System.SByte"}}
 nodes = list(walk(method["body"]))
 rng_type = {"t": "fqn", "name": "System.Security.Cryptography.RandomNumberGenerator"}
 byte_array = {"t": "array", "elem": {"t": "fqn", "name": "System.Byte"}}
@@ -52,7 +55,7 @@ def is_view(node):
     return (node.get("k") == "callStatic" and node.get("method") == "asUByteArray"
             and not node.get("memberRef")
             and owner == {"t": "fqn", "name": "kotlin.collections._UArraysKt"}
-            and node.get("sig") == [destination["type"]]
+            and [signature_value_type(t) for t in node.get("sig", [])] == [storage]
             and node.get("calleeRet") == byte_array and len(node["args"]) == 1)
 
 
