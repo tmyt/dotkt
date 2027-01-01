@@ -58,6 +58,7 @@ sealed class InlineBirIndex
         var helpers = new SourceHelperBinder(roots, references);
         var lifts = Capture(roots, (method, outgoing) => {
             LocalRuntimeStaticCalls.PublishReferences(outgoing, helpers);
+            LocalFieldDefinitions.PublishCaptures(outgoing);
             MaterializedBirPayload.HideSourceSpans(outgoing);
             DeclarationSelectionCustody.Publish(outgoing, $"inline payload of {outgoing.Fqn.Value}");
             method.InlineBir = ExecutableBirCodec.EncodeInline(outgoing);

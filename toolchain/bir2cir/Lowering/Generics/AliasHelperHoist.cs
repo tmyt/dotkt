@@ -34,8 +34,10 @@ static partial class AliasHelperHoist
         if (frame.SourceArity == 0) return owner with { Args = null };
         var source = Enumerable.Range(0, frame.SourceArity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
         var receiverRole = representations.ApplicationRole(owner, NullableRepresentationFrame.Role.Ordinary);
-        // Only the ordinary arguments reach the selected CLR TypeDef. Keep
-        // the other arguments in the Kotlin descriptor's existing frame.
+        // A consuming module applies the alias to ordinary arguments. The
+        // helper itself is hoisted from the local, fully materialized declaration.
+        if (owner.KotlinAssembly != null)
+            return owner with { Args = source.Select(type => (TypeNode)frame.Variable((TypeNode.Tv)type, receiverRole)).ToArray() };
         return owner with { Args = frame.Close(source, (slot, type) => frame.Variable((TypeNode.Tv)type,
             slot.Representation == NullableRepresentationFrame.Role.Ordinary ? receiverRole : slot.Representation)) };
     }

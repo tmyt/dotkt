@@ -388,8 +388,12 @@ static partial class TypedPhysicalValueCoercion
                 var pointee = SignatureValueTypes.Of(to.Of);
                 var temporary = new BirVariable { Type = pointee, Init = Field(CoerceExpression(location,
                     pointee, scope, index, nativeExport: nativeExport, preserveFunctionCarrier: preserveFunctionCarrier)) };
-                return new BirValueBlock { Type = to, Stmts = new IBirStatement[] { temporary },
-                    Result = new BirByRefOf { Inner = new BirLocal { Binding = temporary.Binding, Sty = pointee } } };
+                // The block yields an already computed managed address, not
+                // an address-of instruction for the consuming location.
+                var addressSlot = new BirVariable { Type = to,
+                    Init = new BirByRefOf { Inner = new BirLocal { Binding = temporary.Binding, Sty = pointee } } };
+                return new BirValueBlock { Type = to, Stmts = new IBirStatement[] { temporary, addressSlot },
+                    Result = new BirLocal { Binding = addressSlot.Binding, Sty = to } };
             }
         }
         // A nominal function's ordinary callable view and the selected CLR

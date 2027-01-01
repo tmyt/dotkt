@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Bir;
+using FrameRole = DotKt.Bir.NullableRepresentationFrame.Role;
 
 // The carrier-compression producer is deliberately shared with this probe, but
 // the ABI assertions apply to its decoded declarations, not its transport.
@@ -138,9 +139,15 @@ internal static class CarrierAbiDeltaInspector
                 Require(callable != new DeclarationIdentityMetadata(callable.Id), "empty callable delta");
 
         var lookup = FirFunction("lookup");
-        Require(Delta(lookup)?.Callable is { Reified: null, NullableFrame: { SourceArity: 1, PhysicalArity: 2 } } &&
-                attributes.DeclarationIdentity(lookup)?.Reified is [0] && attributes.PhysicalMemberFrame(lookup).MethodArity == 2,
-            "lookup must keep the physical representation frame and get its reified declaration from FIR");
+        Require(Delta(lookup)?.Callable?.Reified == null && attributes.DeclarationIdentity(lookup)?.Reified is [0],
+            "lookup must get its reified declaration from FIR without copying it into the member delta");
+        // The enum bound requires storage. A published reified parameter also
+        // reserves its element and non-null roles independently of the body.
+        Require(Delta(lookup)?.Callable?.NullableFrame is { SourceArity: 1 } frame &&
+                frame.Companions.Select(slot => slot.Representation).ToHashSet()
+                    .SetEquals([FrameRole.Storage, FrameRole.Element, FrameRole.NonNull]) &&
+                attributes.PhysicalMemberFrame(lookup).MethodArity == frame.PhysicalArity,
+            "lookup must publish the declaration-owned generic roles on its FIR-selected MethodDef");
         Console.WriteLine("PASS carrier ABI deltas select FIR facts without duplicating them");
     }
 

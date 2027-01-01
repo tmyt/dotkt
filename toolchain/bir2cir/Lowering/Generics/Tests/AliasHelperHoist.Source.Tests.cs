@@ -194,6 +194,20 @@ static partial class AliasHelperHoist
             Params: [TypeNode.Array { Rank: 2, SzArray: false, Elem: TypeNode.Projection { Of: TypeNode.Tv { Scope: "method", I: 0 } } }],
             Ctx: [TypeNode.Tv { Scope: "method", I: 0 }] }])
             throw new InvalidOperationException("Rule-3 call descriptor lost type facts during the class-to-method frame transfer");
+
+        var catalog = new ReferenceDotKtMetadata().Declare("Buffer`2", arity: 2, kotlin: true,
+            sourceName: "Buffer", alias: "System.Collections.ObjectModel.ReadOnlyCollection",
+            frame: new NullableRepresentationFrame(1, [], elementIndices: [0]));
+        using var imported = ReferenceMetadataIndex.CatalogTestIndex(("Library", catalog));
+        var element = new TypeNode.Fqn("System.Int32");
+        var application = new TypeNode.Fqn("Buffer", [element]) { KotlinAssembly = "Library" };
+        var policy = new GenericRepresentationPolicy(imported.Vocabulary.Aliases, imported);
+        var receiver = ReceiverType(application, imported.OwnerRepresentationFrame(application), policy);
+        var selected = MemberCallSubstitution.PlanRule3Helper(imported, application, "Read", null,
+            false, false, 0, [], [], null, null, null, policy);
+        if (receiver is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 1 }] }
+            || !selected.TypeArgs.SequenceEqual(new TypeNode[] { element, element }))
+            throw new InvalidOperationException("An alias receiver and its helper need distinct application and declaration frames");
     }
 
     static void MaterializedAppendSelfTest()
