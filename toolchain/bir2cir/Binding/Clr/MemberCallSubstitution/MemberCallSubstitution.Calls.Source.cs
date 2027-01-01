@@ -435,10 +435,11 @@ static partial class MemberCallSubstitution
                 return Rule3HelperCall(node, refs, selected.Owner, selected.Member, arguments, true, selected.Id);
             }
         }
-        if (instance && ownerKind == "interface" && IsMapDefaultOwner(ownerName, out var mutableMap))
+        if (instance && ownerKind == "interface" && ownerName is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
         {
             var member = context.SelectedMember(node.Instance, owner);
-            var helper = member == null ? null : MapDefaultHelper(member, node.PropertyAccessor.OrDefault() ?? node.Prop.OrDefault(), arguments.Length, mutableMap);
+            var helper = member == null ? null : MapDefaultHelper(member, node.PropertyAccessor.OrDefault() ?? node.Prop.OrDefault(), arguments.Length,
+                ownerName == "kotlin.collections.MutableMap");
             if (helper != null) return MapDefaultCall(node, helper, owner, arguments, refs, context);
         }
         else if (instance && ownerKind == "interface" && (ownerName.StartsWith("kotlin.collections.", StringComparison.Ordinal)

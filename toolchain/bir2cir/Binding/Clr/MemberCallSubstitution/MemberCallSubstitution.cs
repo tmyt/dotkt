@@ -426,12 +426,6 @@ static partial class MemberCallSubstitution
         return ps;
     }
 
-    internal static bool IsMapDefaultOwner(string owner, out bool mutable)
-    {
-        mutable = owner == "kotlin.collections.MutableMap";
-        return mutable || owner == "kotlin.collections.Map";
-    }
-
     internal static string MapDefaultHelper(string member, string propertyAccess, int count, bool mutable) =>
         (member, propertyAccess, count, mutable) switch
     {
