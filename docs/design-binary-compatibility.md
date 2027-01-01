@@ -221,7 +221,16 @@ Use this closed reference vocabulary at publication:
 | Same image | Typed local token fixup and explicit projection role when needed | That image's row; each reference and implementation image patches its own sites |
 | External physical definition | A scoped TypeRef/MemberRef contract to the **selected defining** type/member, in the publishing image, with role only where required | Exact CLI reference in the selected assembly universe, then the linked Kotlin declaration/role if needed |
 | Semantic selection without a usable CLI definition | Explicit module scope, kind and stable export key on the exceptional link | Exact published link only; no fabricating a CLR row |
-| Private stdlib selection | Portable stdlib contract key, never the private DLL's physical row | Consumer's private KLIB and reference image, then that build's `.links` to the matching runtime row or defined compile-only operation |
+| Private stdlib selection | Portable stdlib contract key, never the private DLL's physical row | Consumer's SDK binds the key to the same operation, including a compile-only binding when there is no shipped row |
+
+The stdlib contract is the meaning of the exported key, not the resolver's
+data structures. Today's [paired images and `.links`](architecture.md#standard-library-artifacts)
+are private to one SDK. A future SDK may resolve the key without either
+private image or mapping file. It must still read previously published
+bodies and preserve executed references to the shipped CLR surface. The
+[frozen middle](../tests/packaged-sdk/abi-baseline/fixture/middle/Middle.kt)
+exercises both a CLR target in another user library and, in a default
+argument, a compile-only stdlib constructor with no runtime stdlib MethodDef.
 
 For an external reference, reuse a suitable existing metadata reference or have
 `bir2cir` request a typed reference and `ilemit` fix up its token, even when only
