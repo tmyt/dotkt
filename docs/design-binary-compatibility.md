@@ -283,11 +283,15 @@ fixed by making the final emitter search harder.
    update the writer and runtime reader together for V1. The current string
    has no compatibility status. Add a single assembly-level
    ABI descriptor (use standard AssemblyMetadata, not a per-symbol carrier).
-   Proposed `DotKt.Abi=1` selects a complete, specified profile. V1 fixes the
+   `DotKt.Abi=1` selects a complete, specified profile. V1 fixes the
    common runtime protocol, metadata envelope and row/operand schemas, Kotlin
    metadata dialect and published executable dialect. Record the actual
    upstream metadata version once if not already in the selected header.
    Package version, target and compiler build number are not reader selectors.
+   Choose the schema once for the assembly. Attribute identity and target
+   select the payload role within that profile; neither individual attributes
+   nor inline bodies carry a second version. The leading byte in each binary
+   payload selects compression only (0 = none, 1 = raw DEFLATE).
    Both ordinary images advertise the same profile. Runtime-only and private
    stdlib modes retain their different documented payload sets.
 2. Read provenance and profile **before** either reader decodes any payload.

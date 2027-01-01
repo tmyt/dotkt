@@ -12358,7 +12358,6 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
 
 internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
 {
-    public OptionalField<int> V { get; set; }
     public OptionalField<string> Fqn { get; set; }
     public OptionalField<string> Owner { get; set; }
     public OptionalField<string> FileClass { get; set; }
@@ -12581,7 +12580,6 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirInlinePayload value
-            && EqualField(V, value.V, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(Fqn, value.Fqn, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Owner, value.Owner, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(FileClass, value.FileClass, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -12599,7 +12597,6 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
     {
         writer.WriteStartObject();
-        WriteOptional(writer, "v", V, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "fqn", Fqn, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "owner", Owner, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "fileClass", FileClass, (writer, value) => { writer.WriteStringValue(value); });
@@ -12619,7 +12616,6 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     internal override JsonObject ToDom(BirLocalBindings.Writer bindings, Action<BirGraphValue, JsonObject>? projected)
     {
         var result = new JsonObject();
-        if (V.IsPresent) result["v"] = V.IsNull ? null : JsonValue.Create(V.Value);
         if (Fqn.IsPresent) result["fqn"] = Fqn.IsNull ? null : JsonValue.Create(Fqn.Value);
         if (Owner.IsPresent) result["owner"] = Owner.IsNull ? null : JsonValue.Create(Owner.Value);
         if (FileClass.IsPresent) result["fileClass"] = FileClass.IsNull ? null : JsonValue.Create(FileClass.Value);
@@ -14053,7 +14049,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     public OptionalField<BirInheritedImplementation> InheritedImplementation { get; set; }
     public OptionalField<TypeNode[]> _syntheticTypeArgs { get; set; }
     public OptionalField<bool> PayloadLift { get; set; }
-    public OptionalField<bool> VersionOverload { get; set; }
+    public OptionalField<string> VersionOverload { get; set; }
     public OptionalField<bool> CollectionReceiverView { get; set; }
     public OptionalField<string> StdlibFactory { get; set; }
     public OptionalField<bool> CompilerSuppliedBody { get; set; }
@@ -14252,6 +14248,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (PropertyAccessor.HasValue) { visit((string)PropertyAccessor.Value); }
         if (PropertyAssociation.HasValue) { visit((string)PropertyAssociation.Value); }
         if (_syntheticTypeArgs.HasValue) { foreach (var item0 in _syntheticTypeArgs.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
+        if (VersionOverload.HasValue) { visit((string)VersionOverload.Value); }
         if (StdlibFactory.HasValue) { visit((string)StdlibFactory.Value); }
         if (ExistentialSourceMember.HasValue) { visit((string)ExistentialSourceMember.Value); }
         if (UnsafeTargetDeclarationId.HasValue) { visit((string)UnsafeTargetDeclarationId.Value); }
@@ -14763,7 +14760,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             && EqualField(InheritedImplementation, value.InheritedImplementation, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(_syntheticTypeArgs, value._syntheticTypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(PayloadLift, value.PayloadLift, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(VersionOverload, value.VersionOverload, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(VersionOverload, value.VersionOverload, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CollectionReceiverView, value.CollectionReceiverView, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(StdlibFactory, value.StdlibFactory, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CompilerSuppliedBody, value.CompilerSuppliedBody, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
@@ -14872,7 +14869,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         WriteOptional(writer, "inheritedImplementation", InheritedImplementation, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
         WriteOptional(writer, "_syntheticTypeArgs", _syntheticTypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "payloadLift", PayloadLift, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "versionOverload", VersionOverload, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "versionOverload", VersionOverload, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "collectionReceiverView", CollectionReceiverView, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "stdlibFactory", StdlibFactory, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "compilerSuppliedBody", CompilerSuppliedBody, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -15079,7 +15076,7 @@ internal sealed record BirConstructor : BirGraphValue
     public OptionalField<BirAttribute[]> Attrs { get; set; }
     public OptionalField<IBirStatement[]> Body { get; set; }
     public OptionalField<bool> Primary { get; set; }
-    public OptionalField<bool> VersionOverload { get; set; }
+    public OptionalField<string> VersionOverload { get; set; }
     public OptionalField<IBirStatement[]> PreStmts { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
     public OptionalField<string> RoundtripCallableVisibility { get; set; }
@@ -15139,6 +15136,7 @@ internal sealed record BirConstructor : BirGraphValue
         if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
         if (DeclarationSourceName.HasValue) { visit((string)DeclarationSourceName.Value); }
         if (Vis.HasValue) { visit((string)Vis.Value); }
+        if (VersionOverload.HasValue) { visit((string)VersionOverload.Value); }
         if (RoundtripCallableVisibility.HasValue) { visit((string)RoundtripCallableVisibility.Value); }
         if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
     }
@@ -15358,7 +15356,7 @@ internal sealed record BirConstructor : BirGraphValue
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Body, value.Body, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Primary, value.Primary, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(VersionOverload, value.VersionOverload, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(VersionOverload, value.VersionOverload, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(PreStmts, value.PreStmts, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(RoundtripCallableVisibility, value.RoundtripCallableVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -15384,7 +15382,7 @@ internal sealed record BirConstructor : BirGraphValue
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "body", Body, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "primary", Primary, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "versionOverload", VersionOverload, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "versionOverload", VersionOverload, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "preStmts", PreStmts, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "roundtripCallableVisibility", RoundtripCallableVisibility, (writer, value) => { writer.WriteStringValue(value); });

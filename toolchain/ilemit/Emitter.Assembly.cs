@@ -115,11 +115,7 @@ sealed partial class Emitter
             var ctor = Bcl(AssemblyAbiProfile.AttributeName).GetConstructor(parameters);
             void Metadata(string key, string value) => SetAttribute(ab.SetCustomAttribute, ctor, parameters, key, value);
             if (_stdlibAssembly)
-            {
-                Metadata(AssemblyAbiProfile.OriginKey, AssemblyAbiProfile.OriginValue);
-                Metadata(AssemblyAbiProfile.ProfileKey, AssemblyAbiProfile.V1);
                 Metadata("DotKt.LibraryKind", "stdlib");
-            }
             if (_assemblyMetadata != null)
                 foreach (var (key, value) in _assemblyMetadata.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 {
@@ -752,7 +748,7 @@ sealed partial class Emitter
 
     // Define a type's constructors from its CIR (idempotent). Normally runs in pass 3, but BuildAttribute pulls it EARLY when
     // stamping a param/method attribute whose attribute type is emitted in THIS assembly (e.g. the generated
-    // `KotlinBodyAttribute(int,string,byte[])` on a defaulted parameter). Pass 3 declares members type-by-type,
+    // `KotlinBodyAttribute(int,byte[])` on a defaulted parameter). Pass 3 declares members type-by-type,
     // so an attribute on an earlier type may need a constructor declared by a later type. Defining constructors
     // on demand makes that exact constructor available at its first use. Interfaces/enums/file classes have no CIR ctors.
     void EnsureCtorsDefined(TypeInfo ti)
@@ -872,12 +868,12 @@ sealed partial class Emitter
             if (!reserved.Add(resource.Name))
                 throw new InvalidOperationException($"Duplicate compiler resource '{resource.Name}'");
             var bytes = LinkTokens(resource.Bytes, resource.TokenKeys, resource.TokenOffsets, rows);
-            var compressed = resource.TryDeflate ? IrMessagePack.TryDeflate(bytes, 0) : null;
+            var (flag, content) = IrMessagePack.Frame(bytes, resource.TryDeflate);
             metadata.AddManifestResource(ManifestResourceAttributes.Private,
                 metadata.GetOrAddString(resource.Name), default, (uint)data.Count);
-            data.WriteInt32(checked((compressed ?? bytes).Length + 1));
-            data.WriteByte(compressed == null ? (byte)0 : (byte)1);
-            data.WriteBytes(compressed ?? bytes);
+            data.WriteInt32(checked(content.Length + 1));
+            data.WriteByte(flag);
+            data.WriteBytes(content);
             data.Align(8);
         }
         foreach (var resource in _managedResources ?? [])

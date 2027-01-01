@@ -1974,7 +1974,6 @@ internal static class BirGraphDom
         foreach (var field in fields)
             switch (field.Key)
             {
-                case "v": break;
                 case "fqn": break;
                 case "owner": break;
                 case "fileClass": break;
@@ -1993,7 +1992,6 @@ internal static class BirGraphDom
             }
         return new BirInlinePayload
         {
-            V = Field<int>(fields, "v", value => value!.GetValue<int>()),
             Fqn = Field<string>(fields, "fqn", value => value!.GetValue<string>()),
             Owner = Field<string>(fields, "owner", value => value!.GetValue<string>()),
             FileClass = Field<string>(fields, "fileClass", value => value!.GetValue<string>()),
@@ -2378,7 +2376,7 @@ internal static class BirGraphDom
             InheritedImplementation = Field<BirInheritedImplementation>(fields, "inheritedImplementation", value => ReadBirInheritedImplementation(value!, bindings)),
             _syntheticTypeArgs = Field<TypeNode[]>(fields, "_syntheticTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             PayloadLift = Field<bool>(fields, "payloadLift", value => value!.GetValue<bool>()),
-            VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
+            VersionOverload = Field<string>(fields, "versionOverload", value => value!.GetValue<string>()),
             CollectionReceiverView = Field<bool>(fields, "collectionReceiverView", value => value!.GetValue<bool>()),
             StdlibFactory = Field<string>(fields, "stdlibFactory", value => value!.GetValue<string>()),
             CompilerSuppliedBody = Field<bool>(fields, "compilerSuppliedBody", value => value!.GetValue<bool>()),
@@ -2500,7 +2498,7 @@ internal static class BirGraphDom
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
             Primary = Field<bool>(fields, "primary", value => value!.GetValue<bool>()),
-            VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
+            VersionOverload = Field<string>(fields, "versionOverload", value => value!.GetValue<string>()),
             PreStmts = Field<IBirStatement[]>(fields, "preStmts", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             RoundtripCallableVisibility = Field<string>(fields, "roundtripCallableVisibility", value => value!.GetValue<string>()),

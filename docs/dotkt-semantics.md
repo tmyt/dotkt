@@ -113,7 +113,13 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   every `G<T...>` closure. For an exported declaration the interface is emitted eagerly as declaration ABI, preserves object identity, supports
   arbitrary arity and mixed masks such as `Pair<*, String>`, and is hidden when the DLL is re-imported. Trusted
   `KotlinClassifierIdentity` names the selected owner by a type operand and `KotlinDotKtAbi` preserves its projected view; the carrier's allocated CLR
-  name has no meaning and is chosen collision-free. A named function-local class can also need this interface:
+  name has no meaning and is chosen collision-free. For projected methods that require a separate name,
+  inherited forwarding slots and inner constructor factories, the discriminator is derived from the
+  selected declaration's role, owner and pre-erasure overload shape, not its position among siblings.
+  A version forwarding entry also names its selected original overload, because distinct originals
+  can produce the same earlier-version signature. Calls use declaration links, never the discriminator
+  to select a target.
+  A named function-local class can also need this interface:
   for example, the result of `if (flag) Local(1) else Local("text")` still refers to the original object.
   Its interface stays in the class's lexical access scope and retains its Kotlin reflection identity, but
   does not advertise the local class as a declaration that another module can name.
@@ -1725,7 +1731,7 @@ The standard library supplies its frontend KLIB separately. See
 | a `suspend (…) -> T` **function TYPE** | The linked FIR occurrence gives the source type even when the CLI slot is `object`. An ABI slot can refer to that occurrence; a distinct physical view must retain its own type. |
 | top-level functions | FIR identifies a top-level declaration; `[KotlinDotKtAbi]` identifies the generated file facade itself. A linked method alone does not determine the role of its declaring TypeDef. The CLR facade is normally named `<File>Kt`. When that name belongs to a Kotlin classifier in the same assembly, the facade uses `<File>Kt_DotKtFile`, appending `_` until the name is free. This does not change Kotlin source names. A module-local token in the `DotKt.KotlinMetadata` resource links each restored declaration to its exact physical MethodDef, including same-name overloads in different file facades and Kotlin signatures that share one erased CLR signature. Calls use the selected CLR signature, including its modifiers. |
 | a Kotlin `companion object` | `kotc` preserves its semantic declaration; `bir2cir` creates a singleton carrier whose source owner/name/visibility come from the linked FIR declaration and links it using the physical owner's `KotlinCompanionInstance` attribute. `dll2klib` validates the exact link and writes the standard KLIB `companion_object_name` and nested-class link; no CLR suffix/name heuristic is used. |
-| `inline` | FIR records the modifier. For cross-module splicing the selected MethodDef carries `[KotlinBody(-1, codec, content)]` (§3). |
+| `inline` | FIR records the modifier. For cross-module splicing the selected MethodDef carries `[KotlinBody(-1, content)]` (§3). |
 | a **context parameter** (`context(s: S) fun f()`) | The selected FIR declaration gives the context parameters; the ABI records only a non-direct physical placement or an unlinked role. |
 | an **extension receiver** (`fun T.f()`) | The selected FIR receiver, not a parameter's spelling, determines the role. A companion extension may need an ABI edge when there is no CLI receiver parameter. |
 | **reference-type nullability** (`String?`) | **.NET's own NRT** `[Nullable]`/`[NullableContext]` (§9) — readable by C# too |
@@ -1800,7 +1806,7 @@ selected declaration:
 - **Executable default.** If the default needs an expression (for example,
   `= emptyList()`, `= {}` or `= this`), a CLR caller must supply the value.
   For a Kotlin caller, the closed BIR for that position is
-  stored in the compiler-generated `DotKt.Runtime.CompilerServices.KotlinBodyAttribute(index, codec, byte[] content)`.
+  stored in the compiler-generated `DotKt.Runtime.CompilerServices.KotlinBodyAttribute(index, byte[] content)`.
   It carries either a call to the declaring evaluator or the expression to splice. For a spliced default, a
   non-capturing lambda default, whose `newDelegate` would point at a library-LOCAL lifted method, is carried as a
   `{"k":"defaultCarrier","expr":…,"lifted":[…]}` envelope embedding that method so it is self-contained (kotc detaches

@@ -50,7 +50,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         // A saved inline body can itself own parameters with opaque defaults.
         body.Visit(node => {
             if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
-                new EmbeddedBirMessagePack(_definitions!, _publication).Publish((BirOpaqueBytes)attribute.Args.Value[2],
+                new EmbeddedBirMessagePack(_definitions!, _publication).Publish(ExecutableBirCodec.Content(attribute),
                     (BirGraphValue)DefaultBirCarrier.Decode(attribute));
         });
         var writer = new MessagePackWriter(_operands!.Output);

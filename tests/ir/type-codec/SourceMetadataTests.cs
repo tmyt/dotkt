@@ -1,6 +1,7 @@
 extern alias projection;
 
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using DotKt.Bir;
@@ -67,23 +68,14 @@ internal static class SourceMetadataTests
             finally { probe.Delete(recursive: true); }
             if (!carrier.Bytes.SequenceEqual((byte[])[0x92, .. module, 0xc4, 0x00]))
                 throw new Exception("FIR module changed during lowering");
-            var binary = BirCarrier.EncodeBody(BirCarrier.MessagePackV1, source,
-                SourceMetadataJson.Write, SourceMetadataMessagePack.Write);
-            Equal(expected, Write(BirCarrier.DecodeBody(BirCarrier.MessagePackV1, binary,
-                SourceMetadataJson.Read, SourceMetadataMessagePack.Read)));
+            var binary = BirCarrier.EncodeBody(source, SourceMetadataMessagePack.Write);
+            Equal(expected, Write(MessagePackBoundaryTests.Read(binary)));
             try
             {
-                BirCarrier.DecodeBody(BirCarrier.MessagePackV1, [.. binary, 0xc0],
-                    SourceMetadataJson.Read, SourceMetadataMessagePack.Read);
+                MessagePackBoundaryTests.Read([.. binary, 0xc0]);
                 throw new Exception("Trailing binary payload was accepted");
             }
             catch (FormatException) { }
-            try
-            {
-                BirCarrier.DecodeBody("unknown/1", binary, SourceMetadataJson.Read, SourceMetadataMessagePack.Read);
-                throw new Exception("Unknown codec was accepted");
-            }
-            catch (NotSupportedException) { }
 
             void Malformed(Action<JsonNode> mutate)
             {
@@ -115,13 +107,11 @@ internal static class SourceMetadataTests
         for (var i = 0; i < 1001; i++)
             deep = new SourceType.ClassType(classifier, false, false, false, [], [], OuterType: deep);
         var deepAlias = new SourceTypeAlias("sample", [], "DeepAlias", "public", [], deep, deep, []);
-        var deepBytes = BirCarrier.EncodeBody(BirCarrier.JsonV1, deepAlias, SourceMetadataJson.Write);
-        var restored = BirCarrier.DecodeBody(BirCarrier.JsonV1, deepBytes, SourceMetadataJson.Read).ExpandedType;
+        var deepBytes = WriteJson(deepAlias, SourceMetadataJson.Write);
+        var restored = ReadJson(deepBytes, SourceMetadataJson.Read).ExpandedType;
         CheckDepth(restored);
-        var deepBinary = BirCarrier.EncodeBody(BirCarrier.MessagePackV1, deepAlias,
-            SourceMetadataJson.Write, SourceMetadataMessagePack.Write);
-        CheckDepth(BirCarrier.DecodeBody(BirCarrier.MessagePackV1, deepBinary,
-            SourceMetadataJson.Read, SourceMetadataMessagePack.Read).ExpandedType);
+        var deepBinary = BirCarrier.EncodeBody(deepAlias, SourceMetadataMessagePack.Write);
+        CheckDepth(MessagePackBoundaryTests.Read(deepBinary).ExpandedType);
 
         const string binaryPrefix = "IR_SOURCE_METADATA_MSGPACK ";
         const string utf16Prefix = "IR_SOURCE_METADATA_UTF16_MSGPACK ";
@@ -131,12 +121,9 @@ internal static class SourceMetadataTests
             var utf16 = line.StartsWith(utf16Prefix, StringComparison.Ordinal);
             if (!utf16 && !line.StartsWith(binaryPrefix, StringComparison.Ordinal)) continue;
             var encoded = Convert.FromBase64String(line[(utf16 ? utf16Prefix.Length : binaryPrefix.Length)..].TrimEnd('\r'));
-            var source = BirCarrier.DecodeBody(BirCarrier.MessagePackV1, encoded,
-                SourceMetadataJson.Read, SourceMetadataMessagePack.Read);
-            var reencoded = BirCarrier.EncodeBody(BirCarrier.MessagePackV1, source,
-                SourceMetadataJson.Write, SourceMetadataMessagePack.Write);
-            source = BirCarrier.DecodeBody(BirCarrier.MessagePackV1, reencoded,
-                SourceMetadataJson.Read, SourceMetadataMessagePack.Read);
+            var source = MessagePackBoundaryTests.Read(encoded);
+            var reencoded = BirCarrier.EncodeBody(source, SourceMetadataMessagePack.Write);
+            source = MessagePackBoundaryTests.Read(reencoded);
             if (utf16)
             {
                 if (((SourceAnnotationValue.StringValue)source.Annotations.Single().Arguments.Single().Value).Value
@@ -153,8 +140,7 @@ internal static class SourceMetadataTests
             .Single(line => line.StartsWith(jsonPrefix, StringComparison.Ordinal))[jsonPrefix.Length..].TrimEnd('\r');
         var jsonSource = Read(jsonText);
         Equal(JsonNode.Parse(jsonText)!, Write(jsonSource));
-        var textBinary = BirCarrier.EncodeBody(BirCarrier.MessagePackV1, jsonSource,
-            SourceMetadataJson.Write, SourceMetadataMessagePack.Write);
+        var textBinary = BirCarrier.EncodeBody(jsonSource, SourceMetadataMessagePack.Write);
         var fromBinary = MessagePackBoundaryTests.Read(textBinary);
         const string expectedText = "prefix\ud800middle\udc00suffix😀\0";
         if (((SourceAnnotationValue.StringValue)fromBinary.Annotations.Single().Arguments.Single().Value).Value != expectedText)
@@ -169,14 +155,12 @@ internal static class SourceMetadataTests
             var fields = line[literalPrefix.Length..].TrimEnd('\r').Split('\t');
             var units = fields[1].Length == 0 ? [] : fields[1].Split(',').Select(int.Parse).Select(unit => (char)unit).ToArray();
             var expected = new string(units);
-            var actual = BirCarrier.DecodeBody(BirCarrier.JsonV1, Convert.FromBase64String(fields[2]),
-                LiteralText.ReadJson, IrMessagePack.ReadString);
-            foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
-            {
-                var encoded = BirCarrier.EncodeBody(codec, actual, LiteralText.WriteJson, IrMessagePack.WriteString);
-                if (BirCarrier.DecodeBody(codec, encoded, LiteralText.ReadJson, IrMessagePack.ReadString) != expected)
-                    throw new Exception("Literal text codec changed a UTF-16 code unit");
-            }
+            var actual = ReadJson(Convert.FromBase64String(fields[2]), LiteralText.ReadJson);
+            var jsonLiteral = WriteJson(actual, LiteralText.WriteJson);
+            var binaryLiteral = BirCarrier.EncodeBody(actual, IrMessagePack.WriteString);
+            if (ReadJson(jsonLiteral, LiteralText.ReadJson) != expected ||
+                BirCarrier.DecodeBody(binaryLiteral, IrMessagePack.ReadString) != expected)
+                throw new Exception("Literal text codec changed a UTF-16 code unit");
             literalCount++;
         }
         if (literalCount != 11) throw new Exception("Missing actual Kotlin literal text samples");
@@ -188,12 +172,10 @@ internal static class SourceMetadataTests
             """{"encoding":"utf16","units":[],"extra":1}""",
             """{"encoding":"utf16","encoding":"utf16","units":[]}""",
             """{"encoding":"utf16","units":null}""",
-        }) MessagePackBoundaryTests.Reject(() => BirCarrier.DecodeBody(BirCarrier.JsonV1,
-            Encoding.UTF8.GetBytes(malformed), LiteralText.ReadJson, IrMessagePack.ReadString));
+        }) MessagePackBoundaryTests.Reject(() => ReadJson(Encoding.UTF8.GetBytes(malformed), LiteralText.ReadJson));
     }
 
-    static SourceTypeAlias Read(string json) => BirCarrier.DecodeBody(BirCarrier.JsonV1,
-        Encoding.UTF8.GetBytes(json), SourceMetadataJson.Read);
+    static SourceTypeAlias Read(string json) => ReadJson(Encoding.UTF8.GetBytes(json), SourceMetadataJson.Read);
     static void CheckDepth(SourceType restored)
     {
         var levels = 0;
@@ -201,7 +183,27 @@ internal static class SourceMetadataTests
         if (levels != 1001) throw new Exception("Deep source metadata was truncated");
     }
     static JsonNode Write(SourceTypeAlias source) => JsonNode.Parse(
-        BirCarrier.EncodeBody(BirCarrier.JsonV1, source, SourceMetadataJson.Write))!;
+        WriteJson(source, SourceMetadataJson.Write))!;
+    // Feed the production typed leaf codecs directly; JSON is test input,
+    // not a published carrier or a reason to expose compiler transport APIs.
+    delegate T JsonReader<T>(ref Utf8JsonReader reader);
+    static T ReadJson<T>(byte[] content, JsonReader<T> read)
+    {
+        var reader = new Utf8JsonReader(content, new JsonReaderOptions { MaxDepth = BirJson.MaxDepth });
+        if (!reader.Read()) throw new FormatException();
+        var value = read(ref reader);
+        if (reader.Read()) throw new FormatException();
+        return value;
+    }
+
+    static byte[] WriteJson<T>(T value, Action<Utf8JsonWriter, T> write)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { MaxDepth = BirJson.MaxDepth }))
+            write(writer, value);
+        return stream.ToArray();
+    }
+
     static void Equal(JsonNode expected, JsonNode actual)
     {
         if (!JsonNode.DeepEquals(expected, actual)) throw new Exception("Source metadata facts changed in transit");

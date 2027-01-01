@@ -65,8 +65,8 @@ static partial class InheritedMemberOwnerBinding
             CapturedTypeParams = new[] { new BirTypeParameter { Name = "OuterT" } }, TypeParams = new[] { new BirTypeParameter { Name = "U" } },
             Base = new TypeNode.Fqn("owner.Base", new TypeNode[] { capturedTv }), Methods = new[] { innerMethod } };
         var payloadCall = Call(derivedText, "read", text); payloadCall.Target = payloadCall.Target.WithDeclarationId("base-read");
-        var payload = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, new BirInlinePayload {
-            V = 1, Fqn = "owner.Consumer.hidden", Owner = "owner.Consumer", Static = true,
+        var payload = ExecutableBirCodec.EncodeInline(new BirInlinePayload {
+            Fqn = "owner.Consumer.hidden", Owner = "owner.Consumer", Static = true,
             Params = Array.Empty<BirParameter>(), Ret = any, Body = new IBirStatement[] { Expr(payloadCall) } });
         var payloadBytes = payload.ToArray();
         var use = Method("calls"); use.InlineBir = payload;

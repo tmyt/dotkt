@@ -656,11 +656,12 @@ sealed class Pipeline
         var accessNames = new UnsafeAccessorLowering.ModuleNames();
         UnsafeAccessorLowering.PrepareInlineSuper(captured, refs, accessNames, bindLocalDefaultFields);
         var declarationParameters = new ReflectedDeclarationParameters(captured, refs);
+        var signatures = new SourceDeclarationSignatures();
+        signatures.Overloads.Capture(captured);
         captured = ComparableRepresentationLowering.Apply(captured, referenceBuild, refs);
         // Keep the selected declaration's Kotlin spelling and signature before
         // physical shaping can rename accessors, companion cores or suspend entries.
         // Later metadata must not reconstruct them from get_/set_ or CLR names.
-        var signatures = new SourceDeclarationSignatures();
         captured = signatures.Capture(captured);
         var memberIndexers = MemberIndexerProjection.Capture(captured, signatures);
         CollectionHelperBinding.AllocateReceiverViews(captured);
@@ -1135,12 +1136,15 @@ sealed class Pipeline
         var carrierRealization = new FBoundStarProjectionErasure.CarrierRealizationContext(
             carrierSurface, carrierProjection, refs,
             (owner, appended) => pendingOverrideParameters.AdmitMaterializedMethods(owner, appended, currentDeclarations),
-            (file, type) => {
-                aliasTransitions.AdmitMaterializedTypes(file, new[] { type });
-                genericRepresentations.AdmitMaterializedNativeTypes(file, new[] { type });
-            });
+            (file, type) => AdmitMaterializedTypes(file, new[] { type })) { Overloads = signatures.Overloads };
         void AdmitMaterializedTypes(BirFileDeclaration file, IReadOnlyList<IBirTypeDeclaration> appended)
         {
+            // Carrier realization can allocate additional interfaces after
+            // planning. Publish their local ownership before projecting any
+            // MethodImpl, and retain it across later inventory snapshots.
+            foreach (var type in appended)
+                if (inventory.EmittedTypeFqns.Add(type.Name.Value))
+                    refs.RegisterLocalEmittedType(type.Name.Value);
             aliasTransitions.AdmitMaterializedTypes(file, appended);
             genericRepresentations.AdmitMaterializedNativeTypes(file, appended);
         }
@@ -1380,7 +1384,7 @@ sealed class Pipeline
             new SourceModuleIndex(captured, refs.Vocabulary.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));
         var existentialReceiverMembers = ExistentialReceiverBinding.Collect(captured,
             carrierRealization.Declarations.PhysicalDeclarationSources, sourceHierarchy,
-            carrierRealization.Declarations.NativeAccessorSlots);
+            carrierRealization.Declarations.NativeAccessorSlots, carrierRealization.Declarations.PrivateAccessSlots);
         if (!referenceBuild) CollectionBclSlotSynthesis.RecordContracts(captured, refs);
         var annotationProjection = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: referenceBuild,
             isValue: isValueFqn, localTypes: physicalPreparation.EmittedLocalTypes);
@@ -1812,10 +1816,12 @@ sealed class Pipeline
         // Implementing obligations are module-wide: an external slot may be
         // reached through a Kotlin interface in another input file.
         ForeignNullableGenericCrossing.CheckImplementedSlots(physicalRoots, refs);
-        // The stdlib modes stamp their assembly contract as physical driver
-        // metadata. In app mode one Kotlin document carries the assembly contract.
-        if (_options.StdlibMode == BuildStdlibMode.App &&
-            physicalDocuments.FirstOrDefault(root => root.KotlinMetadata.HasValue) is { } assemblyMetadataOwner)
+        // The Kotlin producer owns the profile, independently of body stripping
+        // or how the resulting CIR is packaged. Stdlib also has no-FIR builds.
+        var assemblyMetadataOwner = _options.StdlibMode == BuildStdlibMode.App
+            ? physicalDocuments.FirstOrDefault(root => root.KotlinMetadata.HasValue)
+            : physicalDocuments.FirstOrDefault();
+        if (assemblyMetadataOwner != null)
             RoundtripMetadata.PublishAssemblyProfile(assemblyMetadataOwner);
         // Consume CLR attribute origin and select each external constructor from
         // its declaration, retaining the shared foreign-parameter validation.

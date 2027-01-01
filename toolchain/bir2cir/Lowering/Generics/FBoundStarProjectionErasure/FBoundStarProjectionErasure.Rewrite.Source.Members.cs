@@ -194,7 +194,19 @@ static partial class FBoundStarProjectionErasure
                 return BindReference(row.ReferenceContract, application, row.Declaration.DeclarationId.OrDefault() ?? localProjection);
             }
             CloseResult(row.Declaration.Ret.OrDefault());
-            call.BindOwner(declaring.ErasedName);
+            if (row.PrivateOwner is { } local)
+            {
+                // A peer can have different type arguments. Its nominal class implements
+                // this local access view for every construction, not just our own.
+                var receiver = OptionalField<IBirExpression>.Of(new BirCast {
+                    E = OptionalField<IBirExpression>.Of(call.Receiver), Type = BirGraphValue.CopyType(local),
+                    _exactBridgeCast = true,
+                });
+                if (node is BirCallInstance use) use.Recv = receiver;
+                else ((BirNewBoundDelegate)node).Recv = receiver;
+                call.BindOwner(local);
+            }
+            else call.BindOwner(declaring.ErasedName);
             call.Name = row.Slot.ExplicitClrName.OrDefault() ?? row.Slot.Name.OrDefault();
             call.Parameters(row.Slot.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()),
                 row.Slot.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType));

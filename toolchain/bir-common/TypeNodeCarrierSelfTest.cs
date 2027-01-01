@@ -26,36 +26,30 @@ public static class TypeNodeCarrierSelfTest
             new TypeNode.ByRef(integer), new TypeNode.Ptr(integer),
             new TypeNode.FnPtr(5, 1, 1, integer, [integer, integer]), new TypeNode.Mod(true, integer, integer),
         };
-        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1, BirCarrier.MessagePackDeflateV1 })
         foreach (var shape in shapes)
         {
-            var bytes = TypeNodeCarrier.Encode(codec, shape);
-            var copy = TypeNodeCarrier.Decode(codec, bytes);
+            var bytes = TypeNodeCarrier.Encode(shape);
+            var copy = TypeNodeCarrier.Decode(bytes);
             if (copy != shape || !TypeNodeDataEquality.Equal(copy, shape))
                 throw new Exception("TypeNode carrier changed a structural type, classifier, frame or optional vector");
-            if (codec == BirCarrier.JsonV1 && !bytes.AsSpan().SequenceEqual(BirCarrier.EncodeBody(codec, shape, TypeNode.WriteJson)))
-                throw new Exception("Explicit JSON type codec changed its current encoding");
-            if (codec == BirCarrier.MessagePackV1)
-            {
-                var expected = new ArrayBufferWriter<byte>();
-                var writer = new MessagePackWriter(expected);
-                TypeNodeMessagePack.Write(ref writer, shape);
-                writer.Flush();
-                if (!bytes.AsSpan().SequenceEqual(expected.WrittenSpan)) throw new Exception("TypeNode carrier inserted a second binary encoding");
-            }
-            Refuse(() => TypeNodeCarrier.Decode(codec, [..bytes, 0]));
+            var expected = new ArrayBufferWriter<byte>();
+            var writer = new MessagePackWriter(expected);
+            TypeNodeMessagePack.Write(ref writer, shape);
+            writer.Flush();
+            if (!bytes.AsSpan().SequenceEqual(expected.WrittenSpan)) throw new Exception("TypeNode carrier inserted a second binary encoding");
+            Refuse(() => TypeNodeCarrier.Decode([..bytes, 0]));
         }
         var utf16 = new TypeNode.Fqn("N\ud800\0\udfff");
-        if (TypeNodeCarrier.Decode(TypeNodeCarrier.Codec, TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, utf16)) != utf16)
+        if (TypeNodeCarrier.Decode(TypeNodeCarrier.Encode(utf16)) != utf16)
             throw new Exception("TypeNode MessagePack lost UTF-16 code units");
         var original = new TypeNode.Fqn("Owned", [integer]);
-        var encoded = TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, original);
-        var first = (TypeNode.Fqn)TypeNodeCarrier.Decode(TypeNodeCarrier.Codec, encoded);
-        var second = (TypeNode.Fqn)TypeNodeCarrier.Decode(TypeNodeCarrier.Codec, encoded);
+        var encoded = TypeNodeCarrier.Encode(original);
+        var first = (TypeNode.Fqn)TypeNodeCarrier.Decode(encoded);
+        var second = (TypeNode.Fqn)TypeNodeCarrier.Decode(encoded);
         first.Args![0] = new TypeNode.Star();
         if (second.Args![0] != integer || original.Args![0] != integer)
             throw new Exception("Decoded type payloads shared mutable vector occurrences");
-        Console.WriteLine("[TypeNode carriers] self-test OK (JSON+MessagePack, shared generated types, all variants, frames, UTF16, independent vectors)");
+        Console.WriteLine("[TypeNode carriers] self-test OK (MessagePack, shared generated types, all variants, frames, UTF16, independent vectors)");
     }
 
     static void Refuse(Action decode)

@@ -2,6 +2,7 @@
 """Assert that existential calls and generated capture storage state exact physical carriers."""
 
 import json
+import re
 import sys
 from functools import cache
 from pathlib import Path
@@ -40,6 +41,17 @@ if any(node.get("generatedEqualsFieldRead") is not None for node in objects(root
     raise SystemExit("CIR: unconsumed generated-equality field-read fact")
 
 physical = {"t": "fqn", "name": "RuntimeTypesExistentialFlow$star"}
+carrier = {"t": "fqn", "name": "RuntimeTypesExistentialFusibleFlow$star"}
+carrier_definition, = [item for item in root["types"] if item.get("name") == carrier["name"]]
+fuse_slot, = [item for item in carrier_definition["methods"] if re.fullmatch(r"\$star\$fuse\$[0-9A-F]{32}", item["name"])]
+fuse_slot_id = fuse_slot["localMethodDefinitionSlot"]
+
+
+def selects_fuse_slot(call):
+    return (call.get("k") == "callInstance" and call.get("ownerType") == carrier
+            and call.get("method") == fuse_slot["name"] and call.get("localMethodDefinitionSlot") == fuse_slot_id)
+
+
 semantic = {
     "t": "fqn",
     "name": "RuntimeTypesExistentialFlow",
@@ -139,7 +151,7 @@ for method_name in ("runtimeTypesFuse", "runtimeTypesFuseViaRealignedLocal"):
         )
 
     call = calls[0]
-    if call.get("method") != "$star$fuse$0" or call.get("ret") != physical:
+    if not selects_fuse_slot(call) or call.get("ret") != physical:
         raise SystemExit(
             f"{method_name} does not state the exact physical slot result: {call!r}"
         )
@@ -172,7 +184,6 @@ if len(reference_methods) != 1:
         f"found {len(reference_methods)} runtimeTypesFuseReference methods, expected 1"
     )
 
-carrier = {"t": "fqn", "name": "RuntimeTypesExistentialFusibleFlow$star"}
 constructions = [
     node
     for node in objects(reference_methods[0].get("body", []))
@@ -228,9 +239,7 @@ if (
     or logical_return(reference_methods[0]) != {"t": "fn", "suspend": False, "params": [], "ret": semantic}
     or "ret" in contracts(closure["nestedIn"] + "+" + closure_name)[invoke["name"]]
     or projection.get("type") != physical
-    or call.get("k") != "callInstance"
-    or call.get("ownerType") != carrier
-    or call.get("method") != "$star$fuse$0"
+    or not selects_fuse_slot(call)
     or call.get("ret") != physical
     or call.get("recv", {}).get("k") != "field"
     or call["recv"].get("name") != "__recv"
@@ -276,8 +285,7 @@ if (
     or sam_methods[0].get("ret") != physical
     or logical_return(sam_factories[0]) != {**semantic, "name": "RuntimeTypesExistentialFuseSam"}
     or "ret" in contracts(sam["nestedIn"] + "+" + sam_name)["fuse"]
-    or sam_call.get("ownerType") != carrier
-    or sam_call.get("method") != "$star$fuse$0"
+    or not selects_fuse_slot(sam_call)
     or sam_call.get("recv", {}).get("name") != "fusible"
 ):
     raise SystemExit(f"{sam_name}.fuse does not project the physical carrier call: {sam_methods[0]!r}")
@@ -319,11 +327,10 @@ invoke_suspends = [
 sm_calls = [
     node
     for node in objects(invoke_suspends[0].get("body", []) if len(invoke_suspends) == 1 else [])
-    if node.get("k") == "callInstance" and node.get("method") == "$star$fuse$0"
+    if selects_fuse_slot(node)
 ]
 if (
     len(sm_calls) != 1
-    or sm_calls[0].get("ownerType") != carrier
     or sm_calls[0].get("recv", {}).get("name") != "cap$fusible"
 ):
     raise SystemExit(f"{sm_name}.invokeSuspend does not call through the carrier: {invoke_suspends!r}")
