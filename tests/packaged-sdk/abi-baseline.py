@@ -97,9 +97,51 @@ def check_layouts(graph, previous, work):
     subprocess.run(["dotnet", inspector, "--ref", graph, *previous], check=True)
 
 
-def check_roles(graph, previous, work):
-    inspector = build_inspector(
-        ROOT / "tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj", work)
+def check_portable_operations(inspector, graph, previous, tools):
+    # Depend only on the selected operation, not on the writer's row number,
+    # physical twin or private SDK. A lower-family library can be imported on
+    # a higher target even when there is no shipped MethodDef to compare.
+    # These are substitution edges exercised by run.sh, not an inference
+    # from the numeric ordering of arbitrary target frameworks.
+    for family, lower in (("net8.0", None), ("net10.0", "net8.0")):
+        reference = tools / "stdlib" / family
+        output = graph / family / "stdlib-operations.json"
+        inputs = [p / family / output.name for p in previous if (p / family).is_dir()]
+        if lower:
+            # The current lower ledger already includes all its retained keys.
+            inputs.append(graph / lower / output.name)
+        command = ["dotnet", inspector, "--stdlib-portable-roots",
+                   reference / "kotlin-stdlib-clr-frontend.klib",
+                   reference / "DotKt.Private.Stdlib.dll", graph / family / "DotKt.Stdlib.dll"]
+        subprocess.run([*command, output, *inputs], check=True)
+        if not previous and not lower:
+            check_operation_controls(command, output)
+
+
+def check_operation_controls(command, output):
+    # Before a stable pin exists, simulate a prior writer that also published
+    # a callable as an operand. The binding survives, but not that use today.
+    current = json.loads(output.read_text())
+    role = "kotlin.body.method"
+    published = {r["key"] for r in current if r["role"] == role}
+    key = next(r["key"] for r in current if r["role"] == "dotkt.method" and r["key"] not in published)
+    retained = dict(key=key, role=role, reason="prior inline body")
+    with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
+        prior = Path(scratch) / "prior.json"
+        result = Path(scratch) / "retained.json"
+        prior.write_text(json.dumps([retained]))
+        subprocess.run([*command, result, prior], check=True)
+        if retained not in json.loads(result.read_text()):
+            raise SystemExit("a prior executable binding disappeared from the cumulative ledger")
+
+        missing = "0" * 64
+        prior.write_text(json.dumps([dict(retained, key=missing)]))
+        rejected = subprocess.run([*command, result, prior], capture_output=True, text=True)
+        if rejected.returncode != 1 or f"missing portable stdlib definition {missing}" not in rejected.stderr:
+            raise SystemExit(f"missing operation did not fail as expected: {rejected.stderr}")
+
+
+def check_roles(inspector, graph, previous):
     for current in sorted(graph.glob("net*")):
         # Only the fixture's own ref and implementation share a FIR payload.
         # The public stdlib package supplies a single image per target.
@@ -156,6 +198,10 @@ def main():
                     *previous], check=True)
     graph = args.work / "current"
     shutil.copyfile(args.feed / f"DotKt.Stdlib.{version}.nupkg", graph / "DotKt.Stdlib.nupkg")
+    inspector = build_inspector(
+        ROOT / "tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj", args.work)
+    tools = args.work / "packages" / "dotkt.toolchain" / version / "tools"
+    check_portable_operations(inspector, graph, previous, tools)
     if not previous and not args.release:
         # Exercise the archive paths and directional API check before V1.
         snapshot = args.work / "previous" / version
@@ -163,7 +209,7 @@ def main():
         previous.append(snapshot)
     check_packages(version, graph, previous)
     check_layouts(graph, previous, args.work)
-    check_roles(graph, previous, args.work)
+    check_roles(inspector, graph, previous)
     if args.release:
         archive = capture(args.feed, args.version, args.work)
         print(f"ABI baseline pin: {json.dumps({version: digest(archive)})}")

@@ -33,6 +33,12 @@ if (args is [var comparison, var baseline, var candidate] && (comparison switch
     return;
 }
 
+if (args is ["--stdlib-portable-roots", var frontend, var privateStdlib, var runtimeStdlib, var rootsOutput, .. var oldRoots])
+{
+    StdlibPortableRoots.Check(frontend, privateStdlib, runtimeStdlib, rootsOutput, oldRoots);
+    return;
+}
+
 if (args is ["--attribute-aliases", var aliasKlib, var expectedAliases])
 {
     DeclarationAnnotationInspector.VerifyAttributeAliases(aliasKlib, expectedAliases);
