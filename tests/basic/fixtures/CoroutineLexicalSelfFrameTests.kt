@@ -89,5 +89,12 @@ class CoroutineLexicalSelfFrameTests {
         check(nullable.second().getOrThrow() == "text")
         check(nullable.deferred()().getOrThrow() == null)
         check(nullable.aliased().getOrThrow() == "text")
+
+        // Crossing to a second function and back exercises the continuation's
+        // access to the original receiver, not just a recursive self-call.
+        lateinit var left: DeepRecursiveFunction<Int, Int>
+        val right = DeepRecursiveFunction<Int, Int> { n -> if (n == 0) 1 else left.callRecursive(n - 1) + 1 }
+        left = DeepRecursiveFunction { n -> if (n == 0) 1 else right.callRecursive(n - 1) + 1 }
+        check(left(20) == 21)
     }
 }

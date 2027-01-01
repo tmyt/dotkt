@@ -28,7 +28,11 @@ static class StaticBodyLift
         if (node is IBirExecutablePayload) return;
         void Rewrite(BirGraphSlot slot)
         {
-            if (slot.Value is BirThis) slot.Replace(new BirLocal { Binding = self.Binding, Outer = self.Outer });
+            // The explicit parameter already owns the lifted frame. A lexical
+            // super call needs that receiver type to build its nonvirtual relay.
+            if (slot.Value is BirThis) slot.Replace(new BirLocal {
+                Binding = self.Binding, Outer = self.Outer, Sty = BirGraphValue.CopyType(self.Type.Value),
+            });
             else RewriteThis(slot.Value, self);
         }
         if (node is BirNewSuspendLambda or BirInlineLambda) node.VisitCurrentFrameSlots(Rewrite);

@@ -76,6 +76,7 @@ static partial class AliasHelperHoist
             && hoistedNew.ArgTypes.Value[0] == new TypeNode.Tv("method", 0)
             && hoistedNew.MemberSignature.Value[0] == ownerVariable
             && hoistedNew.Args.Value[0] is BirLocal newReceiver && newReceiver.Binding.Value == helper.Params.Value[0].Binding.Value
+            && newReceiver.Sty.Value == helper.Params.Value[0].Type.Value
             && hoistedSuspend.CapValues.Value[0] is BirLocal suspendReceiver && suspendReceiver.Binding.Value == helper.Params.Value[0].Binding.Value
             && ((BirReturn)hoistedSuspend.Body.Value[0]).Value.Value is BirThis
             && construction.Args.Value[0] is BirThis && source.Ret.Value == new TypeNode.Tv("type", 1),
