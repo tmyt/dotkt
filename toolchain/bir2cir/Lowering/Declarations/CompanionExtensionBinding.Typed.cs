@@ -22,6 +22,7 @@ static partial class CompanionExtensionBinding
     {
         var bindings = new Dictionary<string, Binding>(StringComparer.Ordinal);
         var staticMethods = new List<StaticMethodPair>();
+        var wrappers = new List<WrapperMethodPair>();
         ExtensionMarker marker = null;
         var localTypes = roots.SelectMany(root => root.Types.OrEmpty()).Where(type => type.Name.HasValue)
             .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
@@ -60,12 +61,12 @@ static partial class CompanionExtensionBinding
             foreach (var (receiver, group) in groups)
             {
                 marker ??= new ExtensionMarker(refs.RuntimeCapabilities.ExtensionMarkerConstructor());
-                MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker, staticMethods);
+                MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker, staticMethods, wrappers);
             }
         }
         MaterializeExtensionIndexers(roots, localTypes, refs, signatures, witnesses, ref marker);
         foreach (var root in roots) RewriteUses(root, bindings, refs);
-        return new LocalIndex(bindings, marker is { Constructor: null }, staticMethods);
+        return new LocalIndex(bindings, marker is { Constructor: null }, staticMethods, wrappers);
     }
 
     static void BindDeclaration(string owner, BirFunctionDeclaration declaration, Dictionary<string, Binding> bindings)
@@ -87,7 +88,7 @@ static partial class CompanionExtensionBinding
     static void MaterializeCSharp14Members(BirFileDeclaration root, string semanticOwner, string receiver,
         ExtensionGroup declarations, Dictionary<string, Binding> bindings,
         IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs, ExtensionMarker markerAttribute,
-        List<StaticMethodPair> staticMethods)
+        List<StaticMethodPair> staticMethods, List<WrapperMethodPair> wrappers)
     {
         var movedProperties = new Dictionary<string, BirPropertyDeclaration>(StringComparer.Ordinal);
         if (declarations.Accessors.Count != 0)
@@ -133,6 +134,13 @@ static partial class CompanionExtensionBinding
         var implementations = new List<BirFunctionDeclaration>();
         var signatures = new List<BirFunctionDeclaration>();
         var properties = new List<BirPropertyDeclaration>();
+        void AddWrapper(BirFunctionDeclaration core, BirFunctionDeclaration signature, string name, string coreName)
+        {
+            if (arity == 0) return;
+            var wrapper = WrapperImplementation(core, name, coreName, containerName, parameters, frame);
+            implementations.Add(wrapper);
+            wrappers.Add(new(RuntimeMethodDefinitions.IdentityOf(signature), RuntimeMethodDefinitions.IdentityOf(wrapper), arity));
+        }
         foreach (var declaration in declarations.Functions)
         {
             var name = declaration.CompanionSourceName.OrDefault()
@@ -147,7 +155,7 @@ static partial class CompanionExtensionBinding
             declaration.Name = coreName;
             RemoveCompanionFacts(declaration);
             implementations.Add(declaration);
-            if (arity != 0) implementations.Add(WrapperImplementation(declaration, name, coreName, containerName, parameters, frame));
+            AddWrapper(declaration, signature, name, coreName);
         }
         var partsByAssociation = new Dictionary<string, PropertyParts>(StringComparer.Ordinal);
         foreach (var accessor in declarations.Accessors)
@@ -186,17 +194,17 @@ static partial class CompanionExtensionBinding
             BindAccessor(bindings, parts, parts.Getter, "get", new Binding(getCore, new TypeNode.Fqn(containerName), valueType,
                 parts.Getter.DeclarationId.OrDefault()), semanticOwner);
             PrepareImplementationAccessor(parts.Getter, getCore, implementations);
-            if (arity != 0) implementations.Add(WrapperImplementation(parts.Getter, getterName, getCore, containerName, parameters, frame));
+            var getterSignature = Signature(refs, parts.Getter, getterName, markerAttribute.Apply(markerSimple), specialName: true);
+            AddWrapper(parts.Getter, getterSignature, getterName, getCore);
             BirFunctionDeclaration setterSignature = null;
             if (parts.Setter != null)
             {
                 BindAccessor(bindings, parts, parts.Setter, "set", new Binding(setCore, new TypeNode.Fqn(containerName), valueType,
                     parts.Setter.DeclarationId.OrDefault()), semanticOwner);
                 PrepareImplementationAccessor(parts.Setter, setCore, implementations);
-                if (arity != 0) implementations.Add(WrapperImplementation(parts.Setter, setterName, setCore, containerName, parameters, frame));
                 setterSignature = Signature(refs, parts.Setter, setterName, markerAttribute.Apply(markerSimple), specialName: true);
+                AddWrapper(parts.Setter, setterSignature, setterName, setCore);
             }
-            var getterSignature = Signature(refs, parts.Getter, getterName, markerAttribute.Apply(markerSimple), specialName: true);
             // The marker group's PropertyDef must follow the allocated signature
             // MethodDefs, not the tentative C# extension spellings above.
             getterSignature.PropertyAssociation = association;
