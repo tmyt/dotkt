@@ -1,3 +1,4 @@
+using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -12,6 +13,16 @@ static partial class UnsafeAccessorLowering
         IBirExpression Receiver, IBirExpression[] Arguments, TypeNode DynamicReturn, TypeNode Return, TypeNode Stamp,
         bool Static, bool Super, bool ExactBridge, string PropertyName, string PropertyKind, string Prop,
         BirMemberReference Reference = null, string NativeKey = null);
+
+    static (MethodInfo Method, BirMemberReference Reference, OptionalField<BirTypeParameter[]> MethodParameters)
+        BindSourceNativeKey(ReferenceMetadataIndex refs, TypeNode.Fqn owner, int arity, bool instance, string key)
+    {
+        var open = ClrMemberResolution.ResolveOwnerType(owner, refs);
+        var method = ClrDeclarationMatching.MethodForNativeKey(refs, open, arity, instance, key);
+        var reference = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method, open, owner.Args);
+        return (method, BirMemberReference.FromPhysical(reference),
+            ClrMemberResolution.NativeResolvedMethodTypeParameters(method, arity, refs));
+    }
     static SourceMethodEdge SourceMethodEdgeOf(BirGraphValue node) => node switch {
         BirNativeInstance c => new(c.Type.OrDefault(), c.Method.OrDefault(), null, null, null,
             c._resolvedMethodTypeParams.OrDefault(), c.ResolvedMemberParams.OrDefault(), c.ResolvedMemberReturn.OrDefault(),
@@ -118,13 +129,11 @@ static partial class UnsafeAccessorLowering
         if (nativeKey != null && native == null && targetHost == null)
         {
             var refs = context.References;
-            var open = ClrMemberResolution.ResolveOwnerType(owner, refs);
-            var method = ClrDeclarationMatching.MethodForNativeKey(refs, open, arity, !edge.Static, nativeKey);
-            var physical = ClrMemberResolution.MemberRefOf(null, refs, method, "method", open, owner.Args);
-            keyedReference = native = BirMemberReference.FromPhysical(physical);
+            var (method, physical, methodParameters) = BindSourceNativeKey(refs, owner, arity, !edge.Static, nativeKey);
+            keyedReference = native = physical;
             owner = ClrMemberResolution.ExactDeclaringOwner(physical);
-            referenced = new(method.Name, physical.ParameterTypes, physical.ReturnType,
-                ClrMemberResolution.NativeResolvedMethodTypeParameters(method, arity, refs).OrDefault(), null,
+            referenced = new(method.Name, physical.ParameterTypes.Value, physical.ReturnType.Value,
+                methodParameters.OrDefault(), null,
                 method.IsPublic || method.IsAssembly && refs.GrantsInternals(method.Module.Assembly));
         }
         if (referenced?.MemberAccessible == true && !needsTypeAccess) return node;

@@ -11,3 +11,8 @@ public class RelocatedSuperBase<T>
     public virtual int Size { get; set; } = 5;
     public virtual int SizeOf<U>(U item) where U : class => 6;
 }
+
+public class RelocatedMiddle<T>(T value) : RelocatedSuperBase<string>
+{
+    public virtual T Read() => value;
+}
