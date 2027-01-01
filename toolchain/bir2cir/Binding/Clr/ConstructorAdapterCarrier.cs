@@ -16,10 +16,10 @@ static class ConstructorAdapterCarrier
             EmbeddedBirMessagePack.Plain.WriteBirConstructorAdapterPayload(ref writer, value, 0));
 
     internal static BirConstructorAdapterPayload Decode(string codec, byte[] content, Guid? module = null,
-        StdlibDefinitionScope stdlibDefinitions = null)
+        DefinitionImports imports = null)
     {
         var payload = BirCarrier.DecodeBody(codec, content, BirGraphJson.ReadBirConstructorAdapterPayload,
-            new EmbeddedBirMessagePack(module, stdlibDefinitions).ReadBirConstructorAdapterPayload);
+            new EmbeddedBirMessagePack(module, imports).ReadBirConstructorAdapterPayload);
         if (payload.Parameters.Value.Length != payload.Signature.Value.Length
             || payload.Arguments.Value.Length != payload.TerminalSignature.Value.Length)
             throw new FormatException("Constructor-adapter signature and argument arities differ");
@@ -28,9 +28,9 @@ static class ConstructorAdapterCarrier
     }
 
     internal static BirConstructorAdapterPayload Import(string codec, byte[] content, string producerAssembly, string path,
-        Guid? module = null, StdlibDefinitionScope stdlibDefinitions = null) =>
-        MaterializedBirPayload.AdmitImported(Decode(codec, content, module, stdlibDefinitions),
-            producerAssembly, path, module, stdlibDefinitions);
+        Guid? module = null, DefinitionImports imports = null) =>
+        MaterializedBirPayload.AdmitImported(Decode(codec, content, module, imports),
+            producerAssembly, path, module, imports);
 
     static byte[] Publish(string codec, BirConstructorAdapterPayload payload)
     {
