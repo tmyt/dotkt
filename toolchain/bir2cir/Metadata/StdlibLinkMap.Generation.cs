@@ -48,9 +48,14 @@ internal sealed partial class StdlibLinkMap
             var slot = Slot(handle.Kind);
             if (rid == 0 || rid >= rows[slot].Length)
                 throw new InvalidDataException($"Invalid selected stdlib definition token 0x{token:X8}");
-            var key = StdlibDefinitionKey.FromCompilerKey(handle.Kind, declaration);
-            if (!definitions.TryAdd(token, key) || !distinctKeys.Add(key))
-                throw new InvalidDataException($"Ambiguous stdlib definition key for {declaration}");
+            // TypeDefs participate in the twin map below, not in external
+            // member operands. A compile-only member still needs a key.
+            if (handle.Kind is HandleKind.MethodDefinition or HandleKind.FieldDefinition)
+            {
+                var key = StdlibDefinitionKey.ForMember(handle.Kind, declaration);
+                if (!definitions.TryAdd(token, key) || !distinctKeys.Add(key))
+                    throw new InvalidDataException($"Ambiguous stdlib definition key for {declaration}");
+            }
             // A hoisted instance method is represented by its static helper on the shipped alias.
             var physical = shipped.GetValueOrDefault((handle.Kind, declaration));
             if (handle.Kind == HandleKind.MethodDefinition)

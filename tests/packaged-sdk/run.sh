@@ -17,6 +17,7 @@
 #              The in-repo integration gate owns the full stateful/transport matrices.
 #   application-manifest — Windows apphost native manifest parity with C#, build/publish and incremental inputs.
 #   embedded-resource — CLR manifest resource parity with C# before post-processing, incremental emission.
+#   abi-baseline — frozen Kotlin and CLR callers against candidate libraries and reader.
 #   reference-assembly — opt-in SDK reference image used by both Kotlin and C# ProjectReferences.
 #   portable-pdb — Kotlin source maps and matching PE/PDB identity through build, publish, and clean.
 #   linked-aot — retain stdlib reflection dependencies through ILLink and ILC in a C# host.
@@ -462,7 +463,7 @@ case_stdlib_assembly_identity() {
 		fi
 		for dll in "$d/$family/DotKt.Private.Stdlib.dll" "$d/$family/DotKt.Stdlib.dll"; do
 			if ! { dotnet "$REFCHECK/bin/refcheck.dll" --assembly-identity \
-				"$dll" "$VER_PREFIX.0" "$VER_PREFIX.0" "$VER+kotlin-$KOTLIN_VER" &&
+				"$dll" 0.10.0.0 "$VER_PREFIX.0" "$VER+kotlin-$KOTLIN_VER" &&
 				dotnet "$REFCHECK/bin/refcheck.dll" --assembly-metadata "$dll" \
 					KotlinVersion "$KOTLIN_VER" DotKt.Compiler metadata-v1 DotKt.Abi 1 &&
 				dotnet "$REFCHECK/bin/refcheck.dll" --tfm "$dll" ".NETCoreApp,Version=v${family#net}"; } >"$dll.log" 2>&1; then
@@ -1169,6 +1170,10 @@ for name in ("DotKt.Toolchain", "DotKt.Stdlib", "MyDotKtLib"):
         sys.exit(f"Expected {name}/{version}; resolved {list(target)}")
 
 dependencies = assets["project"]["frameworks"]["net10.0"]["dependencies"]
+if dependencies["DotKt.Toolchain"]["version"] != f"[{version}, {version}]" or dependencies["DotKt.Toolchain"].get("suppressParent") != "All":
+    sys.exit("The build-only Toolchain must be exact and private")
+if dependencies["DotKt.Stdlib"]["version"] != f"[{version}, )":
+    sys.exit("The runtime dependency must remain a minimum, not an exact pin")
 library = dependencies["MyDotKtLib"]
 if library.get("versionCentrallyManaged") is not True:
     sys.exit(f"User dependency is not centrally versioned: {library}")
@@ -1569,6 +1574,12 @@ fun main() {
 EOF
 	local expected=$'Hello from the CLR actual (packaged MPP SDK)\n7' actual rc=0
 	actual="$(run_project "$d" "$d/run.err" "" "$WS/sdk10-cli")" || rc=$?
+	# Exercise the independent MPP pin without restoring a second SDK version.
+	if (( rc == 0 )) && { (cd "$WS/sdk10-cli" && dotnet msbuild "$d/App.ktproj" -nologo -t:DotKtResolveReferenceSets \
+		-p:_DotKtMppSdkVersion=0.0.0-mismatch >"$d/mismatched-sdk.log" 2>&1) ||
+		! grep -q 'DOTKTSDK003' "$d/mismatched-sdk.log"; }; then
+		fail mpp "expected an SDK pair mismatch" "$(tail -12 "$d/mismatched-sdk.log")"; return
+	fi
 	if (( rc != 0 )); then fail mpp "run exit $rc" "$(printf -- '--- expected ---\n%s\n--- stdout ---\n%s\n--- stderr ---\n%s' "$expected" "$actual" "$(tail -30 "$d/run.err" 2>/dev/null)")"
 	elif [[ "$actual" == "$expected" ]]; then pass mpp
 	else fail mpp "output mismatch" "$(printf -- '--- expected ---\n%s\n--- actual ---\n%s' "$expected" "$actual")"; fi
@@ -1696,6 +1707,8 @@ shard_sdk() {
 }
 
 shard_compiler() {
+	logged_case abi-baseline "published binary contract regression" 50 \
+		python3 -I "$ROOT/tests/packaged-sdk/abi-baseline.py" "$FEED" "$VER" "$WS/abi-baseline"
 	logged_case compiler-plugin "JVM plugin package, execution or invalidation failed" 30 \
 		bash "$ROOT/tests/packaged-sdk/compiler-plugin/run.sh" "$FEED" "$VER" "$WS/compiler-plugin"
 	logged_case compiler-session "SDK plan or compiler session regression" 50 \

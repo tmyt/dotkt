@@ -41,7 +41,7 @@ def main():
     if count != 1:
         sys.exit(f"Expected one upstream KotlinVersion build placeholder: {source}")
 
-    attributes = {"AssemblyVersion": props["AssemblyVersion"],
+    attributes = {"AssemblyVersion": props["DotKtStdlibAssemblyVersion"],
                   "AssemblyFileVersion": props["FileVersion"],
                   "AssemblyInformationalVersion": props["InformationalVersion"]}
     options = {"outputType": "Library",

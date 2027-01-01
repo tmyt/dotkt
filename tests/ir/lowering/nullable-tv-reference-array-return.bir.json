@@ -36,7 +36,7 @@
             "target": {
               "kind": "kotlin",
               "owner": null,
-              "declarationId": "dotkt-declaration-v1:979f101ad90c44af378f8168bd1ad9874bb9866361d12739f641e901d98b631e"
+              "declarationId": "dotkt-declaration-v1:7355e40993535c926097badf700bf992ca8b2680df7ba1692016f503e46f418a"
             },
             "k": "callStatic",
             "method": "copyOf",
@@ -70,7 +70,7 @@
             "target": {
               "kind": "kotlin",
               "owner": null,
-              "declarationId": "dotkt-declaration-v1:979f101ad90c44af378f8168bd1ad9874bb9866361d12739f641e901d98b631e"
+              "declarationId": "dotkt-declaration-v1:7355e40993535c926097badf700bf992ca8b2680df7ba1692016f503e46f418a"
             },
             "k": "callStatic",
             "method": "copyOf",

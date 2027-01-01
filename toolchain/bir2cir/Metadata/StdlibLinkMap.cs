@@ -22,8 +22,7 @@ internal sealed partial class StdlibLinkMap
         Dictionary<int, int> bridges, IReadOnlyDictionary<int, StdlibDefinitionKey> definitions)
     {
         using var writer = new BinaryWriter(File.Create(path));
-        writer.Write(Mvid(from).ToByteArray());
-        writer.Write(Mvid(to).ToByteArray());
+        new StdlibImagePair(Mvid(from), Mvid(to)).Write(writer);
         foreach (var table in rows) writer.Write(table.Length);
         foreach (var table in rows)
             foreach (var token in table) writer.Write(token);
@@ -52,8 +51,7 @@ internal sealed partial class StdlibLinkMap
 
     static int[] ReadHeader(BinaryReader reader, Guid reference, Guid? runtime = null)
     {
-        var from = new Guid(reader.ReadBytes(16));
-        var to = new Guid(reader.ReadBytes(16));
+        var (from, to) = StdlibImagePair.Read(reader);
         if (from != reference || runtime is { } selected && to != selected)
             throw new InvalidDataException("The stdlib link map does not match the selected modules");
         return Tables.Select(_ => reader.ReadInt32()).ToArray();
