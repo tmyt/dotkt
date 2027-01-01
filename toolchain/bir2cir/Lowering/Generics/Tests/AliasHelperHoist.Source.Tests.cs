@@ -32,11 +32,18 @@ static partial class AliasHelperHoist
         var suspend = new BirNewSuspendLambda { Arity = 0,
             Captures = new[] { new BirCaptureDescriptor { Name = "self", Outer = true, Type = receiver } }, CapValues = new IBirExpression[] { new BirThis() },
             Body = new IBirStatement[] { new BirReturn { Value = new BirThis() } } };
+        var closure = new BirNewClosure {
+            Captures = new IBirExpression[] { new BirThis() }, TypeArgs = new TypeNode[] { ownerVariable },
+            SynthClass = new BirClosureDefinition { Name = "Closure", Ret = ownerVariable, _syntheticFrameBound = true,
+                TypeParams = new[] { new BirTypeParameter { Name = "Captured" } },
+                Body = new IBirStatement[] { new BirReturn { Value = new BirThis() } } },
+        };
         var source = new BirFunctionDeclaration { Name = "Read", DeclarationId = "alias-test",
             DeclarationSourceName = "Read", TypeParams = new[] { new BirTypeParameter { Name = "R" } },
             Params = new[] { new BirParameter { Name = "callback", Type = callback, FunctionSignatureType = callback } },
             Ret = new TypeNode.Tv("type", 1), Body = new IBirStatement[] {
-                new BirExpressionStatement { Expr = construction }, new BirExpressionStatement { Expr = suspend } } };
+                new BirExpressionStatement { Expr = construction }, new BirExpressionStatement { Expr = suspend },
+                new BirExpressionStatement { Expr = closure } } };
         var parameters = new[] { "S0", "T0", "S1", "T1", "N0", "NS0" }
             .Select(name => new BirTypeParameter { Name = name }).ToArray();
         var helper = HoistMethod(source, parameters, receiver);
@@ -48,6 +55,7 @@ static partial class AliasHelperHoist
             "function signature frame was not moved");
         var hoistedNew = (BirNew)((BirExpressionStatement)helper.Body.Value[0]).Expr.Value;
         var hoistedSuspend = (BirNewSuspendLambda)((BirExpressionStatement)helper.Body.Value[1]).Expr.Value;
+        var hoistedClosure = (BirNewClosure)((BirExpressionStatement)helper.Body.Value[2]).Expr.Value;
         Require(hoistedNew.Type.Value is TypeNode.Fqn { KotlinAssembly: "KotlinProducer",
                 Classifier: { PackageName: "probe", OwnerPath: ["Outer"], Name: "Target" },
                 Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
@@ -58,6 +66,11 @@ static partial class AliasHelperHoist
             && ((BirReturn)hoistedSuspend.Body.Value[0]).Value.Value is BirThis
             && construction.Args.Value[0] is BirThis && source.Ret.Value == new TypeNode.Tv("type", 1),
             "source identity, foreign descriptor or suspend receiver boundary changed");
+        Require(hoistedClosure.TypeArgs.Value[0] == methodVariable
+            && hoistedClosure.Captures.Value[0] is BirLocal capture && capture.Binding == helper.Params.Value[0].Binding
+            && hoistedClosure.SynthClass.Value.Ret.Value == ownerVariable
+            && ((BirReturn)hoistedClosure.SynthClass.Value.Body.Value[0]).Value.Value is BirThis,
+            "a lifted capture must not rewrite the synthesized closure's receiver or type binder");
 
         var nativeArray = new TypeNode.Array(new TypeNode.Fqn("Target", [ownerVariable]) { Assembly = "NativeProducer" },
             Rank: 2, SzArray: false);
