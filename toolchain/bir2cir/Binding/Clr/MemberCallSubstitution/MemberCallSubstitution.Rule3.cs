@@ -18,16 +18,29 @@ static partial class MemberCallSubstitution
     {
         var ownerName = owner.Name;
         var hasInstance = instance && hasReceiver;
-        var arity = refs.OwnerArity(owner);
-        var classArguments = (owner.Args ?? Array.Empty<TypeNode>()).Where(type => type != null).ToList();
-        while (classArguments.Count < arity) classArguments.Add(ObjType);
+        var frame = refs.TypeFact(owner, null, refs.NullableFrameOf)
+            ?? new NullableRepresentationFrame(refs.OwnerArity(owner), Array.Empty<int>());
+        var arity = frame.PhysicalArity;
+        // Erased source positions are object slots, never a way to fill an
+        // additional helper parameter. The declaration selects those below.
+        var width = owner.KotlinAssembly == null ? arity : frame.SourceArity;
+        var classArguments = (owner.Args ?? []).Select(type => type ?? ObjType).ToArray();
+        if (classArguments.Length < width)
+            classArguments = classArguments.Concat(Enumerable.Repeat(ObjType, width - classArguments.Length)).ToArray();
+        if (owner.KotlinAssembly != null && frame.RequiresMetadata)
+        {
+            // The selected helper, not a saved receiver application, owns these
+            // formal positions. A list's native argument already is its element.
+            var native = representations.ApplicationRole(owner, NullableRepresentationFrame.Role.Ordinary);
+            classArguments = frame.Close(classArguments, (slot, argument) =>
+                representations.ApplicationRole(owner, slot.Representation) == native ? argument
+                    : throw new InvalidOperationException($"Unbound alias helper role {slot.Representation} for {owner.Name}"));
+        }
         var typeArguments = classArguments.Concat(methodTypeArgs ?? Array.Empty<TypeNode>()).ToArray();
         var signature = new List<TypeNode>();
         var opaqueReceiver = false;
         if (hasInstance)
         {
-            var frame = refs.TypeFact(owner, null, refs.NullableFrameOf)
-                ?? new NullableRepresentationFrame(arity, Array.Empty<int>());
             var receiver = AliasHelperHoist.ReceiverType(owner, frame, representations);
             signature.Add(AliasHelperHoist.RebindRule3Type(receiver, arity));
             var binding = representations.BindingAlias(owner);

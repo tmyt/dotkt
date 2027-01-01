@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
@@ -12,7 +14,11 @@ internal static class ProjectedCollectionReturnInspector
     {
         using var pe = new PEReader(File.OpenRead(dllPath));
         var metadata = MetadataAttributes.ReadImage(pe);
-        if (withJoinedReturn) VerifyJoinedReturnAssociation(metadata);
+        if (withJoinedReturn)
+        {
+            VerifyPublishedAliasOperand(metadata);
+            VerifyJoinedReturnAssociation(metadata);
+        }
         MethodDefinitionHandle Method(string name) => metadata.MethodDefinitions
             .Single(h => metadata.StringComparer.Equals(metadata.GetMethodDefinition(h).Name, name));
 
@@ -84,6 +90,30 @@ internal static class ProjectedCollectionReturnInspector
         Require(Name(fragment, comparable.ClassName) == "kotlin.Comparable" && comparable.Argument.Count == 1
             && comparable.Argument[0].Projection == DotKt.Klib.Metadata.Type.Types.Argument.Types.Projection.Star,
             "nested Comparable<*> did not survive DLL import");
+    }
+
+    static void VerifyPublishedAliasOperand(MetadataReader metadata)
+    {
+        var owner = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition).Single(type =>
+            metadata.StringComparer.Equals(type.Namespace, "roundtrip.inlinearrayfactory")
+            && metadata.StringComparer.Equals(type.Name, "InlineArrayCollectionFactoryKt"));
+        var method = owner.GetMethods().Single(handle =>
+            metadata.StringComparer.Equals(metadata.GetMethodDefinition(handle).Name, "packValue"));
+        var facts = new MetadataAttributes(metadata);
+        var frame = facts.DeclarationIdentity(method)?.NullableFrame;
+        Require(frame is { SourceArity: 1 } && frame.ElementIndices.Contains(0),
+            "packValue no longer exercises a distinct element role for its source type parameter");
+        var element = frame!.Variable(new TypeNode.Tv("method", 0), NullableRepresentationFrame.Role.Element);
+        if (!facts.ReadExecutableCarrierTable().TryGetValue(MetadataTokens.GetToken(method), out var carrier)
+            || carrier.ParameterIndex != -1)
+            throw new InvalidOperationException("packValue lost its inline KotlinBody");
+        using var payload = JsonDocument.Parse(MessagePack.MessagePackSerializer.ConvertToJson(carrier.Unframe()));
+        var actual = TypeNode.Read(payload.RootElement.GetProperty("ret"));
+        // One application argument, in the selected Element role rather than
+        // the ordinary value role or the stdlib mirror's full binder frame.
+        Require(actual is TypeNode.Fqn { Name: "kotlin.collections.ArrayList", KotlinAssembly: "DotKt.Stdlib",
+            Assembly: null, Args: [var argument] } && argument == element,
+            $"packValue KotlinBody must publish scoped ArrayList<{TypeNode.ToJson(element)}>, found {TypeNode.ToJson(actual)}");
     }
 
     static void VerifyJoinedReturnAssociation(MetadataReader metadata)

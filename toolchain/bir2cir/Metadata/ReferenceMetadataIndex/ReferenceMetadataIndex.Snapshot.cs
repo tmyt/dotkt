@@ -64,6 +64,19 @@ sealed partial class ReferenceMetadataIndex
         internal readonly Dictionary<(string Assembly, string Owner), ReferenceTypeShape> ScopedKotlinTypeShapes = new();
         internal readonly ReferenceExecutablePayloads ExecutablePayloads;
 
+        // A reflected TypeSpec applies the reference TypeDef's full frame, even
+        // inside a nested argument. Its Kotlin hierarchy edge applies an alias
+        // only to the ordinary positions. Source carriers never enter here.
+        internal TypeNode.Fqn ReflectedHierarchyEdge(TypeNode.Fqn edge) =>
+            edge?.Args == null ? edge : (TypeNode.Fqn)SourceDeclarationSignature.RewriteType(edge, named => {
+                if (named.KotlinAssembly is not { } scope || named.Args == null ||
+                    !AssembliesByName.TryGetValue(scope, out var assembly)) return named;
+                var catalog = assembly.DotKt;
+                return catalog.AliasesByTypeDef.ContainsKey(named.Name)
+                    && catalog.NullableFrames.TryGetValue(named.Name, out var frame)
+                        ? named with { Args = frame.OrdinaryArguments(named.Args) } : named;
+            });
+
         internal Snapshot(List<ReferenceAssembly> assemblies, ManagedReferenceCatalog compileRefs,
             NativeSignatureReader nativeSignatures = null, bool metadataBuild = false, bool runtimeStdlibBuild = false,
             ReferenceMetadataUniverse universe = null, BirTargetRuntime targetRuntime = null,
@@ -202,12 +215,6 @@ sealed partial class ReferenceMetadataIndex
                 foreach (var (id, declaration) in asm.DotKt.ConstructorOwners)
                     if (!ConstructorOwnerById.TryAdd(id, declaration) && ConstructorOwnerById[id] != declaration)
                         ConflictingConstructorOwners.Add(id);
-                // A Kotlin-scoped owner walks the semantic graph, not the CLR
-                // edges of the reference facade. The facade may declare source
-                // aliases which do not exist as TypeDefs in the linked image.
-                foreach (var kv in asm.DotKt.TypeShapes)
-                    if (kv.Value.NativeDeclaration == null)
-                        ScopedKotlinTypeShapes.Add((asm.Name, kv.Key), kv.Value);
                 // A relocated declaration may already be named by its exact CLR identity when a containing collection
                 // slot is projected. Both identities retain the same trusted generic-static and existential contracts.
                 foreach (var (spelling, definitions) in asm.DotKt.TypeSpellings)
@@ -226,6 +233,14 @@ sealed partial class ReferenceMetadataIndex
 
         internal void IndexTypeCatalog(ReferenceAssembly reference)
         {
+            // A Kotlin-scoped owner walks the semantic graph, not the CLR
+            // edges of the reference facade. The physical catalog stays intact.
+            foreach (var (name, shape) in reference.DotKt.TypeShapes)
+                if (shape.NativeDeclaration == null)
+                    ScopedKotlinTypeShapes.Add((reference.Name, name), shape with {
+                        Base = ReflectedHierarchyEdge(shape.Base),
+                        Interfaces = shape.Interfaces?.Select(ReflectedHierarchyEdge).ToArray(),
+                    });
             foreach (var (spelling, definitions) in reference.DotKt.TypeSpellings)
             {
                 if (!TypeKeysBySpelling.TryGetValue(spelling, out var keys)) TypeKeysBySpelling.Add(spelling, keys = new());

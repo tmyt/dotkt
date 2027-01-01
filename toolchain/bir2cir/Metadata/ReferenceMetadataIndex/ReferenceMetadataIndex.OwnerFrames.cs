@@ -72,6 +72,9 @@ sealed partial class ReferenceMetadataIndex
         if (owner.KotlinAssembly is not { } scope || ScopedOwnerMetadata(scope) is not { } metadata) return null;
         var declarations = constructor ? metadata.KotlinConstructorOwnerFrames : metadata.NullableFrames;
         if (KotlinMetadataName(metadata, owner) is not { } exact) return null;
+        // An assembly-scoped Kotlin alias is applied to the arguments of its
+        // target, not to the implementation parameters of its reference stub.
+        if (metadata.AliasesByTypeDef.ContainsKey(exact)) return null;
         // An inner application is own-first even when its declaration has
         // no companion parameters and therefore no persisted frame.
         if (!metadata.InnerSemanticOwner.ContainsKey(exact)) return declarations.GetValueOrDefault(exact);

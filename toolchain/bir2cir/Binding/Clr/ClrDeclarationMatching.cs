@@ -377,7 +377,7 @@ static class ClrDeclarationMatching
                 var head = AliasHead(references, def, selected, original.Select(type => RefTypeOf(references, null, type)).ToArray());
                 var physical = references.ResolveDeclaredAliasTarget(selected.AliasBinding, head);
                 if (!physical.IsGenericTypeDefinition) return physical;
-                var ordinary = selected.Frame is { } frame
+                var ordinary = selected.DeclarationFrame is { } frame
                     ? Enumerable.Range(0, frame.SourceArity).Select(index => original[frame.SourcePosition(index)])
                     : original;
                 return physical.MakeGenericType(ordinary.Select(type => AliasResolve(references, type)).ToArray());
@@ -410,7 +410,7 @@ static class ClrDeclarationMatching
             arguments = definition.GetGenericArguments().Select(parameter =>
                 (TypeNode)new TypeNode.Tv("type", parameter.GenericParameterPosition)).ToArray();
         return BirTypeLowering.PhysicalHead(AliasKey(definition), selected.Alias, arguments,
-            localTypes: localTypes, selectedFrame: selected.Frame, references: references);
+            localTypes: localTypes, selectedFrame: selected.DeclarationFrame, references: references);
     }
 
     static bool SemanticReferenceTwin(Type definition) =>
