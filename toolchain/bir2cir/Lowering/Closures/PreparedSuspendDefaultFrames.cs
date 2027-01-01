@@ -43,7 +43,9 @@ static class PreparedSuspendDefaultFrames
                 var declaration = new BirFunctionDeclaration {
                     Name = "__preparedSuspendDefault$" + serial,
                     DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId("prepared-suspend-default", serial.ToString()),
-                    Generated = true, Static = true,
+                    // This temporary declaration is the lambda body, not a callable entry.
+                    // Keep its complete frame on the declaration restored into the lambda.
+                    Generated = true, Static = true, Vis = "private",
                     TypeParams = sourceParameters.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray(),
                     Params = captures.Select(capture => ToParameter((BirCaptureDescriptor)capture.DeepClone()))
                         .Concat(parameters.Select(parameter => ToParameter((BirLambdaParameter)parameter.DeepClone()))).ToArray(),
