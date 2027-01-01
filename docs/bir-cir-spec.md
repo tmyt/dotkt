@@ -414,7 +414,11 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   (`defaultBir`), not another encoded attribute. A top-level parameter's default still
   uses its own attribute index. An inline body and its defaults retain evaluation order,
   shared captures, control targets and non-local returns; local identities are scoped to
-  their owning graph. In particular a generic application does not replace a suspend
+  their owning graph. Evaluation-plan bindings and their reads use graph-relative
+  decimal ordinals on the wire, not the producer's allocation counter. Lift membership
+  is explicit; the producer's eligibility flag and closure placement are not published.
+  Retain the pre-erasure types, bounds and representation frame needed to instantiate
+  a generated declaration. In particular a generic application does not replace a suspend
   lambda's declaration frame.
   `lifted` is the transitive closure of executable-body lifts reached by selected,
   producer-local delegate or static call edges from `body`. Every entry carries its declaration ID,
@@ -1503,7 +1507,8 @@ pass's terminal chokepoint with no way back to the producer that emitted it.
 
 **Id namespaces.** kotc mints `dotkt$bN`; bir2cir mints `cir$bN`, both from their own counters, and `$` is not
 writable in a plain Kotlin identifier, so neither can alias a user name or the other's. An id is unique only within
-its PRODUCER, which matters at the two points where a plan is CLONED into another document — an inline
+its producer. Publication rebinds these keys and their uses in lexical scope to
+payload-local ordinals. This matters at the two points where a plan is CLONED into another document — an inline
 `[KotlinBody]` body spliced at a call site, a `@KotlinBody` carrier materialised into a reserved binding. Both
 re-mint the ids they carry (`CallEvalLowering.FreshenPlanIds`), so a plan spliced twice into one frame, or a
 consumer's own `bindRef` substituted into a producer's carrier, cannot collide. If an evaluation needs a temporary,

@@ -4075,7 +4075,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             {
                 case "owner":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field0 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of((PublishedBody ? SourceDeclarationType.ReadBody(ref reader) : SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "member":
                     Seen(ref seen, 1UL << 1);
@@ -4123,7 +4123,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.Owner.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.Owner.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceDeclarationType.WriteBody(ref writer, value.Owner.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.Owner.Value.FrozenText, depth + 1);
             }
         }
         if (value.Member.IsPresent)
@@ -4538,7 +4539,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "projectedDeclaringOwner":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field3 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of((PublishedBody ? SourceDeclarationType.ReadBody(ref reader) : SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "iteratorProtocol":
                     Seen(ref seen, 1UL << 4);
@@ -4611,7 +4612,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.ProjectedDeclaringOwner.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.ProjectedDeclaringOwner.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceDeclarationType.WriteBody(ref writer, value.ProjectedDeclaringOwner.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.ProjectedDeclaringOwner.Value.FrozenText, depth + 1);
             }
         }
         if (value.IteratorProtocol.IsPresent)
@@ -4708,7 +4710,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "projectedDeclaringOwner":
                     Seen(ref seen, 1UL << 7);
-                    field7 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field7 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of((PublishedBody ? SourceDeclarationType.ReadBody(ref reader) : SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "finalClassImplementation":
                     Seen(ref seen, 1UL << 8);
@@ -4851,7 +4853,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.ProjectedDeclaringOwner.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.ProjectedDeclaringOwner.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceDeclarationType.WriteBody(ref writer, value.ProjectedDeclaringOwner.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.ProjectedDeclaringOwner.Value.FrozenText, depth + 1);
             }
         }
         if (value.FinalClassImplementation.IsPresent)
@@ -10708,7 +10711,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 9);
                     field9 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader, bindings)));
                     break;
-                case "suspendFnTypePre" when !PublishedBody:
+                case "suspendFnTypePre":
                     Seen(ref seen, 1UL << 10);
                     field10 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
@@ -10724,11 +10727,11 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 13);
                     field13 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader));
                     break;
-                case "kotlinType" when !PublishedBody:
+                case "kotlinType":
                     Seen(ref seen, 1UL << 14);
                     field14 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
-                case "nullableGeneric" when !PublishedBody:
+                case "nullableGeneric":
                     Seen(ref seen, 1UL << 15);
                     field15 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
@@ -10740,7 +10743,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 17);
                     field17 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => ReadType(ref reader)));
                     break;
-                case "nullableFlags" when !PublishedBody:
+                case "nullableFlags":
                     Seen(ref seen, 1UL << 18);
                     field18 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
@@ -10784,15 +10787,11 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         CheckDepth(depth);
         if (PublishedBody)
         {
-            if (value.SuspendFnTypePre.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirParameter.suspendFnTypePre");
             if (value.RoundtripMetadataPending.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirParameter.roundtripMetadataPending");
             if (value.RoundtripSlot.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirParameter.roundtripSlot");
             if (value.FunctionSignatureType.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirParameter.functionSignatureType");
-            if (value.KotlinType.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirParameter.kotlinType");
-            if (value.NullableGeneric.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirParameter.nullableGeneric");
             if (value.NominalParameterSignatureIdentity.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirParameter.nominalParameterSignatureIdentity");
             if (value.GenericParameterSignatureBounds.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirParameter.genericParameterSignatureBounds");
-            if (value.NullableFlags.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirParameter.nullableFlags");
             if (value.SuspendFnType.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirParameter.suspendFnType");
         }
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Binding.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.Default.IsPresent ? 1 : 0) + (value.DefaultBir.IsPresent ? 1 : 0) + (value.CtxFnType.IsPresent ? 1 : 0) + (value.SharedCellType.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripSlot.IsPresent ? 1 : 0) + (value.FunctionSignatureType.IsPresent ? 1 : 0) + (value.KotlinType.IsPresent ? 1 : 0) + (value.NullableGeneric.IsPresent ? 1 : 0) + (value.NominalParameterSignatureIdentity.IsPresent ? 1 : 0) + (value.GenericParameterSignatureBounds.IsPresent ? 1 : 0) + (value.NullableFlags.IsPresent ? 1 : 0) + (value.SuspendFnType.IsPresent ? 1 : 0));
@@ -11202,11 +11201,11 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "kotlinSupertypesPre" when !PublishedBody:
                     Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field11 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of((PublishedBody ? SourceTypeFacts.ReadBody(ref reader) : SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "methodTypeParameterBoundsPre" when !PublishedBody:
                     Seen(ref seen, 1UL << 12);
-                    field12 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field12 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of((PublishedBody ? SourceBoundsSnapshot.ReadBody(ref reader) : SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 default: throw new FormatException();
             }
@@ -11355,7 +11354,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.KotlinSupertypesPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceTypeFacts.WriteBody(ref writer, value.KotlinSupertypesPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
             }
         }
         if (value.MethodTypeParameterBoundsPre.IsPresent)
@@ -11364,7 +11364,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.MethodTypeParameterBoundsPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceBoundsSnapshot.WriteBody(ref writer, value.MethodTypeParameterBoundsPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
             }
         }
     }
@@ -11716,7 +11717,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, (UInt128)1 << 39);
                     field39 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
-                case "retSuspendFnTypePre" when !PublishedBody:
+                case "retSuspendFnTypePre":
                     Seen(ref seen, (UInt128)1 << 40);
                     field40 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
@@ -11750,7 +11751,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "roundtripMethodBounds" when !PublishedBody:
                     Seen(ref seen, (UInt128)1 << 48);
-                    field48 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field48 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of((PublishedBody ? SourceBoundsSnapshot.ReadBody(ref reader) : SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "roundtripCallableVisibility" when !PublishedBody:
                     Seen(ref seen, (UInt128)1 << 49);
@@ -11820,7 +11821,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, (UInt128)1 << 65);
                     field65 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "retKotlinType" when !PublishedBody:
+                case "retKotlinType":
                     Seen(ref seen, (UInt128)1 << 66);
                     field66 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
@@ -11868,11 +11869,11 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, (UInt128)1 << 77);
                     field77 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadNativeKey(ref reader));
                     break;
-                case "methodTypeParameterBoundsPre" when !PublishedBody:
+                case "methodTypeParameterBoundsPre":
                     Seen(ref seen, (UInt128)1 << 78);
-                    field78 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field78 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of((PublishedBody ? SourceBoundsSnapshot.ReadBody(ref reader) : SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
-                case "nullableRepresentationFrame" when !PublishedBody:
+                case "nullableRepresentationFrame":
                     Seen(ref seen, (UInt128)1 << 79);
                     field79 = reader.TryReadNil() ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
@@ -12104,7 +12105,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.Pos.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.pos");
             if (value.PayloadLift.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.payloadLift");
             if (value.LexicalOwnerTypeParamCount.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.lexicalOwnerTypeParamCount");
-            if (value.RetSuspendFnTypePre.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.retSuspendFnTypePre");
             if (value.LocalMethodDefinitionSlot.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.localMethodDefinitionSlot");
             if (value.ExistentialSourceMember.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.existentialSourceMember");
             if (value.UnsafeTargetDeclarationId.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.unsafeTargetDeclarationId");
@@ -12130,7 +12130,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value._ownerConstraintOverrideBounds.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration._ownerConstraintOverrideBounds");
             if (value._ownerConstraintDispatchBounds.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration._ownerConstraintDispatchBounds");
             if (value._physicalDeclarationSignature.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration._physicalDeclarationSignature");
-            if (value.RetKotlinType.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.retKotlinType");
             if (value._preparedDelegateReturnArgument.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration._preparedDelegateReturnArgument");
             if (value.Lateinit.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.lateinit");
             if (value.ExtensionWrapper.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.extensionWrapper");
@@ -12141,8 +12140,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.KotlinSourceMember.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.kotlinSourceMember");
             if (value.PendingOverrideOwner.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.pendingOverrideOwner");
             if (value.PendingOverrideNativeKey.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.pendingOverrideNativeKey");
-            if (value.MethodTypeParameterBoundsPre.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.methodTypeParameterBoundsPre");
-            if (value.NullableRepresentationFrame.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.nullableRepresentationFrame");
             if (value.KotlinPropertyAccessorCarrier.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.kotlinPropertyAccessorCarrier");
             if (value.SignatureOverrideDeclarations.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.signatureOverrideDeclarations");
             if (value.ReflectedWitnessIndices.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirFunctionDeclaration.reflectedWitnessIndices");
@@ -12638,7 +12635,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.RoundtripMethodBounds.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.RoundtripMethodBounds.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceBoundsSnapshot.WriteBody(ref writer, value.RoundtripMethodBounds.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.RoundtripMethodBounds.Value.FrozenText, depth + 1);
             }
         }
         if (value.RoundtripCallableVisibility.IsPresent)
@@ -12923,7 +12921,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.MethodTypeParameterBoundsPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceBoundsSnapshot.WriteBody(ref writer, value.MethodTypeParameterBoundsPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
             }
         }
         if (value.NullableRepresentationFrame.IsPresent)
@@ -14454,11 +14453,11 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "methodTypeParameterBoundsPre":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field4 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of((PublishedBody ? SourceBoundsSnapshot.ReadBody(ref reader) : SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "kotlinSupertypesPre":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field5 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of((PublishedBody ? SourceTypeFacts.ReadBody(ref reader) : SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "_nativeLocation":
                     Seen(ref seen, 1UL << 6);
@@ -14533,7 +14532,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.MethodTypeParameterBoundsPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceBoundsSnapshot.WriteBody(ref writer, value.MethodTypeParameterBoundsPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
             }
         }
         if (value.KotlinSupertypesPre.IsPresent)
@@ -14542,7 +14542,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.KotlinSupertypesPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceTypeFacts.WriteBody(ref writer, value.KotlinSupertypesPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
             }
         }
         if (value._nativeLocation.IsPresent)
@@ -15033,7 +15034,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "kotlinSupertypesPre":
                     Seen(ref seen, 1UL << 16);
-                    field16 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field16 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of((PublishedBody ? SourceTypeFacts.ReadBody(ref reader) : SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "_ownerConstraintDispatchBounds":
                     Seen(ref seen, 1UL << 17);
@@ -15049,7 +15050,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "roundtripSupertypesPre":
                     Seen(ref seen, 1UL << 20);
-                    field20 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field20 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of((PublishedBody ? SourceTypeFacts.ReadBody(ref reader) : SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "roundtripTypeHeaderPending":
                     Seen(ref seen, 1UL << 21);
@@ -15342,7 +15343,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.KotlinSupertypesPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceTypeFacts.WriteBody(ref writer, value.KotlinSupertypesPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
             }
         }
         if (value._ownerConstraintDispatchBounds.IsPresent)
@@ -15378,7 +15380,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.RoundtripSupertypesPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.RoundtripSupertypesPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceTypeFacts.WriteBody(ref writer, value.RoundtripSupertypesPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.RoundtripSupertypesPre.Value.FrozenText, depth + 1);
             }
         }
         if (value.RoundtripTypeHeaderPending.IsPresent)
@@ -15879,7 +15882,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "kotlinSupertypesPre":
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field9 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of((PublishedBody ? SourceTypeFacts.ReadBody(ref reader) : SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "staticCarrier":
                     Seen(ref seen, 1UL << 10);
@@ -16108,7 +16111,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.KotlinSupertypesPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceTypeFacts.WriteBody(ref writer, value.KotlinSupertypesPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
             }
         }
         if (value.StaticCarrier.IsPresent)
@@ -16538,7 +16542,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "kotlinSupertypesPre":
                     Seen(ref seen, 1UL << 34);
-                    field34 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field34 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of((PublishedBody ? SourceTypeFacts.ReadBody(ref reader) : SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "_ownerConstraintDispatchBounds" when !PublishedBody:
                     Seen(ref seen, 1UL << 35);
@@ -16558,7 +16562,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "roundtripSupertypesPre" when !PublishedBody:
                     Seen(ref seen, 1UL << 39);
-                    field39 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field39 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of((PublishedBody ? SourceTypeFacts.ReadBody(ref reader) : SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "roundtripTypeHeaderPending" when !PublishedBody:
                     Seen(ref seen, 1UL << 40);
@@ -17049,7 +17053,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.KotlinSupertypesPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceTypeFacts.WriteBody(ref writer, value.KotlinSupertypesPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
             }
         }
         if (value._ownerConstraintDispatchBounds.IsPresent)
@@ -17094,7 +17099,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.RoundtripSupertypesPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.RoundtripSupertypesPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceTypeFacts.WriteBody(ref writer, value.RoundtripSupertypesPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.RoundtripSupertypesPre.Value.FrozenText, depth + 1);
             }
         }
         if (value.RoundtripTypeHeaderPending.IsPresent)
@@ -17845,7 +17851,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "methodTypeParameterBoundsPre" when !PublishedBody:
                     Seen(ref seen, 1UL << 13);
-                    field13 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field13 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of((PublishedBody ? SourceBoundsSnapshot.ReadBody(ref reader) : SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "signatureOverrideDeclarations" when !PublishedBody:
                     Seen(ref seen, 1UL << 14);
@@ -18026,7 +18032,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.MethodTypeParameterBoundsPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceBoundsSnapshot.WriteBody(ref writer, value.MethodTypeParameterBoundsPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
             }
         }
         if (value.SignatureOverrideDeclarations.IsPresent)
@@ -18738,19 +18745,19 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 4);
                     field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
-                case "suspendFnTypePre" when !PublishedBody:
+                case "suspendFnTypePre":
                     Seen(ref seen, 1UL << 5);
                     field5 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
-                case "kotlinType" when !PublishedBody:
+                case "kotlinType":
                     Seen(ref seen, 1UL << 6);
                     field6 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
-                case "nullableGeneric" when !PublishedBody:
+                case "nullableGeneric":
                     Seen(ref seen, 1UL << 7);
                     field7 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
-                case "nullableFlags" when !PublishedBody:
+                case "nullableFlags":
                     Seen(ref seen, 1UL << 8);
                     field8 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
@@ -18776,13 +18783,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirCaptureDescriptor(ref MessagePackWriter writer, BirCaptureDescriptor value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        if (PublishedBody)
-        {
-            if (value.SuspendFnTypePre.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirCaptureDescriptor.suspendFnTypePre");
-            if (value.KotlinType.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirCaptureDescriptor.kotlinType");
-            if (value.NullableGeneric.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirCaptureDescriptor.nullableGeneric");
-            if (value.NullableFlags.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirCaptureDescriptor.nullableFlags");
-        }
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Binding.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.KotlinType.IsPresent ? 1 : 0) + (value.NullableGeneric.IsPresent ? 1 : 0) + (value.NullableFlags.IsPresent ? 1 : 0));
         if (value.Name.IsPresent)
         {
@@ -18924,7 +18924,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 6);
                     field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "retSuspendFnTypePre" when !PublishedBody:
+                case "retSuspendFnTypePre":
                     Seen(ref seen, 1UL << 7);
                     field7 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
@@ -18948,13 +18948,13 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 12);
                     field12 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
-                case "methodTypeParameterBoundsPre" when !PublishedBody:
+                case "methodTypeParameterBoundsPre":
                     Seen(ref seen, 1UL << 13);
-                    field13 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field13 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of((PublishedBody ? SourceBoundsSnapshot.ReadBody(ref reader) : SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "kotlinSupertypesPre":
                     Seen(ref seen, 1UL << 14);
-                    field14 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field14 = reader.TryReadNil() ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of((PublishedBody ? SourceTypeFacts.ReadBody(ref reader) : SourceTypeFacts.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 default: throw new FormatException();
             }
@@ -18986,10 +18986,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         CheckDepth(depth);
         if (PublishedBody)
         {
-            if (value.RetSuspendFnTypePre.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirClosureDefinition.retSuspendFnTypePre");
             if (value.OuterTypeParamCount.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirClosureDefinition.outerTypeParamCount");
             if (value.OuterTypeParamOffset.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirClosureDefinition.outerTypeParamOffset");
-            if (value.MethodTypeParameterBoundsPre.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirClosureDefinition.methodTypeParameterBoundsPre");
         }
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value._syntheticFrameBound.IsPresent ? 1 : 0) + (value.OuterTypeParamCount.IsPresent ? 1 : 0) + (value.OuterTypeParamOffset.IsPresent ? 1 : 0) + (value.NullableGenericRet.IsPresent ? 1 : 0) + (value.RetNullableFlags.IsPresent ? 1 : 0) + (value.MethodTypeParameterBoundsPre.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0));
         if (value.Name.IsPresent)
@@ -19140,7 +19138,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.MethodTypeParameterBoundsPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceBoundsSnapshot.WriteBody(ref writer, value.MethodTypeParameterBoundsPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
             }
         }
         if (value.KotlinSupertypesPre.IsPresent)
@@ -19149,7 +19148,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.KotlinSupertypesPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceTypeFacts.WriteBody(ref writer, value.KotlinSupertypesPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.KotlinSupertypesPre.Value.FrozenText, depth + 1);
             }
         }
     }
@@ -19196,7 +19196,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 5);
                     field5 = reader.TryReadNil() ? OptionalField<BirClosureDefinition>.Null : OptionalField<BirClosureDefinition>.Of(ReadBirClosureDefinition(ref reader, bindings));
                     break;
-                case "dotktDelegateSlot" when !PublishedBody:
+                case "dotktDelegateSlot":
                     Seen(ref seen, 1UL << 6);
                     field6 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader));
                     break;
@@ -19227,7 +19227,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         CheckDepth(depth);
         if (PublishedBody)
         {
-            if (value.DotktDelegateSlot.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirNewClosure.dotktDelegateSlot");
             if (value.DelegateCtorRef.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirNewClosure.delegateCtorRef");
         }
         writer.WriteMapHeader(1 + (value.ClosureType.IsPresent ? 1 : 0) + (value.Captures.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.FuncType.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.SynthClass.IsPresent ? 1 : 0) + (value.DotktDelegateSlot.IsPresent ? 1 : 0) + (value.DelegateCtorRef.IsPresent ? 1 : 0));
@@ -19978,7 +19977,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "declaringOwner":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field3 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of((PublishedBody ? SourceDeclarationType.ReadBody(ref reader) : SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 default: throw new FormatException();
             }
@@ -20031,7 +20030,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.DeclaringOwner.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.DeclaringOwner.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceDeclarationType.WriteBody(ref writer, value.DeclaringOwner.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.DeclaringOwner.Value.FrozenText, depth + 1);
             }
         }
     }
@@ -20494,7 +20494,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader));
                     break;
-                case "suspendFnTypePre" when !PublishedBody:
+                case "suspendFnTypePre":
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
@@ -20530,15 +20530,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 11);
                     field11 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader));
                     break;
-                case "kotlinType" when !PublishedBody:
+                case "kotlinType":
                     Seen(ref seen, 1UL << 12);
                     field12 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
-                case "nullableGeneric" when !PublishedBody:
+                case "nullableGeneric":
                     Seen(ref seen, 1UL << 13);
                     field13 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
-                case "nullableFlags" when !PublishedBody:
+                case "nullableFlags":
                     Seen(ref seen, 1UL << 14);
                     field14 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
@@ -20583,7 +20583,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         CheckDepth(depth);
         if (PublishedBody)
         {
-            if (value.SuspendFnTypePre.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.suspendFnTypePre");
             if (value.Outer.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.outer");
             if (value.Mods.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.mods");
             if (value.Default.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.default");
@@ -20592,9 +20591,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.SharedCellType.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.sharedCellType");
             if (value.Attrs.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.attrs");
             if (value.FunctionSignatureType.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.functionSignatureType");
-            if (value.KotlinType.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.kotlinType");
-            if (value.NullableGeneric.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.nullableGeneric");
-            if (value.NullableFlags.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.nullableFlags");
             if (value.NominalParameterSignatureIdentity.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.nominalParameterSignatureIdentity");
             if (value.GenericParameterSignatureBounds.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirLambdaParameter.genericParameterSignatureBounds");
         }
@@ -24424,7 +24420,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "declarationOwner" when !PublishedBody:
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field9 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of((PublishedBody ? SourceDeclarationType.ReadBody(ref reader) : SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 default: throw new FormatException();
             }
@@ -24546,7 +24542,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.DeclarationOwner.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.DeclarationOwner.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceDeclarationType.WriteBody(ref writer, value.DeclarationOwner.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.DeclarationOwner.Value.FrozenText, depth + 1);
             }
         }
     }
@@ -26675,7 +26672,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 6);
                     field6 = reader.TryReadNil() ? OptionalField<BirSourceLocal>.Null : OptionalField<BirSourceLocal>.Of(ReadBirSourceLocal(ref reader, bindings));
                     break;
-                case "suspendFnTypePre" when !PublishedBody:
+                case "suspendFnTypePre":
                     Seen(ref seen, 1UL << 7);
                     field7 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
@@ -26714,7 +26711,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         if (PublishedBody)
         {
             if (value.SourceLocal.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirVariable.sourceLocal");
-            if (value.SuspendFnTypePre.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirVariable.suspendFnTypePre");
             if (value._callEvalTemporary.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirVariable._callEvalTemporary");
             if (value.Role.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirVariable.role");
         }
@@ -34077,7 +34073,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "methodTypeParameterBoundsPre":
                     Seen(ref seen, 1UL << 8);
-                    field8 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field8 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of((PublishedBody ? SourceBoundsSnapshot.ReadBody(ref reader) : SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader))));
                     break;
                 case "dotktValueReturn":
                     Seen(ref seen, 1UL << 9);
@@ -34196,7 +34192,8 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (value.MethodTypeParameterBoundsPre.IsNull) writer.WriteNil();
             else
             {
-                TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
+                if (PublishedBody) SourceBoundsSnapshot.WriteBody(ref writer, value.MethodTypeParameterBoundsPre.Value, depth + 1);
+                else TLayout.WriteRecord(ref writer, value.MethodTypeParameterBoundsPre.Value.FrozenText, depth + 1);
             }
         }
         if (value.DotktValueReturn.IsPresent)

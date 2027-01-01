@@ -74,10 +74,21 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                         formal.DefaultBir = DefaultBirCarrier.Unpack(attr);
                     return formal;
                 }).ToArray();
-            foreach (var lift in envelope.Lifted.OrEmpty()) lift.DeclarationSourceName = default;
         }
         // A saved inline body can itself own parameters with opaque defaults.
         body.Visit(node => {
+            // The containing payload already selects its lifts, including
+            // those in default expressions. Placement belongs to the splice.
+            if (PublishedBody && node is BirFunctionDeclaration lift)
+            {
+                lift.PayloadLift = default;
+                lift.DeclarationSourceName = default;
+            }
+            if (PublishedBody && node is BirClosureDefinition closure)
+            {
+                closure.OuterTypeParamCount = default;
+                closure.OuterTypeParamOffset = default;
+            }
             if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
             {
                 attribute.LocalCtorIndex = default;
@@ -85,6 +96,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     (BirGraphValue)DefaultBirCarrier.Decode(attribute));
             }
         });
+        if (PublishedBody) CallEvalLowering.PublishPlanIds(body);
         var writer = new MessagePackWriter(_operands!.Output);
         if (body is BirInlinePayload inline) WriteBirInlinePayload(ref writer, inline, 0);
         else if (body is BirConstructorAdapterPayload adapter) WriteBirConstructorAdapterPayload(ref writer, adapter, 0);

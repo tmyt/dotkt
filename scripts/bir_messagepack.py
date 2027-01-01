@@ -21,6 +21,9 @@ native_keys = {
     "inheritedEventAdderKey", "methodKey", "pendingOverrideNativeKey",
 }
 
+# These frozen declaration records contain actual type operands on the V1 wire.
+body_type_codecs = {"SourceDeclarationType", "SourceTypeFacts", "SourceBoundsSnapshot"}
+
 
 def outputs(root, definitions):
     shapes = compose_shapes(definitions)
@@ -37,7 +40,8 @@ def outputs(root, definitions):
         field = base(field)
         if codec := field.get("x-dotkt-csharp-codec"):
             if field.get("type") == "object": return f"{codec}.ReadMessagePack(ref reader)"
-            return f"{codec}.ReadFrozenText(TLayout.ReadRecord(ref reader))"
+            frozen = f"{codec}.ReadFrozenText(TLayout.ReadRecord(ref reader))"
+            return f"(PublishedBody ? {codec}.ReadBody(ref reader) : {frozen})" if codec in body_type_codecs else frozen
         if cs(field) == "byte[]":
             return "reader.ReadBytes()?.ToArray() ?? throw new FormatException()"
         if field.get("x-dotkt-kotlin-json-type"):
@@ -63,7 +67,10 @@ def outputs(root, definitions):
         if codec := field.get("x-dotkt-csharp-codec"):
             if field.get("type") == "object":
                 return [indent + f"{codec}.WriteMessagePack(ref writer, {value}, {depth});"]
-            return [indent + f"TLayout.WriteRecord(ref writer, {value}.FrozenText, {depth});"]
+            frozen = f"TLayout.WriteRecord(ref writer, {value}.FrozenText, {depth});"
+            if codec in body_type_codecs:
+                return [indent + f"if (PublishedBody) {codec}.WriteBody(ref writer, {value}, {depth});", indent + "else " + frozen]
+            return [indent + frozen]
         if cs(field) == "byte[]": return [indent + f"writer.Write({value});"]
         if field.get("x-dotkt-kotlin-json-type"):
             return [indent + f"WriteType(ref writer, {value}, {depth}, frozen: true);"]

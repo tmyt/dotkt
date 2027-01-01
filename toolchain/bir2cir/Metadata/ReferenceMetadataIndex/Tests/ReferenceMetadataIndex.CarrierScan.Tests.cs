@@ -1286,7 +1286,13 @@ sealed partial class ReferenceMetadataIndex
         var publication = new DefinitionPublication(producer);
         var inline = new BirInlinePayload {
             Params = new[] { new BirParameter { Name = "value", Type = type, KotlinType = type,
-                Attrs = new[] { DefaultBirCarrier.Create(0, Call(before)) } } },
+                Attrs = new[] { DefaultBirCarrier.Create(0, new BirCallEvaluation {
+                    Type = type,
+                    Bindings = new[] { new BirCallBinding {
+                        Id = "producer-plan", Type = type, Expr = Call(before), Phase = "arg", Kind = "value",
+                    } },
+                    Expr = new BirBindingReference { Id = "producer-plan", Sty = type },
+                }) } } },
             Body = new IBirStatement[] {
                 new BirReturn { Value = Call(before) }, new BirReturn { Value = Call("local-definition") },
                 new BirReturn { Value = Call(foreign, "OrdinarySubject") }, new BirReturn {
@@ -1319,11 +1325,15 @@ sealed partial class ReferenceMetadataIndex
         var decoded = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, content, module, consumer.DefinitionImports);
         if (decoded.Params.Value[0] is not { Type.Value: TypeNode.Fqn { Name: "kotlin.String" },
                 Attrs.IsPresent: false, KotlinType.IsPresent: false,
-                DefaultBir.Value: { Index.Value: 0, Body.Value: BirCallStatic nested } }
-            || nested.DeclarationId.Value != after)
+                DefaultBir.Value: { Index.Value: 0, Body.Value: BirCallEvaluation {
+                    Bindings.Value: [{ Id.Value: var ordinal, Expr.Value: BirCallStatic nested }],
+                    Expr.Value: BirBindingReference read,
+                } } }
+            || nested.DeclarationId.Value != after || ordinal == "producer-plan" || read.Id.Value != ordinal)
             throw new InvalidOperationException("An inline formal must carry the selected default, not its compiler parameter or CLR attribute");
         OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, "OrdinaryProducer", module, consumer.DefinitionImports);
-        var @default = (BirCallStatic)DefaultBirCarrier.Decode(decoded.Params.Value[0].Attrs.Value[0]);
+        var defaultPlan = (BirCallEvaluation)DefaultBirCarrier.Decode(decoded.Params.Value[0].Attrs.Value[0]);
+        var @default = (BirCallStatic)defaultPlan.Bindings.Value[0].Expr.Value;
         var adapter = ConstructorAdapterCarrier.Import(ConstructorAdapterCarrier.Codec,
             ((BirOpaqueBytes)adapterCarrier.Args.Value[2]).Bytes.Value, "OrdinaryProducer", "portable adapter", module, consumer.DefinitionImports);
         if (@default.DeclarationId.Value != after || ((BirCallStatic)adapter.Arguments.Value[0]).DeclarationId.Value != after ||

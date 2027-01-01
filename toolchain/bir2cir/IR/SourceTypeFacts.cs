@@ -13,7 +13,7 @@ using DotKt.Bir.Lowering;
 
 // Declaration-owned source types, before physical representation changes them.
 // Text is emitted only at the frozen metadata leaf's codec boundary.
-sealed class SourceTypeFacts
+sealed partial class SourceTypeFacts
 {
     enum Part { Base, Interfaces, Bounds, NullableFrame, Variances }
     readonly Part[] order;

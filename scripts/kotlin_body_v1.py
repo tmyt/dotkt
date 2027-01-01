@@ -5,7 +5,7 @@ A changed internal representation needs an adapter, not a refreshed snapshot.
 """
 import json
 
-from bir_lowering_models import base, csharp_type, is_nullable, refkey, wire_fields
+from bir_lowering_models import base, csharp_type, is_nullable, refkey, target_shape_states, wire_fields
 
 
 def contract(root):
@@ -40,6 +40,27 @@ def type_fields(root, definitions):
     return records
 
 
+def check_target_shapes(name, shape, record):
+    expected = {
+        kind: {field: state for state, fields in groups.items() for field in fields}
+        for kind, groups in record["targetShapeCases"].items()
+    }
+    # Compare the generated shape predicate, not raw schema: a case requiring
+    # an internal field cannot occur on the V1 wire. Supplemental target rules
+    # (including the bound static target) live in the handwritten Checked methods.
+    actual = {}
+    published = record["fields"]
+    for case in shape["oneOf"]:
+        states = target_shape_states(shape["properties"].items(), case)
+        if any(state == "required" and field not in published for field, state in states.items()):
+            continue
+        kind = case["properties"]["kind"]["const"]
+        actual[kind] = {field: state for field, state in states.items() if field in published and state != "absent"}
+    for kind in sorted(expected.keys() | actual.keys()):
+        if expected.get(kind) != actual.get(kind):
+            raise ValueError(f"KotlinBody V1 needs a target adapter for {name}.{kind}")
+
+
 def bind(root, shapes, definitions, native_keys):
     graph = contract(root)
     del graph["$types"]
@@ -63,9 +84,14 @@ def bind(root, shapes, definitions, native_keys):
         model = shape["x-dotkt-model"]
         name = model["name"]
         node = model["domain"] == "birCore"
+        target = model["domain"] in {"birTarget", "birLoweringTarget"}
         props = shape["properties"]
         if record.get("op") != (props["k"]["const"] if node else None):
             raise ValueError(f"KotlinBody V1 needs an operation adapter for {name}")
+        if target != ("targetShapeCases" in record):
+            raise ValueError(f"KotlinBody V1 needs a target adapter for {name}")
+        if target:
+            check_target_shapes(name, shape, record)
         available = dict(wire_fields(shapes, name, [(k, v) for k, v in props.items() if k != "k" or not node]))
         for field, expected in record["fields"].items():
             actual = layout(available[field]) if field in available else None
