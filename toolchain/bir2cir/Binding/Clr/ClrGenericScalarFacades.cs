@@ -359,23 +359,28 @@ sealed partial class ClrGenericScalarFacades
         var occupied = methods.Where(row => destinationNames.Contains(row.Owner.Name))
             .ToLookup(row => Key(row.Owner, row.Method, row.Name, refs));
         var renamed = allocatedNames.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        // A generated core must not take a name already proposed for another
-        // facade, including any companion destination on a shared CLR owner.
-        var coreKeys = occupied.Select(group => group.Key).Concat(proposed.Select(group => group.Key)).ToHashSet();
+        // C# does not call these renamed bodies. Reserve their actual CLI
+        // signatures so adding a distinguishable body never renames its sibling.
+        var coreKeys = occupied.SelectMany(group => group)
+            .Select(row => Key(row.Owner, row.Method, row.Name, refs, physical: true))
+            .Concat(candidates.SelectMany(candidate => Destinations(candidate).Select(owner =>
+                Key(owner, candidate.Facade.Method, candidate.Facade.Method.Name.Value, refs, physical: true))))
+            .ToHashSet();
         foreach (var candidate in candidates)
         {
             var facade = candidate.Facade.Method;
             if (Destinations(candidate).Any(owner => {
                 var signature = Key(owner, facade, facade.Name.Value, refs);
                 var contenders = proposed[signature];
-                return contenders.Any(other => !ReferenceEquals(other, candidate) && (!candidate.Dispatch || other.Dispatch))
+                return contenders.Any(other => !ReferenceEquals(other, candidate) && (!candidate.Dispatch || other.Dispatch)
+                        && !ConstraintOverloads(candidate, other, refs))
                     || occupied[signature].Any(row =>
                         !ReferenceEquals(row, candidate.Kotlin) && !ReferenceEquals(row, candidate.Marker));
             })) continue;
             var selected = candidate.Kotlin;
             var stem = "dotkt$kotlin$" + selected.Name;
             var kotlinName = stem;
-            for (var suffix = 1; !coreKeys.Add(Key(selected.Owner, selected.Method, kotlinName, refs)); suffix++)
+            for (var suffix = 1; !coreKeys.Add(Key(selected.Owner, selected.Method, kotlinName, refs, physical: true)); suffix++)
                 kotlinName = stem + "$" + suffix;
             renamed[selected.Method.DeclarationId.Value] = kotlinName;
             // An ordinary member can also implicitly implement the erased
@@ -394,7 +399,7 @@ sealed partial class ClrGenericScalarFacades
                 overrideDisplacements[selected.Method.DeclarationId.Value] = kotlinName;
                 var bodyStem = "dotkt$base$" + selected.Name;
                 var bodyName = bodyStem;
-                for (var suffix = 1; !coreKeys.Add(Key(selected.Owner, selected.Method, bodyName, refs)); suffix++)
+                for (var suffix = 1; !coreKeys.Add(Key(selected.Owner, selected.Method, bodyName, refs, physical: true)); suffix++)
                     bodyName = bodyStem + "$" + suffix;
                 ProjectVirtual(selected, candidate.Facade, kotlinName, bodyName, refs, referenceBuild);
             }
@@ -417,11 +422,35 @@ sealed partial class ClrGenericScalarFacades
     }
 
     static (string Owner, string Name, string Signature) Key(Owner owner, BirFunctionDeclaration method, string name,
-        ReferenceMetadataIndex refs) => (owner.Name, name, CallSignature(method, refs));
+        ReferenceMetadataIndex refs, bool physical = false) =>
+            (owner.Name, name, CallSignature(method, refs, physical));
 
-    internal static string CallSignature(BirFunctionDeclaration method, ReferenceMetadataIndex refs) =>
+    internal static string CallSignature(BirFunctionDeclaration method, ReferenceMetadataIndex refs, bool physical = false) =>
         DeclarationIdentityBinding.PhysicalSignature(method.TypeParams.OrEmpty().Length,
-            method.Params.OrEmpty().Select(parameter => SignatureValueTypes.Of(parameter.Type.OrDefault())), null, refs);
+                method.Params.OrEmpty().Select(parameter => physical
+                    ? parameter.Type.OrDefault() : SignatureValueTypes.Of(parameter.Type.OrDefault())),
+                physical ? method.Ret.OrDefault() : null, refs);
+
+    // C# filters generic candidates whose CLR constraints the supplied arguments
+    // do not satisfy. Optional modifiers distinguish the emitted MethodDefs,
+    // not their applicability. If both bounds apply, leave the C# call ambiguous
+    // instead of giving either candidate a modifier-count advantage.
+    static bool ConstraintOverloads(Candidate first, Candidate second, ReferenceMetadataIndex refs)
+    {
+        if (first.Dispatch || second.Dispatch || first.Marker != null || second.Marker != null) return false;
+        var left = first.Facade.Method;
+        var right = second.Facade.Method;
+        string Physical(TypeNode type) => DeclarationIdentityBinding.PhysicalTypeSignature(type, refs);
+        static int Modifiers(TypeNode type) => type is TypeNode.Mod mod ? 1 + Modifiers(mod.Of) : 0;
+        var leftParameters = left.Params.Value.Select(p => p.Type.Value).ToArray();
+        var rightParameters = right.Params.Value.Select(p => p.Type.Value).ToArray();
+        var count = leftParameters.Sum(Modifiers);
+        return count != 0 && count == rightParameters.Sum(Modifiers)
+            && !leftParameters.Select(Physical).SequenceEqual(rightParameters.Select(Physical))
+            && left.TypeParams.OrEmpty().Zip(right.TypeParams.OrEmpty()).Any(pair =>
+                !pair.First.Constraints.OrEmpty().Select(Physical).ToHashSet(StringComparer.Ordinal)
+                    .SetEquals(pair.Second.Constraints.OrEmpty().Select(Physical)));
+    }
 
     internal void Publish(Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> admit,
         Action<IBirTypeDeclaration, BirFunctionDeclaration, BirFunctionDeclaration> publicMethod = null)
@@ -697,8 +726,20 @@ sealed partial class ClrGenericScalarFacades
                     && SignatureValueTypes.Of(physical) is TypeNode.Fqn or TypeNode.Fn;
 
         var parameters = originalParameters.Take(source.Parameters.Length).Select((p, i) =>
-            SurfaceParameter(p, projected[i]?.Type ?? nominal[i] ?? (source.Parameters[i] is { } slot
-                ? SurfaceVariable(slot) : SignatureValueTypes.Of(targetSignature[i])))).ToArray();
+        {
+            var slot = source.Parameters[i];
+            var type = projected[i]?.Type ?? nominal[i] ?? (slot != null ? SurfaceVariable(slot) : SignatureValueTypes.Of(targetSignature[i]));
+            if (slot is { Scope: "method" } && !VirtualSlot(target) && target.DeclarationSignatureAllocation.OrDefault())
+                type = CopyOptionalModifiers(DeclarationSignatureIdentity.WithIdentityModifiers(targetSignature[i], type), type);
+            return SurfaceParameter(p, type);
+        }).ToArray();
+        // Rebase only the marker arguments from the source's physical frame.
+        // The value type already belongs to the ordinary CLR frame.
+        TypeNode CopyOptionalModifiers(TypeNode signature, TypeNode value) => signature switch {
+            TypeNode.Mod { Req: false } mod => new TypeNode.Mod(false, InFacade(mod.M), CopyOptionalModifiers(mod.Of, value)),
+            TypeNode.Mod mod => CopyOptionalModifiers(mod.Of, value),
+            _ => value,
+        };
         for (var i = 0; i < parameters.Length; i++)
         {
             if (source.Parameters[i] is not { DefinitelyNotNull: true }) continue;
@@ -806,7 +847,7 @@ sealed partial class ClrGenericScalarFacades
             // Keep the existing nominal proof symmetric for ordinary inputs
             // and results; a carrier result must still compose with an input.
             return ProjectCallback(source, physical, context, position == signature.Parameters.Count)
-                ?? (project(source, physical, false) is { } nominal ? new SurfaceSlot(nominal) : null);
+                ?? (project(source, SignatureValueTypes.Of(physical), false) is { } nominal ? new SurfaceSlot(nominal) : null);
         }
         var slots = original.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         var projected = signature.Parameters.Select((s, i) => Slot(s, slots[i], i)).ToArray();

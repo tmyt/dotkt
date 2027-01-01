@@ -93,12 +93,94 @@ static partial class DeclarationSignatureIdentity
             && MethodVariables(new TypeNode.Fqn("Probe.Box", new TypeNode[] { methodVariable })).SequenceEqual(new[] { 0 }),
             "source signature facts mixed owner and method frames or leaked into value slots");
         var function = new TypeNode.Fn(false, nothing, new TypeNode[] { methodVariable });
-        var boundMarker = Marker("test-bound", Array.Empty<TypeNode>());
+        var boundMarker = Marker("test-bound");
         var functionParameter = new BirParameter { Type = WithIdentityModifiers(new TypeNode.Mod(false, boundMarker,
             new TypeNode.Mod(false, function, obj)), obj), FunctionSignatureType = function };
         Require(FunctionSignatureIdentity.SignatureType(functionParameter)
             is TypeNode.Mod { M: TypeNode.Fn, Of: TypeNode.Mod { M: TypeNode.Fqn, Of: TypeNode.Fqn } },
             "bound projection duplicated a function signature discriminator");
+
+        // The plan's allocation marker surrounds the callback marker on the
+        // collision graph. The live selected MethodDef has the opposite order.
+        var callback = FunctionSignatureIdentity.DeclarationType(function);
+        var plannedCallback = new TypeNode.Mod(false, boundMarker, new TypeNode.Mod(false, callback, obj));
+        var liveCallback = new TypeNode.Mod(false, callback, new TypeNode.Mod(false, boundMarker, obj));
+        var callbackSlot = Method("callback-slot", obj) with { Virtual = true, Abstract = true };
+        callbackSlot.Params.Value[0].FunctionSignatureType = function;
+        var linked = RuntimeMethodDefinitions.IdentityOf(callbackSlot);
+        var callbackContract = new BirInterfaceDefinition { Kind = "interface", Name = "CallbackContract", Methods = new[] { callbackSlot } };
+        var callbackOwners = new List<IBirTypeDeclaration> { callbackContract };
+        foreach (var useHandle in new[] { true, false })
+        {
+            var slot = new BirMethodImpl {
+                Owner = new TypeNode.Fqn("CallbackContract"), Member = "keep", Arity = 0,
+                Params = new TypeNode[] { obj }, Ret = nothing,
+                LocalMethodDefinition = useHandle ? linked : null,
+                LocalOverrideTarget = useHandle ? null : "callback-slot",
+            };
+            var bridge = Method(useHandle ? "linked-adapter" : "id-adapter", obj) with {
+                PhysicalSlotBridge = true, Virtual = true, ClrInterfaceImpls = new[] { slot },
+            };
+            callbackOwners.Add(new BirClassDefinition { Kind = "class", Name = bridge.DeclarationId.Value,
+                Interfaces = new[] { slot.Owner.Value }, Methods = new[] { bridge } });
+        }
+        ApplyPrivate(new BirFileDeclaration { FileClass = "CallbackOrder", Types = callbackOwners.ToArray() },
+            new SignatureAllocationPlan(new Dictionary<string, TypeNode[]> { ["callback-slot"] = [plannedCallback] }));
+        Require(FunctionSignatureIdentity.SignatureType(callbackSlot.Params.Value[0]) == liveCallback
+            && callbackOwners.Skip(1).All(owner => {
+                var bridge = owner.Methods.Value.Single();
+                return bridge.Params.Value[0].Type.Value == liveCallback
+                    && bridge.ClrInterfaceImpls.Value[0].Params.Value[0] == liveCallback;
+            }), "a forwarding MethodImpl used planned instead of selected callback modifier order");
+
+        // Signature allocation can separate two already selected slots
+        // whose value signatures shared a covariant PropertyDef getter.
+        string primarySlot = null;
+        foreach (var reverse in new[] { false, true })
+        {
+            var first = Method("first-read", new TypeNode.Fqn("Logical.Left"), text) with { Virtual = true, Abstract = true };
+            var second = Method("second-read", new TypeNode.Fqn("Logical.Right"), text) with { Virtual = true, Abstract = true };
+            var firstOwner = new TypeNode.Fqn("FirstSlot"); var secondOwner = new TypeNode.Fqn("SecondSlot");
+            BirMethodImpl Slot(TypeNode.Fqn owner, BirFunctionDeclaration target) => new() {
+                Owner = owner, Member = target.Name, Arity = 0, Params = new TypeNode[] { obj }, Ret = text,
+                LocalOverrideTarget = target.DeclarationId.Value,
+            };
+            var firstEdge = Slot(firstOwner, first); var secondEdge = Slot(secondOwner, second);
+            var adapter = Method("shared-getter", obj, text) with {
+                Generated = true, Virtual = true, PhysicalSlotBridge = true,
+                ClrInterfaceImpls = reverse ? new[] { secondEdge, firstEdge } : new[] { firstEdge, secondEdge },
+            };
+            var owner = new BirClassDefinition { Kind = "class", Name = "SharedGetter",
+                Interfaces = new TypeNode[] { firstOwner, secondOwner }, Methods = new[] { adapter } };
+            var file = Capture([new BirFileDeclaration { FileClass = "SharedGetterFixture", Types = new IBirTypeDeclaration[] {
+                new BirInterfaceDefinition { Kind = "interface", Name = firstOwner.Name, Methods = new[] { first } },
+                new BirInterfaceDefinition { Kind = "interface", Name = secondOwner.Name, Methods = new[] { second } }, owner,
+            } }])[0];
+            first = file.Types.Value[0].Methods.Value[0]; first.Params.Value[0].Type = obj;
+            second = file.Types.Value[1].Methods.Value[0]; second.Params.Value[0].Type = obj;
+            owner = (BirClassDefinition)file.Types.Value[2]; adapter = owner.Methods.Value[0];
+            KotlinPropertyAccessors.AssociateBridgeProperty(owner, adapter, "item", "get", "source-item", [obj], text);
+            var allocation = PlanForTest(file);
+            var collision = (BirFileDeclaration)file.DeepClone();
+            ApplyPrivate(collision, allocation);
+            ApplyAll([file], allocation, (_, _) => { }, publishMethods: (_, actualOwner, appended) =>
+                Require(ReferenceEquals(owner, actualOwner) && ReferenceEquals(owner.Methods.Value.Last(), appended.Single()),
+                    "slot relay was published without an owning append"), isValue: _ => false);
+            var relay = owner.Methods.Value.Skip(1).Single();
+            var relayCall = (BirCallInstance)((BirReturn)relay.Body.Value.Single()).Value.Value;
+            var selected = new[] { first, second }.ToDictionary(method => method.DeclarationId.Value);
+            var originalSlot = adapter.ClrInterfaceImpls.Value.Single().LocalOverrideTarget;
+            primarySlot ??= originalSlot;
+            KotlinPropertyAccessors.FinalizePhysicalProperties([file]);
+            Require(primarySlot == originalSlot && adapter.Params.Value[0].Type.Value == collision.Types.Value[2].Methods.Value[0].Params.Value[0].Type.Value
+                && owner.Methods.Value.All(method => method.Params.Value[0].Type.Value
+                    == selected[method.ClrInterfaceImpls.Value.Single().LocalOverrideTarget].Params.Value[0].Type.Value)
+                && adapter.Params.Value[0].Type.Value != relay.Params.Value[0].Type.Value
+                && ReferenceEquals(relayCall.LocalMethodDefinition, adapter.LocalMethodDefinition)
+                && ReferenceEquals(owner.Properties.Value.Single().SelectedPropertyAccessors.Get, adapter.LocalMethodDefinition)
+                && relay.KotlinPropertyAccessorCarrier.Value.SourceAssociation.Value == "source-item",
+                "slot relays lost their exact signatures, selected body or single property under edge reordering");
+        }
 
         // Nominal aliases have equal value ABI but keep their independent source
         // discriminator. The actual body and operand records must not be cloned.
@@ -120,10 +202,14 @@ static partial class DeclarationSignatureIdentity
         foreach (var constructor in constructors) constructor.Params.Value[0].Type = obj;
         constructors[1].RoundtripCallableVisibility = "private";
         var published = PlanForTest(captured);
-        Require(!published.Parameters.ContainsKey("first-ctor") && published.Parameters["second-ctor"][0] is TypeNode.Mod,
-            "a promoted private constructor changed the public constructor signature");
         constructors[1].RoundtripCallableVisibility = default;
         var plan = PlanForTest(captured);
+        var capturedOwner = (BirClassDefinition)captured.Types.Value[0];
+        capturedOwner.Ctors = new[] { constructors[0] };
+        var alone = PlanForTest(captured).Parameters["first-ctor"][0];
+        capturedOwner.Ctors = constructors;
+        Require(alone == published.Parameters["first-ctor"][0] && alone == plan.Parameters["first-ctor"][0],
+            "adding a private or published constructor changed the original constructor signature");
         Require(plan.Parameters.Count == 4 && plan.Parameters.Values.All(types => types[0] is TypeNode.Mod), "nominal/constructor allocation missing");
         var receiver = new BirLocal { Binding = new BirLocalBinding() };
         var argument = new BirLocal { Binding = left.Params.Value[0].Binding };
@@ -167,8 +253,8 @@ static partial class DeclarationSignatureIdentity
             && !ReferenceEquals(call.CalleeParams.Value, instance.CalleeParams.Value)
             && !ReferenceEquals(call.CalleeParams.Value, plan.Parameters["first"]), "signature snapshots alias current vectors or change value ABI");
 
-        // Allocated local override families close the owner's frame exactly
-        // once, while keeping method variables open and avoiding redundant bodies.
+        // A new interface closes its own owner frame without changing the
+        // authored MethodDef. A distinct closed signature needs a bridge.
         {
             BirFunctionDeclaration GenericMethod(string id, string nominal, TypeNode argument)
             {
@@ -192,14 +278,17 @@ static partial class DeclarationSignatureIdentity
             foreach (var implementation in owner.Methods.Value) implementation.Params.Value[0].Type = new TypeNode.Fqn("object");
             var allocation = PlanForTest(file);
             Require(allocation.Parameters.Count == 4
-                && allocation.Parameters["body-left"][0] == SupertypeGraph.SubstOwnerTvs(allocation.Parameters["slot-left"][0], new TypeNode[] { obj }),
-                "allocated override did not inherit the selected closed signature");
+                && allocation.Parameters["body-left"][0] != SupertypeGraph.SubstOwnerTvs(allocation.Parameters["slot-left"][0], new TypeNode[] { obj }),
+                "an interface replaced the authored method signature");
             ApplyPrivate(file, allocation);
             BindSelectedOverridesSource(new[] { file }, allocation, null, _ => false,
-                (_, _, _) => throw new InvalidOperationException("Physical object aliases produced a redundant signature bridge"), _ => { }, _ => { });
-            Require(owner.Methods.Value.Length == 2 && owner.Methods.Value.All(method => {
+                (_, _, _) => { }, _ => { }, _ => { });
+            Require(owner.Methods.Value.Length == 4 && owner.Methods.Value.Skip(2).All(method => {
                 var descriptor = method.ClrInterfaceImpls.Value.Single();
-                return descriptor.Owner.Value == new TypeNode.Fqn("FrameSlot", new TypeNode[] { obj })
+                return descriptor.Params.Value[0] == method.Params.Value[0].Type.Value
+                    && descriptor.Params.Value[0] == SupertypeGraph.SubstOwnerTvs(
+                        allocation.Parameters[descriptor.LocalOverrideTarget][0], new TypeNode[] { obj })
+                    && descriptor.Owner.Value == new TypeNode.Fqn("FrameSlot", new TypeNode[] { obj })
                     && descriptor.Arity.Value == 1 && descriptor.Ret.Value == methodVariable;
             }), "selected local descriptor lost its closed owner or open method frame");
         }
@@ -210,13 +299,12 @@ static partial class DeclarationSignatureIdentity
         {
             var slot = Method("implicit-slot", obj, text); slot.Virtual = true; slot.Abstract = true;
             var first = Method("implicit-left", new TypeNode.Fqn("Logical.Left"), text); first.Virtual = true;
-            var second = Method("implicit-right", new TypeNode.Fqn("Logical.Right"), text); second.Virtual = true;
             var contract = new BirInterfaceDefinition { Kind = "interface", Name = "ImplicitSlot", Methods = new[] { slot } };
             var owner = new BirClassDefinition { Kind = "class", Name = "ImplicitBody", Interfaces = new TypeNode[] { new TypeNode.Fqn("ImplicitSlot") },
-                Methods = new[] { first, second } };
+                Methods = new[] { first } };
             var file = Capture(new[] { new BirFileDeclaration { FileClass = "Implicit", Types = new IBirTypeDeclaration[] { contract, owner } } })[0];
             contract = (BirInterfaceDefinition)file.Types.Value[0]; owner = (BirClassDefinition)file.Types.Value[1];
-            first = owner.Methods.Value[0]; second = owner.Methods.Value[1];
+            first = owner.Methods.Value[0];
             RecordSelectedImplementationSlot(first, contract.Methods.Value[0]);
             var previous = new List<BirMethodImpl>();
             if (includeNative)
@@ -231,9 +319,11 @@ static partial class DeclarationSignatureIdentity
                     previous.Add(selected);
                     Require(DescriptorKey(selected) == selected.ToDom().ToJsonString(), "selected metadata leaf hash bytes changed");
                 }
-            first.Params.Value[0].Type = obj; second.Params.Value[0].Type = obj;
-            var selectedPlan = PlanForTest(file);
-            Require(selectedPlan.Parameters.Count == 2 && !selectedPlan.Parameters.ContainsKey("implicit-slot"), "body-only collision setup changed");
+            first.Params.Value[0].Type = obj;
+            // Exercise attachment independently of the overload allocator.
+            var selectedPlan = new SignatureAllocationPlan(new Dictionary<string, TypeNode[]> {
+                [first.DeclarationId.Value] = [new TypeNode.Mod(false, first.Params.Value[0].NominalParameterSignatureIdentity.Value, obj)],
+            });
             ApplyPrivate(file, selectedPlan);
             var appended = new List<BirFunctionDeclaration>(); var admitted = new List<BirMethodImpl>(); var retired = new List<BirMethodImpl>();
             BindSelectedOverridesSource(new[] { file }, selectedPlan, null, _ => false,
@@ -249,14 +339,14 @@ static partial class DeclarationSignatureIdentity
                     Require(first.ClrInterfaceImpls.OrEmpty().Concat(first.ClrBaseImpls.OrEmpty()).Any(value => ReferenceEquals(value, descriptor)),
                         "descriptor retirement followed detach"); retired.Add(descriptor);
                 });
-            Require(owner.Methods.Value.Length == (includeNative ? 5 : 3) && appended.Count == (includeNative ? 3 : 1)
+            Require(owner.Methods.Value.Length == (includeNative ? 4 : 2) && appended.Count == (includeNative ? 3 : 1)
                 && admitted.Count == appended.Count && retired.Count == previous.Count
                 && previous.All(row => retired.Any(value => ReferenceEquals(row, value)))
                 && !first.SignatureOverrideDeclarations.IsPresent && first.Virtual.Value,
                 "selected native/local slot materialization or exact retirement changed");
-            Require(owner.Methods.Value[2].Params.Value[0].Type.Value == obj
-                && owner.Methods.Value[2].ClrInterfaceImpls.Value.Single().Member.Value == "keep"
-                && owner.Methods.Value[2].DeclarationId.IsPresent == false,
+            Require(appended[0].Params.Value[0].Type.Value == obj
+                && appended[0].ClrInterfaceImpls.Value.Single().Member.Value == "keep"
+                && appended[0].DeclarationId.IsPresent == false,
                 "implicit signature bridge changed output signature or invented source identity");
             if (includeNative)
                 Require(first.ClrInterfaceImpls.Value.Length == 0 && first.ClrBaseImpls.Value.Length == 0

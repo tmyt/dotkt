@@ -39,7 +39,7 @@ internal static class TypeWire<TLayout>
             "byRef" => Read_tByRef(ref reader),
             "ptr" when !PublishedBody => Read_tPtr(ref reader),
             "fnPtr" when !PublishedBody => Read_tFnPtr(ref reader),
-            "mod" when !PublishedBody => Read_tMod(ref reader),
+            "mod" => Read_tMod(ref reader),
             _ => throw new FormatException(),
         };
 
@@ -58,7 +58,7 @@ internal static class TypeWire<TLayout>
             case TypeNode.ByRef value: Write_tByRef(ref writer, value, depth); break;
             case TypeNode.Ptr value when !PublishedBody: Write_tPtr(ref writer, value, depth); break;
             case TypeNode.FnPtr value when !PublishedBody: Write_tFnPtr(ref writer, value, depth); break;
-            case TypeNode.Mod value when !PublishedBody: Write_tMod(ref writer, value, depth); break;
+            case TypeNode.Mod value: Write_tMod(ref writer, value, depth); break;
             default: throw new FormatException($"Unsupported type in executable payload: {node.GetType().Name}");
         }
     }

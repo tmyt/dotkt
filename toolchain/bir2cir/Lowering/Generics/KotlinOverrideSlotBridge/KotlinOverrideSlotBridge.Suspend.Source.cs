@@ -83,7 +83,6 @@ static partial class KotlinOverrideSlotBridge
                 var inheritedDefault = slot.IsInterface && definition.Kind == "class" && !reimplements
                     && slot.HasDefault && (selectedBody?.IsDefault != false || slot.Referenced
                         && refs.IntroducesBodyOutsideInterfaceMap(selectedBody.Owner, selectedBody.MethodDefinition, slot.DescriptorSpec));
-                if (slot.IsInterface && definition.Kind == "class" && !reimplements && !inheritedDefault) return;
                 var fit = AssessFit(implementation, ownArguments, slot.Parameters, slot.Return, slot.UnitValueReturn,
                     slot.Signature, slot.IsInterface, slot.Referenced, slot.DescriptorSpec, slot.PropertyAccessor,
                     Phase.SuspendValueBridges, selectedBody != null, isValue, refs, localTypeNames, mapping,
@@ -97,6 +96,13 @@ static partial class KotlinOverrideSlotBridge
                     hasClassifier, slotDeclaredParameters: slot.DeclaredParameters,
                     slotDeclaredReturn: slot.DeclaredReturn, refBuild: refBuild);
                 if (fit == null) return;
+                // An inherited interface map does not need a new adapter for
+                // an inherited body. An authored override can still acquire
+                // an explicit MethodImpl when its signature is allocated.
+                // Prepare its selected completion before Task lowering: a
+                // later signature relay cannot cast between invariant Tasks.
+                if (slot.IsInterface && definition.Kind == "class" && !reimplements && !inheritedDefault
+                    && (selectedBody != null || fit.Return != Fit.Bridge)) return;
                 ApplyDeclarationEdits(implementation, ownArguments, slot.Parameters, slot.Return, fit,
                     Phase.SuspendValueBridges, isValue, AnnotationArguments, slot.DeclaredReturn);
                 var needsSignature = fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
@@ -154,8 +160,10 @@ static partial class KotlinOverrideSlotBridge
                 if (definition.Kind == "interface" && implementation.Abstract) return;
                 implementation.SetVirtual();
                 string PhysicalKey(TypeNode type) => SupertypeGraph.TypeKey(Physical(type));
+                // The inherited callee is a class slot, not an implementation of
+                // the newly selected interface slot. Both entries need its adapter.
                 var bridgeKey = slot.Forwarder(PhysicalKey, definition.Kind == "interface",
-                    taskOnly: !fit.Parameters.Contains(Fit.Bridge));
+                    taskOnly: selectedBody == null && !fit.Parameters.Contains(Fit.Bridge));
                 var authored = false;
                 if (!bridges.TryGetValue(bridgeKey, out var bridge))
                 {
@@ -176,7 +184,7 @@ static partial class KotlinOverrideSlotBridge
                     {
                         var association = implementation.Source?.PropertyAssociation.OrDefault()
                             ?? implementation.Header?.PropertyAssociation.OrDefault();
-                        if (definition.Kind == "interface")
+                        if (slot.IsInterface)
                             KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge, slot.IdentityName, slot.PropertyAccessor, association);
                         else KotlinPropertyAccessors.AssociateBridgeProperty(declaration, bridge, slot.IdentityName, slot.PropertyAccessor,
                             association, slot.Parameters, slot.Return);

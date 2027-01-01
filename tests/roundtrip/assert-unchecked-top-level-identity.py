@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Opaque generic results must retain their selected local or referenced declaration."""
 import json
+from pathlib import Path
 import sys
-from carrier_inspection import fixture_method
+from carrier_inspection import fixture_member_ref, fixture_method
+from cir_operands import signature_value_type
 
 
 def objects(node):
@@ -29,6 +31,8 @@ object_type = {"t": "fqn", "name": "System.Object"}
 
 
 def cli_type(slot):
+    if slot["t"] == "mod":
+        return {**slot, "of": cli_type(slot["of"])}
     return object_type if slot == {"t": "fqn", "name": "object"} else slot
 
 
@@ -51,27 +55,27 @@ for caller, selected, entry in (("local", local_id, local), ("referenced", refer
     call, = (node for node in objects(lowered["init"]) if node.get("k") == "callStatic")
     assert cli_type(lowered["type"]) == cli_type(call["ret"]) == cli_type(entry["ret"]) == object_type, lowered
     assert call["method"] == entry["name"], call
-    effective_params = [cli_type(parameter["type"]) for parameter in entry["params"]]
-    assert list(map(cli_type, call["sig"])) == effective_params, call
     arity = len(entry["typeParams"])
     assert len(call["typeArgs"]) == arity, call
     if caller == "referenced":
         owner = declaration["init"]["target"]["ownerType"]
         assert owner["kotlinAssembly"] == "RoundtripProducer" and owner["name"] == producer["fileClass"], owner
         member = call["memberRef"]
-        assert member == {
-            "kind": "method",
-            "assembly": "RoundtripProducer",
-            "declaringType": {"t": "fqn", "name": emitted["fileClass"]},
-            "name": entry["name"],
-            "genericArity": arity,
-            "returnType": object_type,
-            "callingConvention": "static",
-            "parameterTypes": effective_params,
-        }, member
+        # The definition chosen by the BIR token owns the exact modifier
+        # sequence, including the producer scope on its modifier TypeDefs.
+        signature = fixture_member_ref(Path(producer_cir).parent.parent / "RoundtripProducer.dll",
+                                       emitted["fileClass"], entry["name"])
+        assert member == signature, member
+        assert signature["genericArity"] == arity and signature["returnType"] == object_type, signature
+        assert list(map(cli_type, call["sig"])) == signature["parameterTypes"], call
     else:
         assert call.get("owner") is None and call.get("memberRef") is None, call
         assert call["calleeOwner"]["name"] == cir["fileClass"], call
         assert call["localMethodDefinitionSlot"] == entry["localMethodDefinitionSlot"], call
         assert cli_type(call["calleeRet"]) == object_type, call
+        effective_params = [cli_type(parameter["type"]) for parameter in entry["params"]]
+        assert list(map(cli_type, call.get("calleeParams", call["sig"]))) == effective_params, call
+        assert [cli_type(signature_value_type(slot)) for slot in call["sig"]] == [
+            signature_value_type(slot) for slot in effective_params
+        ], call
 print("Opaque local and referenced results retain their distinct selected declarations: OK")

@@ -146,14 +146,21 @@ static partial class SuspendColdLowering
             method.Overrides = markers;
             // Each entry implements the corresponding entry of the selected source
             // declaration. A generated carrier forwarder is not another source override.
-            if (_m.SourceCallableVirtual && !_physicalSlotBridge && _m.ExistentialCallable != ExistentialCallableRole.Forwarder
-                || DeclarationIdentityBinding.IsInheritedAwaitProjection(_declarationId))
+            var isSourceOverride = _m.SourceCallableVirtual && !_physicalSlotBridge
+                && _m.ExistentialCallable != ExistentialCallableRole.Forwarder
+                || DeclarationIdentityBinding.IsInheritedAwaitProjection(_declarationId);
+            // An inherited implementation forwarder is not an authored virtual.
+            // It still owns the selected relations explicitly recorded at synthesis.
+            var selected = markers.Where(edge => edge.DeclarationId.HasValue
+                && (isSourceOverride || !_physicalSlotBridge && _m.ExistentialCallable != ExistentialCallableRole.Forwarder
+                    && _m.SignatureOverrideDeclarations.OrEmpty().Contains(edge.DeclarationId.Value, StringComparer.Ordinal))).ToArray();
+            if (selected.Length != 0)
             {
-                method.SignatureOverrideDeclarations = markers.Where(edge => edge.DeclarationId.HasValue)
+                method.SignatureOverrideDeclarations = selected
                     .Select(edge => edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.Value)
                     .Distinct(StringComparer.Ordinal).ToArray();
                 if (coldEntry)
-                    method.OverrideRepresentationDeclarations = markers.Where(edge => edge.DeclarationId.HasValue)
+                    method.OverrideRepresentationDeclarations = selected
                         .Select(edge => (Slot: edge.PhysicalDeclarationId.Value, Source: edge.DeclarationId.Value))
                         .Distinct().ToDictionary(edge => edge.Slot, edge => edge.Source);
             }
@@ -210,11 +217,18 @@ static partial class SuspendColdLowering
             if (_declarationId == null && _m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } published)
                 RoundtripMetadata.PublishPhysicalMethodDefinition(method, coldEntry ? published + "|cold" : published);
             if (_m.MaterialFrameOrigin is { } origin) method.MaterialFrameOrigin = coldEntry ? origin + "|cold" : origin;
-            // Generated forwarding methods carry physical slot IDs rather than FIR
-            // override markers. Both entries must implement their corresponding slots.
-            if (_m.ExistentialCallable == ExistentialCallableRole.Forwarder && _m.SignatureOverrideDeclarations.HasValue)
-                method.SignatureOverrideDeclarations = _m.SignatureOverrideDeclarations.Value
-                    .Select(id => coldEntry ? id + "|cold" : id).ToArray();
+            // Both direct implementations and forwarding methods can implement
+            // selected local slots absent from the FIR override list. Project those
+            // links as well, retaining imported entries selected by CarryOverrideMarkers.
+            if (_m.SignatureOverrideDeclarations.HasValue)
+            {
+                var physical = _m.SignatureOverrideDeclarations.Value.AsEnumerable();
+                if (_m.ExistentialCallable != ExistentialCallableRole.Forwarder)
+                    physical = physical.Except(_overrideMarkers.Select(edge => edge.DeclarationId.OrDefault()), StringComparer.Ordinal);
+                var overrides = method.SignatureOverrideDeclarations.OrEmpty()
+                    .Union(physical.Select(id => coldEntry ? id + "|cold" : id), StringComparer.Ordinal).ToArray();
+                if (overrides.Length != 0) method.SignatureOverrideDeclarations = overrides;
+            }
             if (ForwarderEntry(coldEntry) is { } entry) method.LocalBodyEntry = new(entry, null);
             if (_m.ImplicitExistentialImplementationId is string implementation)
                 method.ImplicitExistentialImplementationId = coldEntry ? implementation + "|cold" : implementation;

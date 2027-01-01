@@ -4,7 +4,7 @@
 -"shapeTypes":
 +"static":true,"override":false,"virtual":false
 +"generated":true,"extern":true
-?any(.[] | .methods[]?; ir_matches({"generated":true,"extern":true,"params":[{"name":"target","type":{"t":"fqn","name":"UnsafeAccessorCompleteCallSignatureTarget"}},{"name":"arg0","type":{"t":"fqn","name":"object"}},{"name":"arg1","type":{"t":"fqn","name":"System.Boolean"}}]}))
+?.[] | . as $root | (.types[]? | select(.name == "UnsafeAccessorCompleteCallSignatureTarget") | .methods[] | select(.definitionKey == "lowering:unsafe-accessor:hiddenGeneric") | [.params[].type]) as $target | any(.methods[]?; ir_matches({"generated":true,"extern":true,"params":[{"name":"target","type":{"t":"fqn","name":"UnsafeAccessorCompleteCallSignatureTarget"}},{"name":"arg0","type":{"t":"mod","req":false,"m":{"t":"fqn"},"of":{"t":"fqn","name":"object"}}},{"name":"arg1","type":{"t":"fqn","name":"System.Boolean"}}]}) and [.params[1:][].type] == $target and (. as $accessor | .localMethodDefinitionSlot != null and any($root.methods[] | select(.name == "probe") | .body | .. | objects; .k=="callStatic" and .localMethodDefinitionSlot==$accessor.localMethodDefinitionSlot and .calleeParams==[$accessor.params[].type])))
 +"sig":[{"t":"fqn","name":"UnsafeAccessorCompleteCallSignatureTarget"},{"t":"fqn","name":"object"},{"t":"fqn","name":"System.Boolean"}]
 +"typeArgs":[{"t":"fqn","name":"System.String"},{"t":"fqn","name":"System.String"}]
 ?any(.[] | .methods[]? | select(.name == "probe") | .body | .. | objects; .k=="callStatic" and (.args[0] | ir_matches(ir_arg(0))))

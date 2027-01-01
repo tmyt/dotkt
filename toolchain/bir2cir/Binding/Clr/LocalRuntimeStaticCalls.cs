@@ -45,16 +45,6 @@ static partial class LocalRuntimeStaticCalls
         return call;
     }
 
-    static void PublishContract(BirCallStatic call)
-    {
-        var slot = RequireUnbound(call);
-        call.Target = call.Target.Bound(new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method", DeclaringType = slot.Owner,
-            Name = slot.Name, GenericArity = slot.GenericArity, CallingConvention = "static",
-            ParameterTypes = slot.Parameters.Select(type => BindSignatureScope(type, "DotKt.Stdlib")).ToArray(),
-            ReturnType = BindSignatureScope(slot.Return, "DotKt.Stdlib") });
-        call.RuntimeStaticSlot = null;
-    }
-
     static TypeNode BindSignatureScope(TypeNode type, string assembly) =>
         SourceDeclarationSignature.RewriteType(type, classifier => classifier.ProducerRelative == true
             ? classifier with { ProducerRelative = null, Assembly = assembly }
@@ -69,6 +59,16 @@ static partial class LocalRuntimeStaticCalls
         return slot;
     }
 
+    // The compiler describes a runtime operation by its value parameters.
+    // Optional declaration discriminators are not operands. Keep them on
+    // the exact selected MethodDef/MemberRef; never drop required modifiers.
+    static TypeNode OperationParameter(TypeNode type, TypeNode contract)
+    {
+        if (contract is TypeNode.Mod) return type;
+        while (type is TypeNode.Mod { Req: false } optional) type = optional.Of;
+        return type;
+    }
+
     internal static void BindReferenceIfExternal(BirCallStatic call, ReferenceMetadataIndex references)
     {
         if (call.RuntimeStaticSlot is not { RequireLocal: false } slot
@@ -79,16 +79,27 @@ static partial class LocalRuntimeStaticCalls
         var selected = ClrMemberResolution.BindGeneratedStatic(references, owner, slot.Name, slot.GenericArity, signature.Params);
         TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(type, references, linkedDefinition: true);
         if (Key(selected.ReturnType.Value) != Key(signature.Ret) ||
-            !selected.ParameterTypes.Value.Select(Key).SequenceEqual(signature.Params.Select(Key)))
+            !selected.ParameterTypes.Value.Select((type, i) => Key(OperationParameter(type, signature.Params[i]))).SequenceEqual(signature.Params.Select(Key)))
             throw new InvalidOperationException($"bir2cir: selected runtime helper '{owner.Name}.{slot.Name}' has a different physical signature");
         call.Target = call.Target.Bound(selected);
         call.RuntimeStaticSlot = null;
     }
 
-    // An outgoing executable payload must name the shipped library even when
-    // the producer's live graph will use an emitted local MethodDef.
-    internal static void PublishReferences(BirInlinePayload outgoing) =>
-        outgoing.Visit(node => { if (node is BirCallStatic { RuntimeStaticSlot: not null } call) PublishContract(call); });
+    // A runtime operation specifies its value operands, not the full CLI
+    // signature. Publish the actual reference or, when producing the stdlib
+    // itself, the declaration link that will acquire its physical signature.
+    internal static void PublishReferences(BirInlinePayload outgoing, SourceHelperBinder helpers) =>
+        outgoing.Visit(node => {
+            if (node is not BirCallStatic { RuntimeStaticSlot: not null } call) return;
+            if (helpers.References != null) BindReferenceIfExternal(call, helpers.References);
+            if (call.RuntimeStaticSlot == null) return;
+            var slot = RequireUnbound(call);
+            var signature = slot.Signature(referenceView: true);
+            var selected = helpers.SelectLocal(slot.Owner.Name, slot.Name, slot.GenericArity, signature.Params,
+                shape => ReferenceMetadataIndex.SourceDeclarationDescribesCall(shape.Result, signature.Ret));
+            call.Target = call.Target.WithDeclarationId(selected.Identity);
+            call.RuntimeStaticSlot = null;
+        });
 
     // This is the initial binding of an explicit open runtime signature on its
     // stated file class, not overload resolution on an unlinked call operand.
@@ -117,7 +128,8 @@ static partial class LocalRuntimeStaticCalls
                 var matches = files[slot.Owner.Name].SelectMany(file => file.Methods.OrEmpty())
                     .Where(method => method.Name.OrDefault() == slot.Name && method.Static.OrDefault()
                         && method.TypeParams.OrEmpty().Length == slot.GenericArity && method.Ret.HasValue && Key(method.Ret.Value) == result
-                        && method.Params.OrEmpty().Select(p => Key(FunctionSignatureIdentity.SignatureType(p)))
+                        && method.Params.OrEmpty().Length == parameters.Length
+                        && method.Params.OrEmpty().Select((p, i) => Key(OperationParameter(FunctionSignatureIdentity.SignatureType(p), binding.Params[i])))
                             .SequenceEqual(parameters)).ToArray();
                 if (matches.Length != 1)
                     throw new InvalidOperationException($"bir2cir: runtime slot '{slot.Owner.Name}.{slot.Name}' resolves to {matches.Length} declarations");

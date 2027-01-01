@@ -119,7 +119,7 @@ internal static class CarrierAbiDeltaInspector
         Require(projection != source && attributes.DeclarationIdentity(projection) == null && Delta(projection) == null &&
                 (definition.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public &&
                 signature.GenericParameterCount == 1 &&
-                signature.ParameterTypes is [TypeNode.Tv { Scope: "method", I: 0 }, _] &&
+                signature.ParameterTypes is [TypeNode.Mod { Req: false, Of: TypeNode.Tv { Scope: "method", I: 0 } }, _] &&
                 signature.ReturnType is TypeNode.Tv { Scope: "method", I: 0 } &&
                 md.GetGenericParameter(definition.GetGenericParameters().Single()).GetConstraints()
                     .Select(handle => md.GetGenericParameterConstraint(handle).Type).SequenceEqual([Type("LocalBound")]),

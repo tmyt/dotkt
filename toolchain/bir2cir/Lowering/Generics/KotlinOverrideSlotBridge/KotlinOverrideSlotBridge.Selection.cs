@@ -27,9 +27,13 @@ static partial class KotlinOverrideSlotBridge
             var shape = IdentityName + "`" + Implementation.Arity + "("
                 + string.Join(",", (Signature ?? Parameters).Select(physical)) + ")->" + physical(Return);
             if (nativeFrame != null) shape += "[native-frame:" + nativeFrame + "]";
-            if (interfaceOwner) shape += "[slot:" + SupertypeGraph.TypeKey(DescriptorSpec) + "::" + DescriptorMember + "]";
+            // Local slots can acquire distinct custom modifiers when their open
+            // declarations are sealed. Do not merge different applications on
+            // the basis of their pre-allocation value signature.
+            bool separate = interfaceOwner || (SelectedLocal != null && Parameters.Length != 0);
+            if (separate) shape += "[slot:" + SupertypeGraph.TypeKey(DescriptorSpec) + "::" + DescriptorMember + "]";
             if (UnitValueReturn) shape += "[value-return]";
-            return new(Implementation, shape, PropertyAccessor, interfaceOwner ? SelectedLocal : null,
+            return new(Implementation, shape, PropertyAccessor, separate ? SelectedLocal : null,
                 interfaceOwner ? ReferenceMethod : null, taskOnly);
         }
 
@@ -992,16 +996,20 @@ static partial class KotlinOverrideSlotBridge
         InnerApplicationOrder sourceApplicationOrder = null)
     {
         if (edge.InheritedTargets.OrDefault() is not { Length: > 0 } targets) return false;
-        // The inherited target rows are rewritten with the live override.
-        // The saved origin is for proving reachability, not substituting those rows.
+        // Compare both lineage rows before their declaring applications
+        // were projected. A closed argument can need a carrier even when
+        // the corresponding open type variable has none. When a target
+        // retains its source frame, close it on that same application.
+        if (targets.Any(target => target.SourceOverrideApplication != null))
+            selected = edge.SourceOverrideApplication ?? selected;
         var arguments = sourceApplicationOrder?.DeclarationArguments(selected) ?? selected.Args ?? [];
         TypeNode Close(TypeNode owner) => SupertypeGraph.SubstOwnerTvs(owner, arguments);
         var expected = lineage.SelectMany(row => row.InheritedTargets.OrDefault() is { Length: > 0 } inherited
-            ? inherited.Select(target => InheritedTargetKey(target, Close(target.Owner.OrDefault())))
-            : new[] { LineageKey(Close(row.Owner.OrDefault()), row.DeclarationId.OrDefault(),
+            ? inherited.Select(target => InheritedTargetKey(target, Close(target.SourceOverrideApplication ?? target.Owner.OrDefault())))
+            : new[] { LineageKey(Close(row.SourceOverrideApplication ?? row.Owner.OrDefault()), row.DeclarationId.OrDefault(),
                 row.NativeMethodKey.OrDefault(), row.IteratorProtocol.OrDefault(), row.NativeEvent.OrDefault()) }).ToHashSet();
         return expected.Count != 0 && !expected.Contains(default)
-            && expected.SetEquals(targets.Select(target => InheritedTargetKey(target, target.Owner.OrDefault())));
+            && expected.SetEquals(targets.Select(target => InheritedTargetKey(target, target.SourceOverrideApplication ?? target.Owner.OrDefault())));
     }
 
     static (string Owner, string Role, string Key, string Remove) InheritedTargetKey(BirInheritedOverrideTarget target, TypeNode owner)

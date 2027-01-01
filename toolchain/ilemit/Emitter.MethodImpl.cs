@@ -40,8 +40,7 @@ sealed partial class Emitter
             MethodInfo definition;
             MethodInfo declaration;
             TypeNode.Fqn owner;
-            TypeNode[] parameters;
-            TypeNode result;
+            OrderedMethodShape shape;
             if (reference != null)
             {
                 if (descriptor != null && descriptor.LocalMethodDefinitionSlot.IsPresent)
@@ -51,10 +50,7 @@ sealed partial class Emitter
                 definition = (MethodInfo)ResolveMemberRef(reference);
                 owner = selected with { Assembly = reference.Assembly };
                 declaration = (MethodInfo)Sanction(AnchorOnUseSite(definition, reference));
-                // The open reference was checked against the MethodDef. Close its exact CIR
-                // signature, not reflection's lossy view of function pointers and modifiers.
-                parameters = (reference.ParameterTypes ?? []).Select(Close).ToArray();
-                result = Close(reference.ReturnType);
+                shape = new(reference.ReturnType, reference.ParameterTypes ?? []);
             }
             else
             {
@@ -71,9 +67,12 @@ sealed partial class Emitter
                     throw new InvalidOperationException($"ilemit: MethodImpl '{owner.Name}.{descriptor.Member}' disagrees with its selected declaration");
                 definition = selected.Builder;
                 declaration = owner.Args is { Length: > 0 } ? AnchorMethod(InterfaceOwnerType(owner, out _), selected.Builder) : definition;
-                parameters = method.Params.Select(parameter => Close(parameter.Type)).ToArray();
-                result = Close(method.Ret);
+                shape = new(method.Ret, method.Params.Select(parameter => parameter.Type).ToArray());
             }
+            // Close the selected open shape for validation only. The MemberRef
+            // stores the open signature; its owner TypeSpec supplies the arguments.
+            var parameters = shape.Parameters.Select(Close).ToArray();
+            var result = Close(shape.Return);
             TypeNode Close(TypeNode t) => SubstTv(t, owner.Args);
             var arity = SelectedMethodArity(body, "a MethodImpl body");
             if (arity != SelectedMethodArity(definition, "a MethodImpl target"))
@@ -117,7 +116,7 @@ sealed partial class Emitter
             }
             applications.Add((closed, body));
             AuditExternal(declaration, "a MethodImpl target");
-            _methodImpls.Add(new(type.TB, body, PersistableMethod(declaration), definition, owner.Args ?? []));
+            _methodImpls.Add(new(type.TB, body, PersistableMethod(declaration), definition, owner.Args ?? [], shape));
         }
     }
 

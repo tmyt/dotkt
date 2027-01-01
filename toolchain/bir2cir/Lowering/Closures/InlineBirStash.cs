@@ -53,10 +53,11 @@ sealed class InlineBirIndex
         });
     }
 
-    internal void Publish(IReadOnlyList<BirFileDeclaration> roots)
+    internal void Publish(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references = null)
     {
+        var helpers = new SourceHelperBinder(roots, references);
         var lifts = Capture(roots, (method, outgoing) => {
-            LocalRuntimeStaticCalls.PublishReferences(outgoing);
+            LocalRuntimeStaticCalls.PublishReferences(outgoing, helpers);
             MaterializedBirPayload.HideSourceSpans(outgoing);
             DeclarationSelectionCustody.Publish(outgoing, $"inline payload of {outgoing.Fqn.Value}");
             method.InlineBir = ExecutableBirCodec.EncodeInline(outgoing);
@@ -67,6 +68,7 @@ sealed class InlineBirIndex
     static IEnumerable<BirFunctionDeclaration> Capture(IReadOnlyList<BirFileDeclaration> roots, Action<BirFunctionDeclaration, BirInlinePayload> consume)
     {
         var generated = PayloadLifts(roots);
+        var helpers = new SourceHelperBinder(roots, references);
         foreach (var root in roots)
         {
             var fileClass = root.FileClass.OrDefault();

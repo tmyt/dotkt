@@ -26,6 +26,14 @@ static partial class DeclarationSignatureIdentity
                 .Where(method => method.DeclarationId.HasValue).Select(method => (Owner: owner.Type, Method: method)))
             .ToDictionary(item => item.Method.DeclarationId.Value, StringComparer.Ordinal);
 
+        string PhysicalName(BirFunctionDeclaration method) => method.DeclarationId.OrDefault() is { } id
+            ? physicalNames?.GetValueOrDefault(id) ?? method.Name.OrDefault() : method.Name.OrDefault();
+        string Signature(TypeNode type) => DeclarationIdentityBinding.PhysicalTypeSignature(type, refs);
+        bool SameParameters(BirMethodImpl descriptor, BirFunctionDeclaration method) => descriptor.Params.Value
+            .Select(Signature).SequenceEqual(method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(Signature));
+        MethodDefinitionIdentity FindLocal(string id) =>
+            declarations.TryGetValue(id, out var row) ? row.Method.LocalMethodDefinition : null;
+
         void BindSlot(BirFileDeclaration file, IBirTypeDeclaration owner, BirFunctionDeclaration method,
             BirMethodImpl descriptor, bool isInterface, string slotKey, Func<BirTypeParameter[]> slotFrame = null)
         {
@@ -34,12 +42,28 @@ static partial class DeclarationSignatureIdentity
             // private-final bridge; the authored DIM stays overridable.
             var interfaceBody = owner.Kind.OrDefault() == "interface";
             if (interfaceBody && method.Abstract.OrDefault()) return;
+            // A conversion bridge may already own this exact constructed
+            // MethodImpl. Propagate the selected signature to its entry,
+            // keeping its existing forwarding body and value conversions.
+            foreach (var body in owner.Methods.OrEmpty())
+            {
+                if (!body.PhysicalSlotBridge.OrDefault() || ReferenceEquals(body, method)) continue;
+                var slots = isInterface ? body.ClrInterfaceImpls : body.ClrBaseImpls;
+                foreach (var edge in slots.OrEmpty())
+                {
+                    if (!ClrMemberResolution.SameSelectedMethodImplDeclaration(edge, descriptor, refs, FindLocal)
+                        || !BirTypeLowering.SamePhysicalSlotType(edge.Owner.Value, descriptor.Owner.Value,
+                            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), returnPosition: false,
+                            compareSlotOwners: true)) continue;
+                    edge.Member = descriptor.Member;
+                    return;
+                }
+            }
             var descriptors = isInterface ? method.ClrInterfaceImpls.OrEmpty() : method.ClrBaseImpls.OrEmpty();
             // Retarget only this selected relation, regardless of its old
             // signature: a body cannot retain the obsolete plain-slot mapping.
             var removed = descriptors.Where(value => TypeNodeDataEquality.Equal(value.Owner.OrDefault(), descriptor.Owner.OrDefault())
-                && ClrMemberResolution.SameSelectedMethodImplDeclaration(value, descriptor, refs,
-                    id => declarations.TryGetValue(id, out var selected) ? selected.Method.LocalMethodDefinition : null)).ToArray();
+                && ClrMemberResolution.SameSelectedMethodImplDeclaration(value, descriptor, refs, FindLocal)).ToArray();
             foreach (var actual in removed) retireDescriptor(actual);
             descriptors = descriptors.Where(value => !removed.Any(actual => ReferenceEquals(actual, value))).ToArray();
             if (isInterface) method.ClrInterfaceImpls = descriptors;
@@ -49,11 +73,9 @@ static partial class DeclarationSignatureIdentity
             // A class override permits a covariant result. An interface
             // MethodImpl needs the exact return slot as well as its parameters,
             // including when a new CLR entry displaced an inherited body.
-            string Signature(TypeNode type) => DeclarationIdentityBinding.PhysicalTypeSignature(type, refs);
             if (interfaceBody && !method.ClrInterfaceSlotBridge.OrDefault()
                 || isInterface && Signature(descriptor.Ret.Value) != Signature(method.Ret.Value)
-                || !targetParameters.Select(Signature).SequenceEqual(
-                    method.Params.Value.Select(parameter => Signature(parameter.Type.Value))))
+                || !SameParameters(descriptor, method))
             {
                 var bridgeName = descriptor.Member.Value + "$signature$" + Convert.ToHexString(SHA256.HashData(
                     Encoding.UTF8.GetBytes(method.DeclarationId.OrDefault() + "|" + slotKey)));
@@ -99,15 +121,22 @@ static partial class DeclarationSignatureIdentity
                     if (declarations.TryGetValue(id, out var selected))
                     {
                         selectedOwnerName = selected.Owner.Name.Value;
+                        // A metadata-only local alias is no more a Kotlin
+                        // virtual CLR slot than an imported alias. The
+                        // selected native MethodImpl owns its override.
+                        if (refs?.TryGetLocalTypeAlias(new TypeNode.Fqn(selectedOwnerName), out var alias, out _) == true
+                            && alias != null) continue;
                         selectedInterface = selected.Owner.Kind.OrDefault() == "interface";
                         name = physicalNames?.GetValueOrDefault(id) ?? selected.Method.Name.OrDefault();
                         arity = selected.Method.TypeParams.OrEmpty().Length;
-                        openParameters = selected.Method.Params.Value.Select(parameter => parameter.Type.OrDefault()).ToArray();
+                        // A bridge consumes the declaration signature before the live
+                        // graph completes its pending callback modifiers.
+                        openParameters = selected.Method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
                         openReturn = selected.Method.Ret.OrDefault();
                     }
                     // The source identity may designate a nonvirtual forwarding entry.
                     // A nonvirtual or final facade is not the overridable MethodDef.
-                    else if (refs?.TryDeclarationSignatureSlot(id, out referenced, requireOverridable: true) == true)
+                    else if (TryPublishedOverride(refs, id, out referenced))
                     {
                         selectedOwnerName = referenced.Owner; selectedInterface = referenced.IsInterface;
                         name = referenced.Name; arity = referenced.Arity; openParameters = referenced.Parameters;
@@ -118,16 +147,12 @@ static partial class DeclarationSignatureIdentity
                         && plan.Parameters.ContainsKey(implementationId);
                     if (!bodyAllocated && !plan.Parameters.ContainsKey(id) && !referencedAllocation)
                     {
-                        // A projected Kotlin alias is not a second CLR slot. Native mappings
-                        // below use the selected physical descriptor. A published Kotlin slot can
+                        // A published Kotlin slot can
                         // have a different spelling even when neither local declaration was moved.
                         if (referenced != null)
                         {
                             if ((!Renamed(method) && !referenced.HasPublishedKotlinName)
-                                || refs.TryResolveClrOwner(refs.DeclarationOwner(id), out _, out _)
-                                || (method.DeclarationId.OrDefault() is {} bodyId
-                                    ? physicalNames?.GetValueOrDefault(bodyId) ?? method.Name.OrDefault()
-                                    : method.Name.OrDefault()) == name) continue;
+                                || PhysicalName(method) == name) continue;
                         }
                         else if (!Renamed(method) && !Renamed(selected.Method)) continue;
                         // A return/parameter adaptation may already own this relation on a
@@ -147,6 +172,8 @@ static partial class DeclarationSignatureIdentity
                     foreach (var selectedOwner in SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value], definitions, refs,
                         method.ConstructedOverrideOwners, id, selectedOwnerName, selectedMethod))
                     {
+                        if (!selectedInterface && IsShadowedClassSlot(method.LocalMethodDefinition, id, selectedOwner, selectedMethod, refs))
+                            continue;
                         var arguments = selectedOwner.Args ?? Array.Empty<TypeNode>();
                         var bodySource = KotlinOverrideSlotBridge.SourceDeclarationId(method.DeclarationId.OrDefault());
                         // A forwarding body already performs the required conversion for
@@ -175,12 +202,22 @@ static partial class DeclarationSignatureIdentity
                     && PhysicalSlots.TryGetValue(sourceId, out var selectedPhysicalSlots))
                     foreach (var slot in selectedPhysicalSlots)
                         BindSlot(file, owner, method, slot.Descriptor, slot.IsInterface, DescriptorKey(slot.Descriptor));
-                if (DeclarationIdentityBinding.IsInheritedAwaitProjection(method.DeclarationId.OrDefault()) && Renamed(method))
+                // A projected entry can already implement a selected physical
+                // interface directly, without an authored override edge.
+                // Split that mapping when allocation changed its body signature.
+                if (method.DeclarationId.OrDefault() is { } body && plan.Parameters.ContainsKey(body))
+                    foreach (var edge in method.ClrInterfaceImpls.OrEmpty())
+                        if (!edge.Params.Value.Select(type => DeclarationIdentityBinding.PhysicalTypeSignature(type, refs))
+                            .SequenceEqual(method.Params.Value.Select(p => DeclarationIdentityBinding.PhysicalTypeSignature(
+                                FunctionSignatureIdentity.SignatureType(p), refs))))
+                            BindSlot(file, owner, method, edge, true, DescriptorKey(edge));
+                if (method.DeclarationId.OrDefault() is { } viewBody
+                    && (method.TypeParams.OrEmpty().Length == 0 || DeclarationIdentityBinding.IsInheritedAwaitProjection(viewBody))
+                    && (plan.Parameters.ContainsKey(viewBody) || Renamed(method)))
                 {
                     var sourceSlots = method.SignatureOverrideDeclarations.OrEmpty().ToHashSet(StringComparer.Ordinal);
                     foreach (var (id, applied) in method.ConstructedOverrideOwners ?? [])
                     {
-                        var arguments = applied.Args ?? [];
                         BirMethodImpl descriptor;
                         if (applied.DeclarationAssembly == null)
                         {
@@ -189,9 +226,12 @@ static partial class DeclarationSignatureIdentity
                             var published = view.Type.Methods.OrEmpty().SingleOrDefault(candidate =>
                                 candidate.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == id);
                             if (published == null) continue; // the inherited view does not declare a CLR slot
+                            var selectedView = SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value],
+                                definitions, refs, [applied], applied.Name, null).Single();
+                            var arguments = selectedView.Args ?? [];
                             descriptor = new BirMethodImpl {
                                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(published),
-                                Owner = applied, Member = published.Name, Arity = published.TypeParams.OrEmpty().Length,
+                                Owner = selectedView, Member = published.Name, Arity = published.TypeParams.OrEmpty().Length,
                                 Params = published.Params.Value.Select(FunctionSignatureIdentity.SignatureType)
                                     .Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray(),
                                 Ret = SupertypeGraph.SubstOwnerTvs(published.Ret.Value, arguments),
@@ -204,9 +244,12 @@ static partial class DeclarationSignatureIdentity
                             if (!refs.HasPublishedMethodDefinition(applied, id)) continue;
                             var published = refs.ReadPublishedMethodDefinition(applied, id);
                             var signature = refs.LinkMethodSignature(published, required: true);
+                            var selectedView = SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value],
+                                definitions, refs, [applied], applied.Name, published).Single();
+                            var arguments = selectedView.Args ?? [];
                             descriptor = new BirMethodImpl {
                                 SelectedReferenceMethod = published,
-                                Owner = applied, Member = published.Name, Arity = published.GetGenericArguments().Length,
+                                Owner = selectedView, Member = published.Name, Arity = published.GetGenericArguments().Length,
                                 Params = signature.Parameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray(),
                                 Ret = SupertypeGraph.SubstOwnerTvs(signature.Return, arguments),
                             };
@@ -218,6 +261,49 @@ static partial class DeclarationSignatureIdentity
                     method.SelectedGenericOverrides = method.SignatureOverrideDeclarations.Value;
                 method.SignatureOverrideDeclarations = default;
             }
+
+        // First let ordinary selected overrides and existing conversion bridges
+        // bind their explicit maps. Only repair a remaining implicit edge if its
+        // selected MethodDef no longer matches the final implementation entry.
+        var slotTypes = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refs?.EmitsReferenceStdlib == true, isValue: isValue);
+        foreach (var (file, owner) in owners.Values)
+            foreach (var method in owner.Methods.OrEmpty())
+                foreach (var (edge, isInterface) in method.LocalMethodDefinition?.ImplicitDispatchSlots ?? [])
+                {
+                    if (!isInterface || edge.LocalMethodDefinition is not { } identity
+                        || edge.Owner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } original
+                        || !owners.TryGetValue(original.Name, out var selectedOwner)
+                        || selectedOwner.Type.Kind.OrDefault() != "interface") continue;
+                    // A later erasure may have changed this interface's type
+                    // arguments. Close the selected token on the surviving edge,
+                    // never introduce the pre-erasure application on the class.
+                    var application = SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value],
+                        definitions, refs, [original], original.Name, null).Single();
+                    var selected = selectedOwner.Type.Methods.OrEmpty().SingleOrDefault(candidate =>
+                        ReferenceEquals(candidate.LocalMethodDefinition, identity))
+                        ?? throw new InvalidOperationException($"bir2cir: local interface slot '{application.Name}.{edge.Member.Value}' lost its selected MethodDef");
+                    var arguments = SupertypeGraph.EffectiveArgs(application, TypeParameterFrame.Count(selectedOwner.Type))
+                        ?? throw new InvalidOperationException($"bir2cir: invalid owner frame for selected interface slot '{application.Name}.{edge.Member.Value}'");
+                    var frame = selected.TypeParams.OrEmpty();
+                    var openParameters = selected.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+                    TypeNode Close(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, arguments);
+                    var descriptor = new BirMethodImpl {
+                        LocalMethodDefinition = identity, Owner = application, Arity = frame.Length,
+                        Member = PhysicalName(selected), Params = openParameters.Select(Close).ToArray(),
+                        Ret = Close(selected.Ret.Value),
+                    };
+                    if (descriptor.Member.Value == PhysicalName(method) && SameParameters(descriptor, method)
+                        && Signature(descriptor.Ret.Value) == Signature(method.Ret.Value)) continue;
+                    if (owner.Methods.OrEmpty().SelectMany(body => body.ClrInterfaceImpls.OrEmpty()).Any(mapped =>
+                        ClrMemberResolution.SameSelectedMethodImplDeclaration(mapped, descriptor, refs, FindLocal)
+                        && BirTypeLowering.SamePhysicalSlotType(mapped.Owner.Value, application, slotTypes,
+                            returnPosition: false, compareSlotOwners: true))) continue;
+                    // Include the open signature: distinct MethodDefs can have
+                    // the same signature after closing the declaring interface.
+                    var key = DescriptorKey(descriptor) + "|" + DeclarationIdentityBinding.PhysicalSignature(
+                        frame.Length, openParameters, selected.Ret.Value, refs);
+                    BindSlot(file, owner, method, descriptor, isInterface: true, key, () => frame);
+                }
     }
 
     // Preserve the old compact metadata-leaf hash input without constructing a
