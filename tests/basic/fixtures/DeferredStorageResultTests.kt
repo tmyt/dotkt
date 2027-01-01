@@ -34,6 +34,18 @@ private class DeferredMethodStorageReader {
     }
 }
 
+private class DeferredLiftedStorageReader<T> {
+    fun keep(value: T, use: Boolean): Int {
+        val saved = value
+        val cell = DeferredNullableValue<T?>(null)
+        if (!use && cell.value == null) return 7
+        return saved.hashCode()
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+private fun <T> readDeferredLifted(raw: Any?): Int = DeferredLiftedStorageReader<T>().keep(raw as T, false)
+
 class DeferredStorageResultTests {
     @TestAttribute
     fun unusedNullPrimitiveResultKeepsObjectStorage() {
@@ -43,6 +55,7 @@ class DeferredStorageResultTests {
     @TestAttribute
     fun unusedWrongPrimitiveResultKeepsObjectStorage() {
         assertEquals(7, DeferredStorageReader(0).readWhenRequested(false, "not an Int"))
+        assertEquals(7, readDeferredLifted<Int>("not an Int"))
     }
 
     @TestAttribute

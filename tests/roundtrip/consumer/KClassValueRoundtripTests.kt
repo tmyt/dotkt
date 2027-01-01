@@ -24,6 +24,7 @@ import roundtrip.kclassvalues.ClassLookup
 import roundtrip.kclassvalues.AllocatingLookup
 import roundtrip.kclassvalues.ImportedToken
 import roundtrip.kclassvalues.capturedName
+import GenericValueInterop.ClrLookup
 import GenericValueInterop.ObservedClassLookup
 
 private class ManualToken<Noise, Value : Any>(value: Noise) : ImportedToken<Noise, Value>(value)
@@ -136,6 +137,7 @@ class KClassValueRoundtripTests {
         assertTrue(matches<KClass<*>>(value))
         assertTrue(matches<KClassifier>(value))
         assertEquals(false, matches<KClass<*>>("other"))
+        assertTrue(ClrLookup.Verify())
         val implementation = ObservedClassLookup()
         val lookup: ClassLookup = implementation
         val custom = ManualToken<Int, String>(42)

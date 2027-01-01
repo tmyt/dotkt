@@ -184,10 +184,11 @@ sealed partial class ClrGenericScalarFacades
                 && method.TypeParams.OrEmpty().Length > 0 && RoundtripMetadata.SelectedOverrideIds(method) is { Length: > 0 } lineage)
             {
                 var types = method.Params.OrEmpty().Select(p => p.Type.Value).Append(method.Ret.Value).ToArray();
-                if (types.All(Scalar) && types.Any(t => t is TypeNode.Tv))
+                var inheritedArray = OpenVectorSignature(types);
+                if (inheritedArray || types.All(Scalar) && types.Any(t => t is TypeNode.Tv))
                     sources.Add(DeclarationIdentityBinding.InheritedProjectionId(owner.Name, lineage),
                         new(method.TypeParams.Value.Length, types[..^1].Select(VariableSlot).ToArray(),
-                            VariableSlot(types[^1]), [], false, Inherited: true));
+                            VariableSlot(types[^1]), [], false, Inherited: true, OpenArray: inheritedArray));
                 continue;
             }
             bool suspendInput = method.Mods.OrDefault()?.Suspend.OrDefault() == true;
@@ -243,7 +244,7 @@ sealed partial class ClrGenericScalarFacades
             // its component proof. Admit the family before lowering; Create
             // checks each physical slot before publishing a second entry.
             var openArray = reified.Length == 0 && !method.CompanionReceiver.HasValue
-                && slots.Any(OpenVector) && !slots.Any(slot => ClrMemberResolution.FunctionTypeOf(slot) != null);
+                && OpenVectorSignature(slots);
             if (!openArray && reified.Length == 0 && nominalInputs == null && nativeSignature == null
                 && (!slots.All(Scalar) || VirtualSlot(method) && !slots.Any(slot => slot is TypeNode.Tv))) continue;
             sources.Add(id, new(parameters.Length, signature.Parameters.Select(VariableSlot).ToArray(),
@@ -253,8 +254,11 @@ sealed partial class ClrGenericScalarFacades
         }
     }
 
-    static bool OpenVector(TypeNode type) => WithoutNominalNullability(type) is
-        TypeNode.Array { Rank: 1, SzArray: true, Elem: TypeNode.Tv { Scope: "method" } or TypeNode.Nullable { Of: TypeNode.Tv { Scope: "method" } } };
+    static bool OpenVectorSignature(TypeNode[] slots) =>
+        slots.Any(type => WithoutNominalNullability(type) is TypeNode.Array { Rank: 1, SzArray: true } array
+            && WithoutNominalNullability(array.Elem is TypeNode.Projection projected ? projected.Of : array.Elem)
+                is TypeNode.Tv { Scope: "method" })
+        && !slots.Any(slot => ClrMemberResolution.FunctionTypeOf(slot) != null);
 
     static TypeNode.Tv VariableSlot(TypeNode type) => type as TypeNode.Tv;
 
@@ -617,8 +621,11 @@ sealed partial class ClrGenericScalarFacades
         }
 
         static TypeNode Variable(int index) => new TypeNode.Tv("method", index);
-        TypeNode SurfaceVariable(TypeNode.Tv slot) => ownerProof != null && slot.Scope == "type"
-            ? new TypeNode.Tv("type", slot.I) : Variable(slot.I);
+        // Owner and method variables have independent coordinates. Closing a
+        // method cannot rebind an occurrence of its declaring type's binder.
+        TypeNode SurfaceVariable(TypeNode.Tv slot) => slot.Scope == "type"
+            ? new TypeNode.Tv("type", NullableRepresentationViews.TypeFacts((BirGraphValue)owner.Type)?.NullableFrame?.SourcePosition(slot.I) ?? slot.I)
+            : Variable(slot.I);
         var arguments = Enumerable.Range(0, frame.PhysicalArity).Select(i => Variable(frame.PhysicalSlot(i).SourceIndex)).ToArray();
         TypeNode InFacade(TypeNode type) => FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(type, [], arguments);
 
