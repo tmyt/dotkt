@@ -1,2 +1,5 @@
+visibility=internal:text
 dispatch=5905
 generic=19
+shared=null/second
+resumed=42

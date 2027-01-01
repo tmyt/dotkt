@@ -238,8 +238,24 @@ If the build reports `DOTKTSDK003` or `DOTKTSDK004`, align the SDK pins, remove
 conflicting overrides or direct references, and restore. Do not pin the
 runtime to an exact version in a library package: its dependency is a minimum.
 
-Cross-target use within one DotKt SDK release does not imply binary
-compatibility across DotKt releases. Kotlin consumers need the compiler metadata
-in the library DLL, including metadata for inline functions and default
-arguments. Use the same DotKt SDK release for Kotlin producers and consumers;
-rebuild and repack your Kotlin libraries when changing SDK releases.
+## Binary compatibility
+
+**Before 0.10.0 stable**, including its previews, use the same SDK for Kotlin
+libraries and their consumers. When upgrading, rebuild and repack those libraries,
+then rebuild their Kotlin and .NET consumers. This includes the move to the first
+stable baseline.
+
+**Starting with the planned 0.10.0 stable baseline**, upgrading the SDK alone
+must not force a rebuild of managed libraries produced by a stable SDK on or
+after that baseline. Preview builds do not establish a baseline. A newer SDK
+must be able to import the original DLLs, including inline functions and
+default arguments. Existing Kotlin and .NET clients must run with a compatible
+newer runtime. Rebuilding the same library with a newer SDK must also preserve
+already compiled callers, subclasses and interface implementations. Keep the
+published Kotlin metadata in the library, including its reference DLL if you
+ship one.
+
+This is a backward guarantee: a newer library may require a newer SDK or
+runtime. It does not make incompatible changes to your own public API safe.
+Build intermediates and compiler plugins are outside the
+[published binary contract](../design-binary-compatibility.md#the-promise).

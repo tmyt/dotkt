@@ -83,8 +83,8 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-      # Capture consumers with the exact packages being published. Verification
-      # on PRs exercises old pins; this step creates the immutable new side.
+      # Replay pinned clients against the exact packages being published
+      # before capturing the new stable writer. Previews do neither.
       - name: Capture stable ABI fixtures
         id: baseline
         env:

@@ -92,7 +92,7 @@ calling convention. See
 [owner-dependent suspend families](design-projected-generic-constraints.md#owner-dependent-suspend-families)
 for the representation split.
 
-## Internal contract
+## Kotlin calling contract
 
 Kotlin-to-Kotlin suspend calls use a cold continuation-based entry point conceptually shaped as:
 
@@ -108,6 +108,10 @@ implementation of a suspend core, the continuation entry awaits that
 implementation's Task with the original Kotlin completion.
 
 At a CLR export boundary, DotKt creates a root continuation backed by `TaskCompletionSource<T>` and connects the cold entry point to the public task. This preserves Kotlin coroutine composition internally while presenting a conventional .NET API.
+
+When a separately compiled caller uses the cold entry, its callable signature
+and completion protocol are part of the [published ABI](design-binary-compatibility.md#the-promise)
+from 0.10.0 stable, even though a C# caller normally uses the task entry.
 
 ## Awaiting .NET awaitables from Kotlin
 
@@ -135,6 +139,6 @@ immediately. Otherwise it registers the continuation with `OnCompleted` and call
 
 ## Non-contractual details
 
-State-machine class names, generated helper names, `TaskCompletionSource` allocation strategy, and synchronous fast-path optimizations are implementation details. They may change without changing the ABI above.
+Private state-machine class names, private helper names, `TaskCompletionSource` allocation strategy, and synchronous fast-path optimizations are implementation details. They may change without changing the ABI above.
 
 Known bugs and unsupported shapes belong in [GitHub Issues](https://github.com/tmyt/dotkt/issues), not in this contract.
