@@ -389,9 +389,9 @@ one row when they coincide. Otherwise:
 2. In `bir2cir`, project the .NET surface recursively, including types reached
    through properties, delegates, events, bases, arrays and tasks. Preserve
    fixed imported CLR slots. Allocate the public name (including `@ClrName`)
-   and the C# overload key first: no overload by return type, nullable
-   annotation, generic constraints or modopts alone. Give a distinct compiler
-   entry a separate generated identity, not an extra competing overload.
+   and the C# overload key first: return type, nullable annotations, generic
+   constraints and custom modifiers are not C# overload keys. Give a distinct
+   compiler entry a separate generated identity, not an extra competing overload.
 3. Emit adapters against selected definitions and explicit substitutions.
    Neither look up a method by name nor reconstruct meaning by undoing a
    mangling rule. Give reference and implementation images the same contracts.
@@ -812,9 +812,38 @@ must not retrofit modifiers to an old family. Inherit exact existing modifiers
 on overrides. For indistinguishable or constrained CLR slots, require explicit
 distinct linkage or retain an explicit forwarding entry; a stable library check
 must reject displacement. Do not globally mangle ordinary lossless methods.
+An overload discriminator identifies its open declaration, including the scope
+and position of generic binders. It need not instantiate another generic type:
+the selected owner and method carry their own arguments and constraints.
+An override inherits the selected slot's modifiers. Where a nearer declaration
+already overrides the same physical class slot, do not separately implement
+the ancestor. Independent interface and new virtual slots remain distinct.
 Treat physical facade/namespace moves (including moving a declaration to a
 different file facade) as changes requiring preserved old owners/forwarders.
 File order, absolute paths and unrelated private siblings cannot be inputs.
+
+Two *authored* Kotlin overloads can have the same C# key. Keep the binary
+entry of each existing declaration even when new C# source would be
+ambiguous. Allocate a discriminator on the open declaration for a lost
+type argument list or a classifier erased to object. Include object itself:
+leaving it unmodified would give it precedence over other erased inputs.
+For a generic method with an argument carrying a method variable, put one
+discriminator for the entire bound vector (even an empty one) on the first
+such argument. Distinguish indirect constraints without letting the number
+of bounds choose an overload.
+
+An override inherits the selected class slot, even if it is unmodified.
+Implementing an interface must not replace the class's own binary entry:
+map the selected interface slot separately when the signatures differ.
+Neither discriminator asks the caller for an extra argument. On nonvirtual
+scalar projections, distinct CLR constraints can filter applicability: a
+caller satisfying only one bound can still call that ordinary generic
+method. Do not use modifier counts to break a tie between applicable views.
+If a call matches both, or two erased inputs expose the same CLR value
+type, use distinct `@ClrName`s on methods to offer both operations by name.
+For constructors use named factories when both must be source-callable.
+The ability to recompile an unchanged call after adding an ambiguous
+overload is not a binary compatibility guarantee.
 
 Eliminate references from consumer IL to numbered capture cells and access
 relays. Make self-contained splice-local helpers consumer-owned; when lexical

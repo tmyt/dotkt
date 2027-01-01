@@ -147,6 +147,19 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
         if (dimensions != null) foreach (var dimension in dimensions) writer.Write(dimension);
     }
 
+    // Signature markers are external CLR references too. Use the same scoped
+    // type grammar as the callable, never a BIR serializer or display string.
+    internal static string SignatureTypeKey(TypeNode type)
+    {
+        using var bytes = new MemoryStream();
+        using var writer = new BinaryWriter(bytes);
+        writer.Write("dotkt-signature-type");
+        writer.Write((byte)1);
+        WriteType(writer, type);
+        writer.Flush();
+        return Convert.ToHexString(SHA256.HashData(bytes.GetBuffer().AsSpan(0, (int)bytes.Length)));
+    }
+
     static void WriteType(BinaryWriter writer, TypeNode type)
     {
         switch (type)

@@ -45,7 +45,7 @@ internal static class NumberMetadataInspector
         var physical = md.GetBlobReader(value.Signature);
         Require(!physical.ReadSignatureHeader().IsGeneric && physical.ReadCompressedInteger() == 1
             && physical.ReadSignatureTypeCode() == SignatureTypeCode.Int32
-            && physical.ReadSignatureTypeCode() == SignatureTypeCode.Object && physical.RemainingBytes == 0,
+            && physical.ReadValueCode(md) == SignatureTypeCode.Object && physical.RemainingBytes == 0,
             "Number parameter does not use the native boxing ABI");
         foreach (var type in md.TypeDefinitions.Select(md.GetTypeDefinition))
             foreach (var parameter in type.GetGenericParameters().Select(md.GetGenericParameter))

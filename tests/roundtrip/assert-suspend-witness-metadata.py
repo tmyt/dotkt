@@ -51,7 +51,9 @@ def declarations(owner):
 for method, owner, projected in declarations(document):
     for identity in callable_records(method):
         if projected or method.get("generated"):
-            assert set(identity) <= {"id", "name"}, "A generated entry must not publish a second source signature"
+            # A generated entry may describe its CLR signature allocation,
+            # but cannot publish its own Kotlin signature or witness binders.
+            assert set(identity) <= {"id", "name", "signatureAllocation"}, (method["name"], identity)
             continue
         name = identity.get("name", method["name"])
         if name not in expected:

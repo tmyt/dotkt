@@ -806,7 +806,7 @@ sealed class Pipeline
         // the explicit opaque-carrier binder still owns classifier binding.
         foreach (var source in captured) LocalCallableOwnership.AnchorShared(source);
         InlineBirStash.Reset();
-        InlineBirStash.Stash(captured, origins?.TracksInlineBodies == true);
+        InlineBirStash.Stash(captured, refs, origins?.TracksInlineBodies == true);
         var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
@@ -1486,8 +1486,9 @@ sealed class Pipeline
             NullableGenericOverloadCollision.Check(captured[index], OutputNameFor(inputsWithSources[index].Path));
         var names = new DeclarationIdentityBinding.PhysicalNamePlan(declarationCollisionSources, refs);
         var declarationSignatures = DeclarationSignatureIdentity.Plan(declarationCollisionSources, refs, names);
-        DeclarationSignatureIdentity.ApplyAll(declarationCollisionSources, declarationSignatures, (_, _) => { });
-        DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes);
+        DeclarationSignatureIdentity.ApplyAll(declarationCollisionSources, declarationSignatures, (_, _) => { }, refs);
+        DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes, refs,
+            suspendTransitions.PublishMethods, isValueFqn);
         var collisionDisplacements = new Dictionary<string, string>(StringComparer.Ordinal);
         var declarationPhysicalNames = names.Complete(out var declarationSemanticCarrierIds, collisionDisplacements);
         // A hidden Kotlin implementation can share an implicit CLI slot. Inform

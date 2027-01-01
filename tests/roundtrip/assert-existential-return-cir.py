@@ -2,9 +2,11 @@
 """Assert exact referenced existential result projection, including star-dependent nested carriers."""
 
 import json
+from pathlib import Path
 import re
 import sys
-from carrier_inspection import slot_payloads
+from carrier_inspection import fixture_member_ref, slot_payloads
+from cir_operands import signature_value_type
 from projected_array_inspection import storage_accesses
 
 
@@ -42,6 +44,14 @@ def imported_type(name):
     return {"t": "fqn", "name": name, "assembly": "RoundtripProducer"}
 
 
+def static_reference(method):
+    reference = fixture_member_ref(Path(sys.argv[4]).parent.parent / "RoundtripProducer.dll",
+                                   producer["fileClass"], method, sys.argv[3])
+    if reference["returnType"] == {"t": "fqn", "name": "System.Void"}:
+        reference["returnType"] = {"t": "fqn", "name": "void"}
+    return reference
+
+
 def link_owner(reference):
     return {**reference["declaringType"], "assembly": reference["assembly"]} if reference else None
 
@@ -65,15 +75,21 @@ for owner, carrier in (("starprojection.ReferencedUseSiteBoundHolder`1", "starpr
         parameter, = reference["parameterTypes"]
         assert parameter["m"]["assembly"] == "RoundtripProducer"
         assert parameter["of"] == {"t": "fqn", "name": "System.Object"}
+        declaration, = (item for item in producer["types"] if item["name"] == owner.removesuffix("`1"))
+        authored, = (item for item in declaration["ctors"] if item.get("definitionKey"))
+        declared, = (slot["type"] for slot in authored["params"])
+        assert declared["t"] == "mod" and declared["req"] is True
+        assert declared["of"] in ({"t": "fqn", "name": "object"}, {"t": "fqn", "name": "System.Object"})
+        assert parameter["m"] == {**declared["m"], "assembly": "RoundtripProducer"}
     else:
         assert construction["type"] == expected
         declaration = next(item for item in root["types"] if item["name"] == owner)
         constructor = declaration["ctors"][construction["localCtorIndex"]]
         parameter = constructor["params"][0]["type"]
         assert parameter["of"] == {"t": "fqn", "name": "object"}
-        assert construction["argTypes"] == [{**parameter, "m": {**parameter["m"], "args": [argument]}}]
+        assert construction["argTypes"] == [parameter]
     assert parameter["t"] == "mod" and parameter["req"] is True
-    assert parameter["m"]["args"] == [{"t": "tv", "scope": "type", "i": 0}]
+    assert parameter["m"]["t"] == "fqn" and "args" not in parameter["m"]
 
 if any(node.get("_existentialResultProjection") is not None for node in objects(root)):
     raise SystemExit("CIR: unconsumed existential-result projection fact")
@@ -363,9 +379,9 @@ def assert_referenced_variant_array(stem, carrier_name, minimum_ops):
         calls[new_name].get("ret") != carrier
         or calls[new_name].get("memberRef", {}).get("returnType") != carrier
         or calls[new_name].get("memberRef", {}).get("assembly") != "RoundtripProducer"
-        or calls[write_name].get("sig") != [carrier]
-        or calls[write_name].get("memberRef", {}).get("parameterTypes") != [carrier]
-        or calls[write_name].get("memberRef", {}).get("assembly") != "RoundtripProducer"
+        or list(map(signature_value_type, calls[write_name]["sig"])) != [carrier]
+        or calls[write_name]["memberRef"]["parameterTypes"] != calls[write_name]["sig"]
+        or calls[write_name]["memberRef"] != static_reference(write_name)
     ):
         raise SystemExit(
             f"referenced {stem} signatures did not use one physical carrier: {calls!r}"
@@ -456,8 +472,9 @@ if set(variant_static_calls) != {
 read_call = variant_static_calls["readReferencedCovariantClass"]
 new_call = variant_static_calls["newReferencedCovariantClassAsAny"]
 if (
-    read_call.get("sig") != [referenced_covariant_carrier]
-    or read_call.get("memberRef", {}).get("parameterTypes") != [referenced_covariant_carrier]
+    list(map(signature_value_type, read_call["sig"])) != [referenced_covariant_carrier]
+    or read_call["memberRef"]["parameterTypes"] != read_call["sig"]
+    or read_call["memberRef"] != static_reference("readReferencedCovariantClass")
     or new_call.get("ret") != referenced_covariant_carrier
     or new_call.get("memberRef", {}).get("returnType") != referenced_covariant_carrier
 ):

@@ -1,7 +1,8 @@
 # Actual source constructor selection from ReferenceBase(ArrayList(values)). The source
-# Collection<E> slot is erased to kotlin.Any in the metadata image. Preserve that exact
-# MethodDef and all three current physical owner arguments, not native List's single T.
-?any(.[] | .types[]? | select(.name == "ReferenceDerived") | .ctors[]?; ir_matches({"params":[{"name":"values","type":{"t":"fqn","name":"kotlin.Any"}}],"baseArgs":[{"k":"new","type":{"t":"fqn","name":"kotlin.collections.ArrayList`3","args":[{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"}]},"args":[ir_arg(0)],"memberRef":{"kind":"ctor","assembly":"DotKt.Private.Stdlib","declaringType":{"t":"fqn","name":"kotlin.collections.ArrayList`3","args":[{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"}]},"name":".ctor","genericArity":0,"returnType":{"t":"fqn","name":"void"},"callingConvention":"instance","parameterTypes":[{"t":"fqn","name":"kotlin.Any"}]}}]}))
+# The caller's Collection<Int> formal is distinguished on its kotlin.Any
+# value slot. Keep the selected ArrayList constructor's own exact signature
+# and all three owner arguments, not native List's single T.
+?any(.[] | .types[]? | select(.name == "ReferenceDerived") | .ctors[]?; {"t":"fqn","name":"kotlin.Any"} as $any | {"t":"fqn","name":"kotlin.Int"} as $int | {"t":"fqn","name":"kotlin.collections.ArrayList`3","args":[$int,$int,$int]} as $owner | ir_matches({"params":[{"name":"values","type":{"t":"mod","req":false,"m":{"t":"fqn"},"of":$any}}],"baseArgs":[{"k":"new","type":$owner,"args":[ir_arg(0)],"memberRef":{"kind":"ctor","assembly":"DotKt.Private.Stdlib","declaringType":$owner,"name":".ctor","genericArity":0,"returnType":{"t":"fqn","name":"void"},"callingConvention":"instance","parameterTypes":[$any]}}]}))
 -"constructorDeclarationId"
 -"delegationDeclarationId"
 -"memberSignature"

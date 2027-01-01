@@ -78,7 +78,7 @@ internal static class RepresentationTypeMetadataInspector
                 for (var slot = 0; slot < 2; slot++)
                 {
                     if (name == "echoRepresentation")
-                        Require(signature.ReadSignatureTypeCode() == SignatureTypeCode.Object,
+                        Require(signature.ReadValueCode(metadata) == SignatureTypeCode.Object,
                             "logical text must preserve the original reference");
                     else
                         Require(signature.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle

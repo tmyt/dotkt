@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import fixture_contracts, member_payloads_in_owners
-from cir_operands import operand
+from carrier_inspection import fixture_contracts, fixture_member_ref, member_payloads_in_owners
+from cir_operands import operand, signature_value_type
 
 
 def objects(node):
@@ -19,8 +19,8 @@ def objects(node):
             yield from objects(child)
 
 
-if len(sys.argv) != 3:
-    raise SystemExit("usage: assert-owner-constrained-suspend-cir.py <cir.json> <metadata-inspector.dll>")
+if len(sys.argv) != 4:
+    raise SystemExit("usage: assert-owner-constrained-suspend-cir.py <cir.json> <metadata-inspector.dll> <runtime-stdlib.dll>")
 
 with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
@@ -63,7 +63,7 @@ for owner_name, source_bound in (
 owner = types["OwnerSuspendSink"]
 task = source_task(owner, "render")
 cold = generated_from(owner, task, "Continuation")
-assert len(cold["typeParams"]) == 2 and cold["params"][0]["type"] == {"t": "fqn", "name": "object"}, cold
+assert len(cold["typeParams"]) == 2 and signature_value_type(cold["params"][0]["type"]) == {"t": "fqn", "name": "object"}, cold
 
 
 def method_arg(index):
@@ -85,6 +85,8 @@ assert forward["typeArgs"] == [nominal, storage, nominal, obj, nominal, nominal,
 forwarded = [operand(cold["body"], forward, arg) for arg in forward["args"]]
 assert forwarded == [{"k": "local", "operand": {"kind": "argument", "index": i}}
                      for i, _ in enumerate(cold["params"])]
+assert forward["method"] == projected_cold["name"]
+assert forward.get("calleeParams", forward["sig"]) == [param["type"] for param in projected_cold["params"]]
 
 # The projected cold slot's direct path invokes the original body in the same
 # frame. Follow its MethodDef operand; the base and state names are incidental.
@@ -101,7 +103,9 @@ assert [operand(branch["body"], direct, arg) for arg in direct["args"]] == forwa
 initial, = [n for n in objects(base_body["body"])
             if n.get("k") == "callInstance" and n["method"] == "invokeSuspendInitial"]
 base = "kotlin.coroutines.clr.internal.BaseContinuationImpl"
-assert initial["memberRef"] == {
+selected = initial["memberRef"]
+assert selected == fixture_member_ref(sys.argv[3], base, "invokeSuspendInitial", inspector=sys.argv[2])
+assert {**selected, "parameterTypes": [signature_value_type(slot) for slot in selected["parameterTypes"]]} == {
     "kind": "method", "assembly": "DotKt.Stdlib", "declaringType": {"t": "fqn", "name": base},
     "name": "invokeSuspendInitial", "genericArity": 0, "callingConvention": "instance",
     "parameterTypes": [obj], "returnType": obj,
