@@ -70,6 +70,10 @@ static partial class DeclarationIdentityBinding
         var reverse = AllocatePhysicalNames(new[] { collisions }, out _);
         Require(forward["left"] != forward["right"] && forward.All(p => reverse[p.Key] == p.Value),
             "equal signatures must remain distinct independently of declaration order");
+        collisions.Methods.Value.Single(m => m.DeclarationId.Value == "left").Vis = "private";
+        var published = AllocatePhysicalNames(new[] { collisions }, out _);
+        Require(published["right"] == "read" && published["left"] != "read",
+            "a private sibling displaced the public name when signatures were indistinguishable");
         // The kotlin.Any override owns its System.Object slot spelling; an interface member of the same CLR
         // signature is the one displaced, whatever order the identities sort in.
         static BirFunctionDeclaration Returning(BirFunctionDeclaration method, string type) => method with { Ret = new TypeNode.Fqn(type) };
