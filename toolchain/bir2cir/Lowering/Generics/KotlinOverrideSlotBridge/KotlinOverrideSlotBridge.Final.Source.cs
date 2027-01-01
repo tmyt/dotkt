@@ -434,8 +434,11 @@ static partial class KotlinOverrideSlotBridge
             if (!slot.IsInterface)
             {
                 string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)));
+                // This groups candidates for the selected override-lineage proof, not
+                // MethodImpl signatures. A local override can still be waiting for
+                // the modifiers already present on its imported base declaration.
                 var shape = slot.DescriptorMember + "`" + implementation.Arity + "("
-                    + string.Join(",",(slot.Signature ?? slot.Parameters).Select(Key)) + ")->" + Key(slot.Return)
+                    + string.Join(",",slot.Parameters.Select(Key)) + ")->" + Key(slot.Return)
                     + MethodTypeParameterShapeKey(typeParameters,ownArguments,
                         type => BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)))
                     + (slot.UnitValueReturn ? "[value-return]" : "");
@@ -501,6 +504,13 @@ static partial class KotlinOverrideSlotBridge
             if (!needsSignature && definition.Kind == "class" && selectedBody == null && implementation.Source is { } body)
             {
                 var native = IsNativeSlotOwner(slot.DescriptorSpec, defs, refs);
+                // A Kotlin override can select a native MethodDef through an
+                // explicit alias, without a native key on the original edge.
+                // Reserve the direct implementation's signature just as for
+                // a native override; additional MethodImpls do not own it.
+                if (slot.NativeInterfaceMethod != null && slot.SelectedReferenceOverride?.Row != null
+                    && slot.AuthoredOwner is { } authoredOwner && refs.IsAliasedOwner(authoredOwner))
+                    body.HasNativeOverrideSlot = true;
                 // Name/signature reuse can cease after allocation. Keep the
                 // actual local MethodDef even for an inherited interface slot
                 // or a Kotlin alias emitted only in the reference image.
