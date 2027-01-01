@@ -3,8 +3,8 @@
 Run `bash tests/packaged-sdk/abi-baseline/run.sh FEED VERSION WORK [PREVIOUS_DIR ...]`
 with a local pack feed, the SDK package version, and a fresh work directory.
 The build requires the .NET 8 and .NET 10 target packs and runtimes and uses
-the same Kotlin and C# source for both targets. Each executable runs on its
-target runtime family, allowing patch updates but not cross-family roll-forward.
+the same Kotlin and C# source for both targets. Same-family checks allow patch
+updates but not automatic cross-family roll-forward.
 
 `WORK/current/{net8.0,net10.0}` contains the two libraries and their reference
 DLLs, both compiled clients, the selected runtime DLL and runtime configs, and
@@ -21,6 +21,14 @@ They must receive producer reference and runtime assets through that package
 dependency. The plain C# app also receives the stdlib transitively without
 receiving the SDK or Toolchain. Kotlin exercises the producer call hidden in
 the middle's imported inline body and default argument.
+
+Both clients pass a nullable string array and a callback across the middle
+and producer. They require the same array back, ordered calls, and visibility
+of the first write during the second callback. The Kotlin client also uses
+a type alias and selects the public overload despite a more specific
+`@PublishedApi internal` overload that the C# client calls directly.
+Both clients also suspend inside the producer, then resume across both
+library boundaries, using a Kotlin continuation or an incomplete CLR task.
 
 For each previous snapshot, fresh Kotlin and C# clients build from that
 snapshot's sources using its frozen `AbiMiddle` package. NuGet restores the
@@ -47,7 +55,13 @@ private compiler assembly or link map from the old SDK in the snapshot.
 
 The replay check keeps both client binaries frozen and replaces the stdlib,
 then the producer, then the middle. A self-check runs only the final
-combination because all three graphs are identical.
+same-family combination because all three graphs are identical. A separate
+replay runs the unchanged .NET 8 clients on .NET 10 using the candidate's
+existing .NET 10 runtime configs: first with the frozen .NET 8 libraries and
+the candidate .NET 10 stdlib, then replacing the producer and finally the middle.
+This runs for every .NET 8 cohort, including the candidate's own before V1.
+It checks runtime substitution on the higher family, not NuGet selection of
+.NET 10 assets for a .NET 8 target.
 
 For each snapshot, the frozen `Driver.kt` is compiled against the candidate
 libraries and the snapshot's original C# client assembly. It runs with that
@@ -55,3 +69,10 @@ same C# assembly and the candidate producer, middle, and stdlib. The frozen
 C# derived class and interface implementer exercise virtual, interface, and
 routed dispatch against the snapshot's expected output. The driver binary is
 not archived; neither check rebuilds the frozen libraries or clients.
+
+The packaged SDK compiler shard also runs strict ILVerify once on the two
+reference images, the two implementations and both clients in each family.
+For stable releases starting at 0.10.0, `abi-baseline.py --release` replays the required
+pins and compares the exact tagged pack before capturing its new archive.
+Preview tags check that all required pins are present but leave replay to
+Verify. They do not capture an archive.

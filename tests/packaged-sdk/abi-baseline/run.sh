@@ -46,6 +46,17 @@ compare_output() {
     diff -u "$expected" "$output"
 }
 
+replay_clients() {
+    local replay="$1" frozen="$2" producer="$3" middle="$4" stdlib="$5" phase="$6"
+    local config="${7:-$frozen}"
+    mkdir "$replay"
+    cp "$frozen/"{AbiKotlinClient.dll,AbiClrClient.dll} \
+        "$config/"{AbiKotlinClient.runtimeconfig.json,AbiClrClient.runtimeconfig.json} \
+        "$producer/AbiProducer.dll" "$middle/AbiMiddle.dll" "$stdlib/DotKt.Stdlib.dll" "$replay/"
+    compare_output "$replay" AbiKotlinClient "$frozen/expected/kotlin.txt" "$phase"
+    compare_output "$replay" AbiClrClient "$frozen/expected/csharp.txt" "$phase"
+}
+
 # Build the two libraries once through the middle's project reference; clients
 # consume only the resulting packages, not this source graph.
 build projects/middle/AbiMiddle.ktproj
@@ -190,17 +201,14 @@ for tfm in net8.0 net10.0; do
         # then the middle. Every invocation gets a separate process.
         phases=(middle)
         [[ "$frozen" == "$images" ]] || phases=(stdlib producer middle)
+        mkdir -p "$work/replay/$i/$tfm"
         for phase in "${phases[@]}"; do
             replay="$work/replay/$i/$tfm/$phase"
-            mkdir -p "$replay"
-            cp "$frozen/"{AbiKotlinClient.dll,AbiKotlinClient.runtimeconfig.json,AbiClrClient.dll,AbiClrClient.runtimeconfig.json} "$replay/"
             producer="$images"
             [[ "$phase" != stdlib ]] || producer="$frozen"
             middle="$frozen"
             [[ "$phase" != middle ]] || middle="$images"
-            cp "$producer/AbiProducer.dll" "$middle/AbiMiddle.dll" "$images/DotKt.Stdlib.dll" "$replay/"
-            compare_output "$replay" AbiKotlinClient "$frozen/expected/kotlin.txt" "replay-$phase-$i"
-            compare_output "$replay" AbiClrClient "$frozen/expected/csharp.txt" "replay-$phase-$i"
+            replay_clients "$replay" "$frozen" "$producer" "$middle" "$images" "replay-$phase-$i"
             if [[ "$phase" == middle ]]; then
                 # Recompile this cohort's calls against the candidate A/B
                 # packages and the original, byte-for-byte C# implementer.
@@ -218,6 +226,22 @@ for tfm in net8.0 net10.0; do
             fi
         done
     done
+done
+
+# Use the exact net8.0 client binaries on the .NET 10 runner, first retaining
+# both net8.0 libraries and then substituting one library at a time.
+# Run this for the candidate's own cohort as well as every pinned net8.0 cohort.
+tfm=net8.0
+higher="$current/net10.0"
+for i in "${!previous[@]}"; do
+    frozen="${previous[i]}/$tfm"
+    [[ -d "$frozen" ]] || continue
+    cross="$work/replay/$i/${tfm}-to-net10.0"
+    mkdir -p "$cross"
+    echo "ABI replay: $frozen on net10.0 (stdlib, producer, middle)"
+    replay_clients "$cross/stdlib" "$frozen" "$frozen" "$frozen" "$higher" "replay-net10.0-stdlib-$i" "$higher"
+    replay_clients "$cross/producer" "$frozen" "$higher" "$frozen" "$higher" "replay-net10.0-producer-$i" "$higher"
+    replay_clients "$cross/libraries" "$frozen" "$higher" "$higher" "$higher" "replay-net10.0-libraries-$i" "$higher"
 done
 
 for i in "${!previous[@]}"; do
