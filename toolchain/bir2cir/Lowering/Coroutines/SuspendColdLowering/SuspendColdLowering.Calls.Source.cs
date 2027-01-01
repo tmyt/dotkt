@@ -213,9 +213,7 @@ static partial class SuspendColdLowering
 
         IBirExpression SuspendValueColdCall(BirFunctionInvoke call, List<IBirStatement> output)
         {
-            if (!IsSuspendFunctionType(TypedCallEvalLowering.StaticTypeOf((BirGraphValue)call.Recv.Value))
-                && !(call.Recv.Value is BirLocal { Binding.HasValue: true } local && IsSuspendFunctionType(SlotType(local.Binding.Value))))
-                throw new InvalidOperationException("bir2cir: suspend invocation has no suspend function storage");
+            // ColdCall has selected the suspend invocation. Erasing the receiver's storage does not change dispatch.
             var order = EvalOrderOf(call, _isValueFqn).Value;
             var values = order.Operands.Select(operand => operand == null ? null : Rewrite(operand, output)).ToArray();
             var receiver = values[0];

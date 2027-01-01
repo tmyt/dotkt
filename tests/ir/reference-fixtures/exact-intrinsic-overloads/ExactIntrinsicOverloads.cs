@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 
 [assembly: AssemblyMetadata("DotKt.Compiler", "metadata-v1")]
+[assembly: AssemblyMetadata("DotKt.Abi", "1")]
 
 namespace DotKt.Runtime.CompilerServices
 {

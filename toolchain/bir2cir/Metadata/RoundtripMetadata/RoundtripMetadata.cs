@@ -5,6 +5,7 @@ using System.Linq;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 // kotc owns the FIR source graph. bir2cir binds its definition operands,
 // records only remaining ABI decisions and authors concrete CIR attributes.
@@ -26,21 +27,22 @@ static partial class RoundtripMetadata
     internal const string RuntimeCompanionAttribute = CompilerCarrierCatalog.CompanionInstance;
     internal const string RuntimeAliasedCompanionAttribute = CompilerCarrierCatalog.AliasedCompanionInstance;
     const string AKBasicEnumOrdinal = CompilerCarrierCatalog.BasicEnumOrdinal;
-    internal static void PublishAssemblyOrigin(BirFileDeclaration file)
+    internal static void PublishAssemblyProfile(BirFileDeclaration file)
     {
-        if (!file.KotlinMetadata.HasValue) return;
         // Only a Kotlin producer publishes a Kotlin declaration surface. Direct CIR
         // (e.g. a CLR signature fixture) is not a DotKt library just because ilemit wrote it.
         var text = new TypeNode.Fqn("System.String");
-        file.AssemblyAttrs = Add(file.AssemblyAttrs, new BirAttribute {
-            Attr = new TypeNode.Fqn("System.Reflection.AssemblyMetadataAttribute"),
+        BirAttribute Metadata(string key, string value) => new() {
+            Attr = new TypeNode.Fqn(AssemblyAbiProfile.AttributeName),
             AttrExternal = true, AttrAssembly = "System.Runtime",
             ArgTypes = new TypeNode[] { text, text },
             Args = new IBirAttributeValue[] {
-                new BirAttributeLiteral { Type = text, Value = new BirLiteral.TextLiteral("DotKt.Compiler") },
-                new BirAttributeLiteral { Type = text, Value = new BirLiteral.TextLiteral("metadata-v1") },
+                new BirAttributeLiteral { Type = text, Value = new BirLiteral.TextLiteral(key) },
+                new BirAttributeLiteral { Type = text, Value = new BirLiteral.TextLiteral(value) },
             },
-        });
+        };
+        file.AssemblyAttrs = Add(file.AssemblyAttrs, Metadata(AssemblyAbiProfile.OriginKey, AssemblyAbiProfile.OriginValue));
+        file.AssemblyAttrs = Add(file.AssemblyAttrs, Metadata(AssemblyAbiProfile.ProfileKey, AssemblyAbiProfile.V1));
     }
 
     internal static void FreezeSourceDeclarations(BirFileDeclaration file)

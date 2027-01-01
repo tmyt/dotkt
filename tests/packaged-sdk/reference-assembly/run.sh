@@ -168,7 +168,27 @@ open class StarBase {
     fun <R : Comparable<Int>> label(value: R): String = "number"
 }
 class InvariantBox<T>(initial: T) : StarBase() {
-    private fun readPrivate(): T = value
+    private inner class Initialized<U>(n: Int) {
+        private val cell = Cell<U?>(System.Threading.Interlocked.Increment(kotlin.clr.byref(n)))
+        private val queue = System.Collections.Generic.Queue<T?>()
+        private val observed = n
+        fun verify() {
+            check(cell.n == 42 && observed == 42)
+            queue.Enqueue(null)
+            check(queue.Dequeue() == null)
+        }
+    }
+    private var storageInitializations = 0
+    private val unfilled: Array<T?>? = if (++storageInitializations == 1) null else null
+    private val retained = if (++storageInitializations == 2) System.Collections.Generic.Queue<T?>() else error("initialization order")
+    private inline fun inspect(item: Any? = unfilled, checkItem: (Any?) -> Boolean) = checkItem(item)
+    private fun readPrivate(): T {
+        check(storageInitializations == 2 && inspect { it == null })
+        Initialized<String>(41).verify()
+        retained.Enqueue(null)
+        check(retained.Dequeue() == null)
+        return value
+    }
     fun readPeer(other: InvariantBox<*>): Any? = other::readPrivate.invoke()
     fun scale(x: Int, @IntroducedAt("2") y: String = "S"): Int = x + y.length
     fun scale(x: Int, @IntroducedAt("3") y: Int = 0): Int = x + y
@@ -599,6 +619,10 @@ CheckImageKind(pe, args[0], executable: false);
 CheckImageKind(implementationPe, args[1], executable: false);
 CheckImageKind(executablePe, args[2], executable: true);
 CheckImageKind(executableReferencePe, args[3], executable: false);
+CheckDotKtAbiProfile(md, args[0]);
+CheckDotKtAbiProfile(implementationPe.GetMetadataReader(), args[1]);
+CheckDotKtAbiProfile(executablePe.GetMetadataReader(), args[2]);
+CheckDotKtAbiProfile(executableReferencePe.GetMetadataReader(), args[3]);
 CheckBoxConstructors(md, args[0]);
 CheckBoxConstructors(implementationPe.GetMetadataReader(), args[1]);
 if (SourceMetadata(pe) != SourceMetadata(implementationPe))
@@ -820,6 +844,28 @@ static void CheckImageKind(PEReader image, string path, bool executable)
         throw new Exception($"Unexpected PE image kind for {path}: {characteristics}, CLR entry point 0x{startup:x8}.");
 }
 
+#nullable enable
+static void CheckDotKtAbiProfile(MetadataReader reader, string path)
+{
+    var values = new List<string?>();
+    foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
+    {
+        var attribute = reader.GetCustomAttribute(handle);
+        if (attribute.Constructor.Kind != HandleKind.MemberReference) continue;
+        var ctor = reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor);
+        if (ctor.Parent.Kind != HandleKind.TypeReference) continue;
+        var type = reader.GetTypeReference((TypeReferenceHandle)ctor.Parent);
+        if (!reader.StringComparer.Equals(type.Namespace, "System.Reflection") ||
+            !reader.StringComparer.Equals(type.Name, "AssemblyMetadataAttribute")) continue;
+        var blob = reader.GetBlobReader(attribute.Value);
+        if (blob.ReadUInt16() == 1 && blob.ReadSerializedString() == "DotKt.Abi")
+            values.Add(blob.ReadSerializedString());
+    }
+    if (values is not ["1"])
+        throw new Exception($"Expected exactly one DotKt.Abi=1 descriptor in {path}.");
+}
+#nullable restore
+
 static string SourceMetadata(PEReader image)
 {
     var reader = image.GetMetadataReader();
@@ -927,10 +973,11 @@ cp "$impl" "$ws/replacement.dll"
 # must not change the public owner frame or add a second obligation.
 sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
         s/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
-# The replacement needs its own private access path on a peer with a
-# different T. Neither add an obligation to the public interface nor
-# renumber the published star.current() call in the existing consumer.
-sed -i '/^    private fun readPrivate(): T = value$/d;
+# The replacement reads new private storage through its private access path on
+# a peer with a different T. The inline default reads the nullable array;
+# the invariant values are actually constructed. All initializers must
+# run in order without changing the owner frame.
+sed -i '/^    private var storageInitializations = 0$/,/^    }$/d;
         s/other::readPrivate.invoke()/other.value/' "$lib/Api.kt"
 # The same old client also calls both overloads on the projected receiver.
 # Reverse the two inner constructor rows in the original relative to the replacement.
