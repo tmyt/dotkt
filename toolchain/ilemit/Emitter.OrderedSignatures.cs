@@ -201,21 +201,23 @@ sealed partial class Emitter
     }
 
     BlobBuilder EncodeSignature(MetadataBuilder metadata, MethodBase declaration, OrderedMethodShape shape)
+        => EncodeSignature(metadata, declaration.IsGenericMethod ? declaration.GetGenericArguments().Length : 0,
+            declaration.CallingConvention, declaration.IsStatic, shape, declaration is MethodBuilder or ConstructorBuilder
+                ? SignatureTypeDefinition : ExternalSignatureTypeDefinition);
+
+    BlobBuilder EncodeSignature(MetadataBuilder metadata, int generic, CallingConventions convention, bool isStatic,
+        OrderedMethodShape shape, Func<TypeNode.Fqn, Type> resolve)
     {
         var blob = new BlobBuilder();
-        var generic = declaration.IsGenericMethod ? declaration.GetGenericArguments().Length : 0;
-        var convention = declaration.CallingConvention;
         var header = (convention & CallingConventions.VarArgs) != 0 ? 0x05 : 0x00;
         // ConstructorBuilder exposes the caller-supplied convention, which
         // need not include HasThis even though the MethodDef is an instance slot.
-        if (!declaration.IsStatic) header |= 0x20;
+        if (!isStatic) header |= 0x20;
         if ((convention & CallingConventions.ExplicitThis) != 0) header |= 0x40;
         if (generic != 0) header |= 0x10;
         blob.WriteByte((byte)header);
         if (generic != 0) blob.WriteCompressedInteger(generic);
         blob.WriteCompressedInteger(shape.Parameters.Length);
-        Func<TypeNode.Fqn, Type> resolve = declaration is MethodBuilder or ConstructorBuilder
-            ? SignatureTypeDefinition : ExternalSignatureTypeDefinition;
         EncodeType(metadata, blob, shape.Return, resolve);
         foreach (var parameter in shape.Parameters) EncodeType(metadata, blob, parameter, resolve);
         return blob;

@@ -2175,8 +2175,17 @@
         "wellKnownRefs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/memberRef" }, "x-dotkt-csharp-type": "System.Collections.Generic.Dictionary<string, MemberRefNode>" },
         "pos": { "$ref": "#/$defs/pos" },
         "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the materialized facade row." },
-        "linkedResources": { "x-dotkt-cir-only": true, "type": "array", "items": { "$ref": "#/$defs/cirLinkedResource" } }
+        "linkedResources": { "x-dotkt-cir-only": true, "type": "array", "items": { "$ref": "#/$defs/cirLinkedResource" } },
+        "definitionReferences": { "x-dotkt-cir-only": true, "type": "array", "items": { "$ref": "#/$defs/cirDefinitionReference" } }
       }, "required": ["fileClass", "methods", "fields", "types"], "additionalProperties": false
+    },
+    "cirDefinitionReference": {
+      "type": "object", "x-dotkt-cir-only": true, "x-dotkt-model": { "name": "CirDefinitionReference", "domain": "cirDeclarations" },
+      "description": "Selected external definition for a linked metadata operand. The key is a build-time token-fixup key. For an open generic declaring type, its args are the declaring type's own identity binder vector; the emitted MemberRef parent is the TypeRef, never the constructed type or a MethodSpec.",
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "memberRef": { "$ref": "#/$defs/memberRef" }
+      }, "required": ["key", "memberRef"], "additionalProperties": false
     },
     "cirLinkedResource": {
       "type": "object", "x-dotkt-cir-only": true, "x-dotkt-model": { "name": "CirLinkedResource", "domain": "cirDeclarations" },

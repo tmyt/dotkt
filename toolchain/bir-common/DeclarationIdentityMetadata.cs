@@ -9,33 +9,42 @@ using MessagePack;
 
 namespace DotKt.Bir;
 
-// A read operand retains a portable key until the consumer selects its stdlib.
+// Keep portable stdlib keys and external MemberRefs until the consumer selects
+// its reference graph. Cached module facts do not own those selections.
 // A local row can already be identified by the module that owns the blob.
 internal readonly record struct DefinitionOperand
 {
     internal string? Identity { get; }
     internal StdlibDefinitionKey? StdlibKey { get; }
+    internal (Guid Image, int Token)? MemberReference { get; }
 
     internal DefinitionOperand(string identity) => Identity = identity;
     internal DefinitionOperand(StdlibDefinitionKey key) => StdlibKey = key;
+    internal DefinitionOperand(Guid image, int token) => MemberReference = (image, token);
 }
 
 // The owner of the serialized blob provides the module. A reference into
 // that image needs just the typed token; ilemit fills it after assigning rows.
 internal sealed class DefinitionOperands(IReadOnlyDictionary<string, string> keys,
-    Func<string, StdlibDefinitionKey?>? selectStdlib = null)
+    Func<string, StdlibDefinitionKey?>? selectStdlib = null, Func<string, string?>? selectExternal = null)
 {
     internal readonly ArrayBufferWriter<byte> Output = new();
     internal readonly List<(int Offset, string Key)> Fixups = new();
     readonly Func<string, StdlibDefinitionKey?>? _selectStdlib = selectStdlib;
+    readonly Func<string, string?>? _selectExternal = selectExternal;
 
     internal bool TryWrite(ref MessagePackWriter writer, string id)
     {
         if (!keys.TryGetValue(id, out var key)) return false;
+        WriteToken(ref writer, key);
+        return true;
+    }
+
+    void WriteToken(ref MessagePackWriter writer, string key)
+    {
         writer.Write(new byte[sizeof(int)]);
         writer.Flush();
         Fixups.Add((Output.WrittenCount - sizeof(int), key));
-        return true;
     }
 
     internal static void Write(ref MessagePackWriter writer, string id, DefinitionOperands? operands)
@@ -59,7 +68,10 @@ internal sealed class DefinitionOperands(IReadOnlyDictionary<string, string> key
             key = operands?._selectStdlib?.Invoke(identity);
             if (key == null)
             {
-                IrMessagePack.WriteString(ref writer, identity);
+                if (operands?._selectExternal?.Invoke(identity) is { } reference)
+                    operands.WriteToken(ref writer, reference);
+                else
+                    IrMessagePack.WriteString(ref writer, identity);
                 return;
             }
         }
@@ -76,9 +88,11 @@ internal sealed class DefinitionOperands(IReadOnlyDictionary<string, string> key
             throw new InvalidDataException("Invalid selected definition operand");
         Span<byte> payload = stackalloc byte[StdlibDefinitionKey.Size];
         bytes.CopyTo(payload);
-        return bytes.Length == sizeof(int)
-            ? new($"{module!.Value:N}:{BinaryPrimitives.ReadInt32LittleEndian(payload):X8}")
-            : new(StdlibDefinitionKey.FromBytes(payload));
+        if (bytes.Length != sizeof(int)) return new(StdlibDefinitionKey.FromBytes(payload));
+        var token = BinaryPrimitives.ReadInt32LittleEndian(payload);
+        return System.Reflection.Metadata.Ecma335.MetadataTokens.EntityHandle(token).Kind
+            == System.Reflection.Metadata.HandleKind.MemberReference
+            ? new(module!.Value, token) : new($"{module!.Value:N}:{token:X8}");
     }
 }
 

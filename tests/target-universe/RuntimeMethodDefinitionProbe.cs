@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json.Nodes;
 
 static class RuntimeMethodDefinitionProbe
@@ -17,6 +20,14 @@ static class RuntimeMethodDefinitionProbe
         AddHelper(left, 1);
         AddHelper(right, 2);
         owner.CreateType();
+        var box = helperModule.DefineType("LinkBox`1", TypeAttributes.Public);
+        var boxParameter = box.DefineGenericParameters("T")[0];
+        box.DefineField("Value", boxParameter, FieldAttributes.Public);
+        var boxIL = box.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [boxParameter]).GetILGenerator();
+        boxIL.Emit(OpCodes.Ldarg_0);
+        boxIL.Emit(OpCodes.Call, core.GetType("System.Object", true)!.GetConstructor(Type.EmptyTypes)!);
+        boxIL.Emit(OpCodes.Ret);
+        box.CreateType();
         helpers.Save(Path.Combine(output, "ExternalMethods.dll"));
 
         var methodInfo = Fqn("System.Reflection.MethodInfo", "System.Runtime");
@@ -51,14 +62,18 @@ static class RuntimeMethodDefinitionProbe
             ReadDefinition("LocalObject", 1));
         var refs = string.Join(';', new[] { framework, left.Assembly.Location, right.Assembly.Location,
             Path.Combine(output, "ExternalMethods.dll") });
+        var referenceImage = Path.Combine(output, "SelectedDefinitions.ref.dll");
         var process = new ProcessStartInfo("dotnet");
-        foreach (var arg in new[] { emitter, output, "SelectedDefinitions", "--compile-refs", refs, partA, partB })
+        foreach (var arg in new[] { emitter, output, "SelectedDefinitions", "--compile-refs", refs,
+            "--reference-assembly", referenceImage, partA, partB })
             process.ArgumentList.Add(arg);
         using (var emitted = Process.Start(process)!)
         {
             emitted.WaitForExit();
             if (emitted.ExitCode != 0) throw new Exception("Selected MethodDef CIR did not emit");
         }
+        VerifyLinks(Path.Combine(output, "SelectedDefinitions.dll"));
+        VerifyLinks(referenceImage);
         Assembly.LoadFrom(Path.Combine(output, "ExternalMethods.dll"));
         var selected = Assembly.LoadFrom(Path.Combine(output, "SelectedDefinitions.dll")).GetType("SelectedDefinitions", true)!;
         var runtime = Assembly.LoadFrom(stdlib).GetType("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt", true)!;
@@ -100,12 +115,93 @@ static class RuntimeMethodDefinitionProbe
         string Write(string part, params JsonNode[] methods)
         {
             var path = Path.Combine(output, part + ".cir.json");
-            File.WriteAllText(path, new JsonObject { ["fileClass"] = "SelectedDefinitions",
+            var document = new JsonObject { ["fileClass"] = "SelectedDefinitions",
                 ["fields"] = new JsonArray(), ["types"] = new JsonArray(), ["methods"] = new JsonArray(methods),
                 ["wellKnownRefs"] = JsonNode.Parse(File.ReadAllText(template))!["wellKnownRefs"]!.DeepClone(),
-            }.ToJsonString());
+            };
+            var byteArray = new JsonObject { ["t"] = "array", ["elem"] = Fqn("System.Byte") };
+            JsonObject Ctor(string assembly, string type, params JsonNode[] parameters)
+            {
+                var node = Reference(assembly, type, ".ctor", 0, Fqn("void"), parameters);
+                node["kind"] = "ctor";
+                node["callingConvention"] = "instance";
+                return node;
+            }
+            JsonObject BoxOwner() => new() { ["t"] = "fqn", ["name"] = "LinkBox`1", ["args"] = new JsonArray(Variable("type")) };
+            JsonObject Link(string key, JsonObject reference) => new() { ["key"] = key, ["memberRef"] = reference };
+            if (part == "A")
+            {
+                document["types"] = new JsonArray(new JsonObject {
+                    ["name"] = "DefinitionLinksAttribute", ["kind"] = "class", ["vis"] = "public",
+                    ["base"] = Fqn("System.Attribute", "System.Runtime"), ["ctors"] = new JsonArray(new JsonObject {
+                        ["vis"] = "public", ["body"] = new JsonArray(), ["baseArgs"] = new JsonArray(),
+                        ["baseCtorRef"] = Ctor("System.Runtime", "System.Attribute"),
+                        ["params"] = new JsonArray(new JsonObject { ["name"] = "value", ["type"] = byteArray.DeepClone() }),
+                    }),
+                });
+                document["assemblyAttrs"] = new JsonArray(new JsonObject {
+                    ["attr"] = Fqn("DefinitionLinksAttribute"), ["localCtorIndex"] = 0,
+                    ["argTypes"] = new JsonArray(byteArray), ["args"] = new JsonArray(new JsonObject {
+                        ["a"] = "bytes", ["bytes"] = Convert.ToBase64String(new byte[12]),
+                        ["tokenOffsets"] = new JsonArray(0, 4, 8), ["tokenKeys"] = new JsonArray("method", "ctor", "field"),
+                    }),
+                });
+                document["definitionReferences"] = new JsonArray(Link("method", Reference("ExternalMethods", "ExternalHelpers", "Visit", 1,
+                    integer.DeepClone(), Variable("method"), Fqn(left.FullName!, left.Assembly.GetName().Name))));
+            }
+            else
+            {
+                var constructor = Ctor("ExternalMethods", "LinkBox`1", Variable("type"));
+                constructor["declaringType"] = BoxOwner();
+                document["definitionReferences"] = new JsonArray(Link("ctor", constructor), Link("field", new JsonObject {
+                    ["kind"] = "field", ["assembly"] = "ExternalMethods", ["declaringType"] = BoxOwner(),
+                    ["name"] = "Value", ["genericArity"] = 0, ["returnType"] = Variable("type"),
+                }));
+            }
+            File.WriteAllText(path, document.ToJsonString());
             return path;
         }
+    }
+
+    static JsonObject Variable(string scope) => new() { ["t"] = "tv", ["scope"] = scope, ["i"] = 0 };
+
+    static void VerifyLinks(string path)
+    {
+        using var pe = new PEReader(File.OpenRead(path));
+        var md = pe.GetMetadataReader();
+        string TypeRef(EntityHandle handle, string scope)
+        {
+            if (handle.Kind != HandleKind.TypeReference) throw new Exception("Linked definition does not name an open TypeRef");
+            var type = md.GetTypeReference((TypeReferenceHandle)handle);
+            if (type.ResolutionScope.Kind != HandleKind.AssemblyReference ||
+                md.GetString(md.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name) != scope)
+                throw new Exception("Linked definition has the wrong assembly scope");
+            return md.GetString(type.Name);
+        }
+        var attribute = md.GetAssemblyDefinition().GetCustomAttributes().Select(md.GetCustomAttribute).Single(a =>
+            a.Constructor.Kind == HandleKind.MethodDefinition &&
+            md.GetString(md.GetTypeDefinition(md.GetMethodDefinition((MethodDefinitionHandle)a.Constructor)
+                .GetDeclaringType()).Name) == "DefinitionLinksAttribute");
+        var blob = md.GetBlobReader(attribute.Value);
+        if (blob.ReadUInt16() != 1 || blob.ReadInt32() != 12) throw new Exception("Invalid linked attribute blob");
+        BlobReader Link(string owner, string name)
+        {
+            var handle = MetadataTokens.Handle(blob.ReadInt32());
+            if (handle.Kind != HandleKind.MemberReference) throw new Exception("Linked token is not a MemberRef");
+            var member = md.GetMemberReference((MemberReferenceHandle)handle);
+            if (TypeRef(member.Parent, "ExternalMethods") != owner || md.GetString(member.Name) != name)
+                throw new Exception("Linked token names the wrong definition");
+            return md.GetBlobReader(member.Signature);
+        }
+        var method = Link("ExternalHelpers", "Visit");
+        if (!method.ReadBytes(7).SequenceEqual(new byte[] { 0x10, 1, 2, 8, 0x1e, 0, 0x12 }) ||
+            TypeRef(method.ReadTypeHandle(), "MethodScopeLeft") != "Payload" || method.RemainingBytes != 0)
+            throw new Exception("Linked generic method lost its exact scoped signature");
+        var ctor = Link("LinkBox`1", ".ctor");
+        var field = Link("LinkBox`1", "Value");
+        if (!ctor.ReadBytes(ctor.Length).SequenceEqual(new byte[] { 0x20, 1, 1, 0x13, 0 }) ||
+            !field.ReadBytes(field.Length).SequenceEqual(new byte[] { 6, 0x13, 0 }))
+            throw new Exception("Linked constructor or field lost its open owner binder");
     }
 
     static PersistedAssemblyBuilder Image(string name, Assembly core, out ModuleBuilder module)
