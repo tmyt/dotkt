@@ -281,6 +281,14 @@ grep -Eq 'UNRESOLVED_REFERENCE.*toClrOrderedDictionary' "$work/absence.log"
 
 # A RID-specific classpath can legally contain only the stdlib KLIB. Design mode uses the same target,
 # and incremental compilation must see a switch to identical KLIB content at an older path.
+# Relocate the packaged tools together so both KLIB paths are within the selected SDK tool root.
+empty_toolchain="$work/stdlib-only-tools"
+cp -a --reflink=auto "$toolchain" "$empty_toolchain"
+frontend="$empty_toolchain/stdlib/net8.0/kotlin-stdlib-clr-frontend.klib"
+older="$empty_toolchain/older frontend.klib"
+cp "$frontend" "$older"
+touch -t 200001010000 "$older"
+cmp "$frontend" "$older"
 empty="$work/stdlib-only"
 mkdir "$empty"
 cat > "$empty/Empty.ktproj" <<'EOF'
@@ -298,19 +306,19 @@ cat > "$empty/Empty.ktproj" <<'EOF'
 EOF
 dotnet restore "$empty/Empty.ktproj" --configfile "$work/nuget.config" --nologo
 compile_empty() {
-    dotnet msbuild "$empty/Empty.ktproj" -t:'CaptureClasspath;KotlinCompile' -p:DesignTimeBuild=true -nologo "$@"
+    dotnet msbuild "$empty/Empty.ktproj" -t:'CaptureClasspath;KotlinCompile' -p:DesignTimeBuild=true \
+        -p:DotKtToolchainDir="$empty_toolchain/" -nologo "$@"
 }
 empty_obj="$empty/obj/Debug/net8.0/linux-x64"
 compile_empty
 before="$(stat -c %y "$empty_obj/bir/.stamp")"
+grep -Fxq "net8.0|linux-x64|Stdlib|$frontend|" "$empty_obj/classpath.txt"
 python3 "$root/tests/packaged-sdk/assert-frontend-classpath.py" "$empty" "$empty_obj/classpath.txt" \
     net8.0@linux-x64 "$empty_obj/dotkt-kotc.rsp"
 test "$(wc -l < "$empty_obj/classpath.txt")" -eq 1
 compile_empty
 test "$(stat -c %y "$empty_obj/bir/.stamp")" = "$before"
-older="$work/older frontend.klib"
-cp "$toolchain/stdlib/net8.0/kotlin-stdlib-clr-frontend.klib" "$older"
-touch -t 200001010000 "$older"
+test "$older" -ot "$empty_obj/bir/.stamp"
 compile_empty "-p:_DotKtFrontendStdlibKlib=$older"
 test "$(stat -c %y "$empty_obj/bir/.stamp")" != "$before"
 grep -Fxq "net8.0|linux-x64|Stdlib|$older|" "$empty_obj/classpath.txt"
