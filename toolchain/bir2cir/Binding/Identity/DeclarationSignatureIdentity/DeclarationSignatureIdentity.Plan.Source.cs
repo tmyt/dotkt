@@ -77,6 +77,17 @@ static partial class DeclarationSignatureIdentity
         return slot.Parameters;
     }
 
+    // A split virtual has a final call entry and a separate override slot.
+    // The source signature is on the call entry; only the linked projected
+    // method determines whether the implementation inherits that signature.
+    static bool TryInheritedSignature(ReferenceMetadataIndex refs, string id, out ReferencedDeclarationSlot slot)
+    {
+        if (TryPublishedOverride(refs, id, out slot)) return true;
+        return refs?.ProjectedEntry(id) is { } projected && projected != id
+            && TryPublishedOverride(refs, projected, out var dispatch) && !dispatch.IsInterface
+            && refs.TryDeclarationSignatureSlot(id, out slot);
+    }
+
     static SignatureParameter[] ReadParameters(BirParameter[] parameters) => parameters.Select(parameter =>
         new SignatureParameter(parameter.Type.OrDefault(), parameter.GenericParameterSignatureBounds.OrEmpty(),
             parameter.NominalParameterSignatureIdentity.OrDefault(),
@@ -153,7 +164,7 @@ static partial class DeclarationSignatureIdentity
                 string selectedOwnerName;
                 System.Reflection.MethodInfo selectedMethod = null;
                 if (result.TryGetValue(target, out var signature)) selectedOwnerName = sourceMethods[target].Owner;
-                else if (TryPublishedOverride(refs, target, out var referenced) && referenced.SignatureAllocated)
+                else if (TryInheritedSignature(refs, target, out var referenced) && referenced.SignatureAllocated)
                 {
                     signature = ImportSignature(referenced);
                     selectedOwnerName = referenced.Owner;

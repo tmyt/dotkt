@@ -998,7 +998,10 @@ static partial class KotlinOverrideSlotBridge
         if (edge.InheritedTargets.OrDefault() is not { Length: > 0 } targets) return false;
         // Compare both lineage rows before their declaring applications
         // were projected. A closed argument can need a carrier even when
-        // the corresponding open type variable has none.
+        // the corresponding open type variable has none. When a target
+        // retains its source frame, close it on that same application.
+        if (targets.Any(target => target.SourceOverrideApplication != null))
+            selected = edge.SourceOverrideApplication ?? selected;
         var arguments = sourceApplicationOrder?.DeclarationArguments(selected) ?? selected.Args ?? [];
         TypeNode Close(TypeNode owner) => SupertypeGraph.SubstOwnerTvs(owner, arguments);
         var expected = lineage.SelectMany(row => row.InheritedTargets.OrDefault() is { Length: > 0 } inherited
