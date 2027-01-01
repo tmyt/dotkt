@@ -8,10 +8,10 @@ sealed partial class ClrGenericScalarFacades
 {
     sealed record SourceSlots(int Arity, TypeNode.Tv[] Parameters, TypeNode.Tv Return, int[] Reified,
         bool CompanionExtension, bool Inherited = false, SlotDeclarationOrigin OwnerProof = null,
-        IReadOnlyList<TypeNode> NominalInputs = null, SourceDeclarationSignature NativeSignature = null);
+        IReadOnlyList<TypeNode> NominalInputs = null, SourceDeclarationSignature NativeSignature = null, bool OpenArray = false);
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder,
-        SurfaceSlot[] WideAdapters = null);
+        SurfaceSlot[] WideAdapters = null, NullableRepresentationFrame ArrayFrame = null);
     sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker, bool OwnerScalar = false)
     {
         internal bool Dispatch => !OwnerScalar && VirtualSlot(Kotlin.Method);
@@ -238,13 +238,21 @@ sealed partial class ClrGenericScalarFacades
                 && Scalar(signature.Return) ? signature.Parameters : null;
             var nativeSignature = !VirtualSlot(method) && !method.CompanionReceiver.HasValue
                 && slots.Any(ExternalConstruction) ? signature : null;
-            if (reified.Length == 0 && nominalInputs == null && nativeSignature == null
+            // A Kotlin open vector has a CLR value (System.Array) independent of
+            // its component proof. Admit the family before lowering; Create
+            // checks each physical slot before publishing a second entry.
+            var openArray = reified.Length == 0 && !method.CompanionReceiver.HasValue
+                && slots.Any(OpenVector) && !slots.Any(slot => ClrMemberResolution.FunctionTypeOf(slot) != null);
+            if (!openArray && reified.Length == 0 && nominalInputs == null && nativeSignature == null
                 && (!slots.All(Scalar) || VirtualSlot(method) && !slots.Any(slot => slot is TypeNode.Tv))) continue;
             sources.Add(id, new(parameters.Length, signature.Parameters.Select(VariableSlot).ToArray(),
                 VariableSlot(signature.Return), reified, method.CompanionReceiver.HasValue, NominalInputs: nominalInputs,
-                NativeSignature: nativeSignature));
+                NativeSignature: nativeSignature, OpenArray: openArray));
         }
     }
+
+    static bool OpenVector(TypeNode type) => WithoutNominalNullability(type) is
+        TypeNode.Array { Rank: 1, SzArray: true, Elem: TypeNode.Tv { Scope: "method" } or TypeNode.Nullable { Of: TypeNode.Tv { Scope: "method" } } };
 
     static TypeNode.Tv VariableSlot(TypeNode type) => type as TypeNode.Tv;
 
@@ -398,6 +406,14 @@ sealed partial class ClrGenericScalarFacades
                     bodyName = bodyStem + "$" + suffix;
                 ProjectVirtual(selected, candidate.Facade, kotlinName, bodyName, refs, referenceBuild);
             }
+            if (candidate.Facade.ArrayFrame is { } frame)
+                BindArrayArguments(selected, kotlinName, candidate.Facade, frame, refs, helper => {
+                    var prefix = "dotkt$array$" + selected.Name;
+                    var next = prefix;
+                    for (var suffix = 1; !coreKeys.Add(Key(selected.Owner, helper, next, refs, physical: true)); suffix++)
+                        next = prefix + "$" + suffix;
+                    return next;
+                });
             if (candidate.Marker != null) ApplyCompanionSignature(candidate.Marker.Method, facade);
             // Only a winning CLR signature publishes its delegate and conversion code.
             foreach (var callback in candidate.Facade.WideAdapters ?? [])
@@ -565,7 +581,9 @@ sealed partial class ClrGenericScalarFacades
         if ((!source.Inherited && !Eligible(owner, target, ownerScalar: ownerProof != null))
             || !witnesses.OrEmpty().SequenceEqual(source.Reified)
             || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
-            || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage)
+            || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage
+                && !(source.OpenArray && slot.Representation is NullableRepresentationFrame.Role.Element
+                    or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NullableElement))
             || originalParameters.Length != source.Parameters.Length + source.Reified.Length || !target.Ret.HasValue) return null;
         if (!frame.Companions.Any() && source.NominalInputs == null && source.Reified.Length == 0
             && source.Return == null && source.Parameters.All(slot => slot == null)) return null;
@@ -593,6 +611,16 @@ sealed partial class ClrGenericScalarFacades
 
         // Copy the ordinary row's actual CLI contract after rebasing it. A
         // companion must not ask for a stronger proof than that row provides.
+        // The physical T : nullable-T proof belongs to the forwarding call,
+        // not to the source constraint list. Never drop an authored constraint.
+        IEnumerable<TypeNode> PublicBounds(int position)
+        {
+            var slot = frame.PhysicalSlot(position);
+            return targetRows[position].Constraints.OrEmpty().Where(bound =>
+                !(source.OpenArray && slot.Representation == NullableRepresentationFrame.Role.Ordinary
+                    && bound is TypeNode.Tv { Scope: "method" } variable
+                    && frame.PhysicalSlot(variable.I) == new NullableRepresentationFrame.Slot(slot.SourceIndex, NullableRepresentationFrame.Role.Nullable)));
+        }
         string BoundKey(TypeNode type) => DeclarationIdentityBinding.PhysicalTypeSignature(type, refs);
         var rows = new BirTypeParameter[source.Arity];
         var checks = new List<IBirStatement>();
@@ -600,7 +628,7 @@ sealed partial class ClrGenericScalarFacades
         {
             var ordinary = targetRows[frame.SourcePosition(i)];
             if (ordinary.SpecialConstraints.OrEmpty().Contains("allowsRefStruct")) return null;
-            var constraints = ordinary.Constraints.OrEmpty().Select(InFacade).ToList();
+            var constraints = PublicBounds(frame.SourcePosition(i)).Select(InFacade).ToList();
             if (constraints.Any(c => c == Variable(i))) return null;
             var special = ordinary.SpecialConstraints;
             var nonNullable = false;
@@ -655,7 +683,7 @@ sealed partial class ClrGenericScalarFacades
         {
             var proved = rows[frame.PhysicalSlot(i).SourceIndex];
             if (targetRows[i].SpecialConstraints.OrEmpty().Except(proved.SpecialConstraints.OrEmpty()).Any()
-                || targetRows[i].Constraints.OrEmpty().Select(InFacade).Any(required =>
+                || PublicBounds(i).Select(InFacade).Any(required =>
                     !proved.Constraints.OrEmpty().Any(bound => BoundKey(bound) == BoundKey(required) || proves(bound, required)))) return null;
         }
 
@@ -668,7 +696,7 @@ sealed partial class ClrGenericScalarFacades
                 var ordinary = targetRows[frame.SourcePosition(i)];
                 if (rows[i].SpecialConstraints.OrEmpty().Except(ordinary.SpecialConstraints.OrEmpty()).Any()
                     || rows[i].Constraints.OrEmpty().Select(BoundKey)
-                        .Except(ordinary.Constraints.OrEmpty().Select(InFacade).Select(BoundKey)).Any()) return null;
+                        .Except(PublicBounds(frame.SourcePosition(i)).Select(InFacade).Select(BoundKey)).Any()) return null;
             }
 
         // The selected MethodDef keeps its open signature. The facade and its
@@ -717,9 +745,10 @@ sealed partial class ClrGenericScalarFacades
                 if (nominal[i] != null)
                     parameters[i].NullableFlags = NominalInputFlags(logicalInputs[i], surfaceTypes);
         var result = source.Return is { } resultSlot ? SurfaceVariable(resultSlot) : BirGraphValue.CopyType(targetReturn);
-        return Forward(owner, target, refs, referenceBuild, rows, arguments, targetSignature, targetReturn,
+        var draft = Forward(owner, target, refs, referenceBuild, rows, arguments, targetSignature, targetReturn,
             parameters, result, checks, source.Parameters.Select((slot, i) => slot != null || nominal[i] != null).ToArray(), source.Return != null,
             source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType())));
+        return source.OpenArray ? draft with { ArrayFrame = frame } : draft;
     }
 
     static bool ExternalConstruction(TypeNode type) => WithoutNominalNullability(type) is TypeNode.Fqn {

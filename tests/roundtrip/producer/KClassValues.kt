@@ -48,6 +48,14 @@ abstract class ClassLookup {
     abstract fun <T : Any> presentName(key: KClass<T>?): String
     abstract fun <T : Any> emptyValues(key: KClass<T>): Array<T?>
 }
+class AllocatingLookup : ClassLookup() {
+    override fun <T : Any> typeName(key: KClass<T>) = "allocated"
+    override fun <T : Any> presentName(key: KClass<T>?) = "allocated"
+    override fun <T : Any> emptyValues(key: KClass<T>): Array<T?> = values<T?>(null)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> values(vararg items: T): Array<T> = items as Array<T>
+}
 fun capturedName(lookup: ClassLookup, key: KClass<*>): String = lookup.typeName(key)
 fun makeTyped(): ImportedTyped = ImportedTyped(String::class)
 fun classIdentity(value: KClass<*>): KClass<*> = value
