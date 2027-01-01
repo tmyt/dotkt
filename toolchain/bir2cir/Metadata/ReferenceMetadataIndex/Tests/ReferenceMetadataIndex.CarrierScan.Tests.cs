@@ -23,7 +23,8 @@ sealed partial class ReferenceMetadataIndex
     {
         var content = BirCarrier.EncodeMetadata(methods, (ref MessagePackWriter writer, int[] entries) => {
             writer.WriteArrayHeader(2);
-            writer.WriteArrayHeader(1);
+            writer.WriteArrayHeader(2);
+            writer.Write(MetadataAttributes.DefaultV1FirDialect);
             writer.Write(Array.Empty<byte>()); // empty KLIB header
             var tokens = new BlobBuilder();
             foreach (var method in entries) tokens.WriteInt32(method);
@@ -45,6 +46,7 @@ sealed partial class ReferenceMetadataIndex
         ScopedMethodImplRows();
         ScopedNativeDefaultAccessorRows();
         AssemblyProfileAdmission();
+        FirMetadataDialectAdmission();
         var semantic = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
         var content = SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return);
         void Scan(byte[] bytes, bool marked, bool generated, bool reject)
@@ -1482,6 +1484,27 @@ sealed partial class ReferenceMetadataIndex
         var ctor = typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!;
         assembly.SetCustomAttribute(new CustomAttributeBuilder(ctor, [AssemblyAbiProfile.OriginKey, AssemblyAbiProfile.OriginValue]));
         assembly.SetCustomAttribute(new CustomAttributeBuilder(ctor, [AssemblyAbiProfile.ProfileKey, AssemblyAbiProfile.V1]));
+    }
+
+    static void FirMetadataDialectAdmission()
+    {
+        static byte[] Module(string dialect, byte[] header) => [0, .. BirCarrier.EncodeMetadata(dialect, (ref MessagePackWriter writer, string version) => {
+            writer.WriteArrayHeader(2);
+            writer.WriteArrayHeader(2);
+            writer.Write(version);
+            writer.Write(header);
+            writer.Write(Array.Empty<byte>());
+        })];
+        foreach (var dialect in new[] { "2.2.0", "2.3.0", "2.4.0", "2.5.0" })
+            if (MetadataAttributes.DecodeDeclarations(Module(dialect, [])).Dialect != dialect)
+                throw new InvalidOperationException($"The FIR reader changed producer dialect {dialect}");
+        foreach (var dialect in new[] { "2.4.1", "2.6.0" })
+        {
+            // Unsupported dialects must be rejected before parsing the invalid protobuf header.
+            try { MetadataAttributes.DecodeDeclarations(Module(dialect, [0])); }
+            catch (InvalidDataException error) when (error.Message.Contains(dialect, StringComparison.Ordinal)) { continue; }
+            throw new InvalidOperationException($"The FIR reader admitted unsupported producer dialect {dialect}");
+        }
     }
 
     static void AssemblyProfileAdmission()

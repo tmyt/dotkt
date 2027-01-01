@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Reimported Kotlin DLLs retain the producer's KLIB metadata version.
+  Opt-in requirements and deprecations remain visible across DLLs even
+  when the producer selects an earlier supported Kotlin language version.
+
 - **Breaking:** The SDK uses an exact build-only Toolchain. Match the MPP
   and base SDK pins and remove conflicting stdlib references. Library packages
   retain a minimum runtime dependency. The standard library's assembly version
