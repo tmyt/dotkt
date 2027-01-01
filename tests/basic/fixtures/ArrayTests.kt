@@ -145,6 +145,11 @@ internal fun <T> arrVectorAndList(value: Any): Array<Any> {
     val item = value as T
     return arrayOf(arrVararg<T>(item), ArrayList<T>().also { it.add(item) })
 }
+private class BoundStore<K, V, B : MutableMap<K, V>> {
+    fun put(builder: B, key: K, value: V) { builder[key] = value }
+    fun get(builder: B, key: K): V? = builder[key]
+}
+
 private fun <T> arrOrderedStore(values: Array<T>, value: T) {
     (run { arrStoreOrder += "a"; values })[run { arrStoreOrder += "i"; 0 }] = run { arrStoreOrder += "v"; value }
 }
@@ -226,6 +231,14 @@ enum class ArraySeason { SPRING, SUMMER, AUTUMN }
 fun <T : Enum<T>> arrayEnumName(value: T): String = value.name
 
 class ArrayTests {
+    @TestAttribute
+    fun genericOwnerRetainsConstructedMapBound() {
+        val store = BoundStore<Int, String, MutableMap<Int, String>>()
+        val map = mutableMapOf<Int, String>()
+        store.put(map, 42, "value")
+        check(store.get(map, 42) == "value")
+    }
+
     @TestAttribute
     fun genericArrayCastsPreserveBoundsShapeAndReifiedChecks() {
         arrCheckGenericCasts(ArrBoundedItem())

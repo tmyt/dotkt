@@ -13,10 +13,6 @@ static partial class AliasHelperHoist
     internal static bool UsesNativeArrayObjectSlot(string owner, bool objectSlot) =>
         objectSlot && IsNativeArrayOwner(owner);
 
-    static TypeNode RemapTypeVariables(TypeNode type, IReadOnlyDictionary<(string Scope, int Index), int> frame) =>
-        TypedExecutableFrames.RewriteType(type, variable => frame.TryGetValue((variable.Scope, variable.I), out var index)
-            ? new TypeNode.Tv("method", index) : null);
-
     // The hoisted declaration and its call descriptor use the same lexical move.
     internal static TypeNode RebindRule3Type(TypeNode type, int ownerArity) =>
         TypedExecutableFrames.RewriteType(type, variable => variable.Scope switch {

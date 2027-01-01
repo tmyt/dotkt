@@ -154,10 +154,12 @@ static partial class AliasHelperHoist
         var self = new BirParameter { Name = "__self", Type = Rebind(receiver) };
         var result = new BirFunctionDeclaration { Name = method.Name, Static = true, Override = false,
             Virtual = false, Abstract = false, Vis = "public",
+            SuspendResult = method.SuspendResult, SuspendRet = method.SuspendRet,
             Params = new[] { self }
                 .Concat(method.Params.OrEmpty()).ToArray(),
             Ret = method.Ret.IsPresent ? method.Ret : OptionalField<TypeNode>.Null,
             Body = method.Body };
+        if (method.Mods.OrDefault()?.Suspend.OrDefault() == true) result.Mods = new BirModifiers { Suspend = true };
         if (all.Length != 0) result.TypeParams = all;
         foreach (var statement in result.Body.OrEmpty()) StaticBodyLift.RewriteThis((BirGraphValue)statement, self);
         if (source.DeclarationId.HasValue)
@@ -192,15 +194,10 @@ static partial class AliasHelperHoist
             var owner = method.SemanticOwner.Value;
             var identity = method.DeclarationId.OrDefault()
                 ?? throw new InvalidOperationException($"generated alias helper '{owner}.{method.Name.Value}' has no source declaration identity");
-            var frame = GeneratedMethodFrame(root, method, identity);
-            StaticBodyLift.RewriteLexicalTypes(method, type => RemapTypeVariables(type, frame));
+            // The lift owns a dense method frame. Its construction operands
+            // belong to the caller and must never renumber that declaration.
             method.SemanticOwner = root.FileClass;
-            VisitLive(method, node => {
-                if (node is BirNewClosure closure && closure.SynthClass.OrDefault() is { } ingredients
-                    && ingredients.SemanticOwner.OrDefault() == owner) ingredients.SemanticOwner = root.FileClass;
-                if (node is BirNewSam sam && sam.SynthClass.OrDefault() is { } implementation
-                    && implementation.SemanticOwner.OrDefault() == owner) implementation.SemanticOwner = root.FileClass;
-            });
+            PlaceSyntheticReceivers(method, owner, root.FileClass.Value);
             VisitLive(root, node => {
                 switch (node)
                 {
@@ -220,29 +217,15 @@ static partial class AliasHelperHoist
         !linkedTarget.HasValue && edge.DeclarationIdentityFact.OrDefault() == identity
         && calleeOwner.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true };
 
-    static Dictionary<(string Scope, int Index), int> GeneratedMethodFrame(BirFileDeclaration root,
-        BirFunctionDeclaration method, string identity)
-    {
-        var arity = method.TypeParams.OrEmpty().Length;
-        if (arity == 0) return new();
-        Dictionary<(string Scope, int Index), int> result = null;
-        VisitLive(root, node => {
-            if (node is not BirNewDelegate edge || !SelectsLocalLift(edge, edge.CalleeOwner, edge.MemberRef, identity)
-                || !edge.TypeArgs.HasValue || edge.TypeArgs.Value.Length != arity) return;
-            var candidate = new Dictionary<(string Scope, int Index), int>();
-            for (var index = 0; index < arity; index++)
-            {
-                if (edge.TypeArgs.Value[index] is not TypeNode.Tv variable) return;
-                candidate[(variable.Scope, variable.I)] = index;
-            }
-            if (candidate.Count != arity) throw new InvalidOperationException(
-                $"generated alias helper '{identity}' does not carry a one-to-one lexical generic frame");
-            if (result != null && !result.OrderBy(pair => pair.Key).SequenceEqual(candidate.OrderBy(pair => pair.Key)))
-                throw new InvalidOperationException($"generated alias helper '{identity}' carries inconsistent lexical generic frames");
-            result = candidate;
+    // A captured class belongs to the static implementation host, not the
+    // retired alias. Establish this before ownership adds a generic prefix.
+    internal static void PlaceSyntheticReceivers(BirFunctionDeclaration method, string owner, string host) =>
+        VisitLive(method, node => {
+            if (node is BirNewClosure closure && closure.SynthClass.OrDefault() is { } ingredients
+                && ingredients.SemanticOwner.OrDefault() == owner) ingredients.SemanticOwner = host;
+            if (node is BirNewSam sam && sam.SynthClass.OrDefault() is { } implementation
+                && implementation.SemanticOwner.OrDefault() == owner) implementation.SemanticOwner = host;
         });
-        return result ?? throw new InvalidOperationException($"generated alias helper '{identity}' has no newDelegate edge defining its generic frame");
-    }
 
     static void VisitLive(BirGraphValue root, Action<BirGraphValue> visit)
     {

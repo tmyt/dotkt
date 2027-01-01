@@ -22,9 +22,10 @@ static partial class NullableBodyDispatch
         // owner companion. A receiver and its invariant arguments must use
         // the same binder; a constraint between two binders is not identity.
         var ownerSlots = bodyDemand.Missing("type", ownerFrame).ToArray();
-        var alias = owner.Node is BirClassDefinition
-            && references != null && AliasHelperHoist.IsAliasTypeDef(owner.Name, references, out _);
-        var lift = ownerSlots.Length != 0 || alias;
+        var aliasHost = !source.Static.OrDefault() && owner.Node is BirClassDefinition
+            && references != null && AliasHelperHoist.IsAliasTypeDef(owner.Name, references, out var alias)
+                ? ReferenceMetadataIndex.HelperTypeName(alias) : null;
+        var lift = ownerSlots.Length != 0 || aliasHost != null;
         var inputs = lift ? entryFrame.Concat(ownerFrame) : entryFrame;
         var indices = roles.ToDictionary(role => role, role => inputs.Companions
             .Where(slot => slot.Representation == role).Select(slot => slot.SourceIndex).ToList());
@@ -39,7 +40,13 @@ static partial class NullableBodyDispatch
         var addReceiver = lift && !source.Static.OrDefault();
         var isStatic = lift || owner.Node is BirFileDeclaration || source.Static.OrDefault();
         var openParameters = lift ? source.TypeParams.OrEmpty().Select(p => (BirTypeParameter)p.DeepClone()).ToArray() : null;
-        if (lift) LiftOwner(source, owner, mapping, addReceiver, alias);
+        // The owner's constraints have already been projected. The helper
+        // gets its own frame and must start with the source bounds, just
+        // like the entry's method parameters.
+        var ownerParameters = lift ? owner.Parameters.OrEmpty().Select((parameter, index) =>
+            owner.Facts?.Bounds.TryGetValue(index, out var bounds) == true
+                ? parameter with { Constraints = bounds } : parameter).ToArray() : null;
+        if (lift) LiftOwner(source, owner, mapping, addReceiver, aliasHost, ownerParameters);
         // Receiverless Kotlin statics and their bodies move together to
         // the non-generic carrier. Their calls never close over the owner.
         var ownerType = new TypeNode.Fqn(owner.Name, source.KotlinStatic.OrDefault() || ownerFrame.PhysicalArity == 0 ? null
@@ -89,7 +96,7 @@ static partial class NullableBodyDispatch
                 var ownerArgs = Enumerable.Range(0, ownerFrame.SourceArity)
                     .Select(i => (TypeNode)new TypeNode.Tv("method", frame.SourcePosition(entryFrame.SourceArity + i))).ToArray();
                 OwnerConstrainedMethodLowering.RecordOverride(helper, openParameters, ownerArgs,
-                    owner.Parameters.OrEmpty(), sourceParameters: true);
+                    ownerParameters, sourceParameters: true);
             }
             helper.LocalBodyEntry = new(helper.DeclarationId.Value, frame, lift ? entryFrame.SourceArity : null);
             methods.Add(helper);
@@ -187,23 +194,25 @@ static partial class NullableBodyDispatch
         }
     }
 
-    static void LiftOwner(BirFunctionDeclaration body, NullableRepresentationViews.Owner owner, NullableRepresentationTypes mapping, bool addReceiver, bool alias)
+    static void LiftOwner(BirFunctionDeclaration body, NullableRepresentationViews.Owner owner, NullableRepresentationTypes mapping,
+        bool addReceiver, string aliasHost, BirTypeParameter[] parameters)
     {
         var offset = mapping.MethodFrame.SourceArity;
-        var parameters = owner.Parameters.OrEmpty();
         body.TypeParams = body.TypeParams.OrEmpty().Concat(parameters.Select(p => (BirTypeParameter)p.DeepClone())).ToArray();
         StaticBodyLift.RewriteLexicalTypes(body, type => TypedExecutableFrames.RewriteType(type, variable =>
             variable.Scope == "type" ? variable with { Scope = "method", I = offset + variable.I } : null));
         if (!addReceiver) return;
         // Only a real instance body owns the exact lexical receiver. An alias
         // is moved to a static helper whose receiver is a value parameter.
-        var receiver = new BirParameter { Name = "$receiver", Outer = alias ? default(OptionalField<bool>) : true, Type = new TypeNode.Fqn(owner.Name,
+        var receiver = new BirParameter { Name = "$receiver", Type = new TypeNode.Fqn(owner.Name,
             // An inner application lists its own arguments first. Match the
             // declaration and application through their shared physical slots.
-            Enumerable.Range(0, parameters.Length).Select(i => {
+            parameters.Length == 0 ? null : Enumerable.Range(0, parameters.Length).Select(i => {
                 var position = mapping.DispatchOwnerFrame.SourcePosition(i);
                 return (TypeNode)new TypeNode.Tv("method", offset + mapping.OwnerFrame.PhysicalSlot(position).SourceIndex);
             }).ToArray()) };
+        if (aliasHost == null) receiver.Outer = true;
+        else AliasHelperHoist.PlaceSyntheticReceivers(body, owner.Name, aliasHost);
         body.Params = new[] { receiver }.Concat(body.Params.OrEmpty()).ToArray();
         foreach (var statement in body.Body.OrEmpty())
             StaticBodyLift.RewriteThis((BirGraphValue)statement, receiver);

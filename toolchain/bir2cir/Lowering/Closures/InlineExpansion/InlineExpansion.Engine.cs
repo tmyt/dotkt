@@ -241,6 +241,14 @@ sealed partial class InlineExpansion
         IBirExpression Bind(string parameter, IBirExpression value, TypeNode type, string description)
         {
             if (value is BirBindingReference) return Copy(value);
+            // A forwarded function parameter is already an immutable binding.
+            // Keep its identity in nested expansions: a later caller can supply
+            // an inline lambda whose return or suspension belongs to that caller.
+            if (value is BirLocal { Binding.HasValue: true } read
+                && Frame.BodyOwner is BirFunctionDeclaration caller
+                && caller.Params.OrEmpty().Any(p => p.Binding.OrDefault() == read.Binding.Value
+                    && p.Type.OrDefault() is TypeNode.Fn))
+                return Copy(value);
             var known = type ?? TypedCallEvalLowering.StaticTypeOf((BirGraphValue)value)
                 ?? throw new NotSupportedException($"inline splice: cannot type the {description} of {owner}.{name} (a `{(value as BirGraphNode)?.Tag ?? "?"}` node), so the local that holds it would be untyped — the payload parameter carries no type and the node kind needs an arm in bir-common/NodeType.cs.");
             var local = Spliced(new BirVariable { Name = prefix + parameter, Type = CopyType(known),
