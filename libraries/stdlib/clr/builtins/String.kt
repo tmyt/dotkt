@@ -20,7 +20,10 @@ package kotlin
 // CALL-substitute metadata (resolved against System.String, not the stripped class); subSequence needs the exclusive-end
 // -> length adaptation so it gets a real (rule-3) body delegating to the substring extension.
 @kotlin.clr.ClrTypeAlias("System.String")
-public actual class String : Comparable<String>, CharSequence {
+public actual class String private constructor(value: Char, count: Int) : Comparable<String>, CharSequence {
+    // System.String has no parameterless constructor. Repeating any character zero times constructs the empty string.
+    public constructor() : this('\u0000', 0)
+
     public actual companion object {}
 
     /**
