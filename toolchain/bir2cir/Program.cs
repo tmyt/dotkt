@@ -1483,7 +1483,7 @@ sealed class Pipeline
         for (var index = 0; index < captured.Length; index++)
             NullableGenericOverloadCollision.Check(captured[index], OutputNameFor(inputsWithSources[index].Path));
         var names = new DeclarationIdentityBinding.PhysicalNamePlan(declarationCollisionSources, refs);
-        var declarationSignatures = DeclarationSignatureIdentity.Plan(declarationCollisionSources, refs, names.PreferredNames);
+        var declarationSignatures = DeclarationSignatureIdentity.Plan(declarationCollisionSources, refs, names);
         DeclarationSignatureIdentity.ApplyAll(declarationCollisionSources, declarationSignatures, (_, _) => { });
         DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes);
         var collisionDisplacements = new Dictionary<string, string>(StringComparer.Ordinal);
