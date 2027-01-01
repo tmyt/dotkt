@@ -2,6 +2,7 @@
 """Assert array storage, construction witnesses, and ordinary element-value carriers."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -268,13 +269,21 @@ if not any(node.get("k") == "new" and node.get("argTypes", [None])[0] == owner_t
 widened_local = next(item for item in type_def("VariantLexicalOwner").get("methods", [])
                      if item.get("name") == "readerThroughWidenedLocal")
 widened_nodes = list(objects(widened_local.get("body", [])))
-if not any(node.get("k") == "var" and node.get("type") == fqn("VariantLexicalOwner$star")
+factory_owner = fqn("VariantLexicalOwner$star")
+factory_slot, = [slot for slot in type_def(factory_owner["name"])["methods"]
+                 if not slot.get("params") and re.fullmatch(r"\$star\$new\$.*\$[0-9A-F]{32}", slot["name"])]
+
+
+def selects_reader_factory(node):
+    return (node.get("k") == "callInstance" and node.get("ownerType") == factory_owner
+            and node.get("method") == factory_slot["name"]
+            and node.get("localMethodDefinitionSlot") == factory_slot["localMethodDefinitionSlot"])
+
+
+if not any(node.get("k") == "var" and node.get("type") == factory_owner
            for node in widened_nodes):
     raise SystemExit("an explicitly widened lexical-this alias did not use the existential carrier")
-if not any(node.get("k") == "callInstance"
-           and node.get("ownerType") == fqn("VariantLexicalOwner$star")
-           and node.get("method", "").startswith("$star$new$")
-           for node in widened_nodes):
+if not any(selects_reader_factory(node) for node in widened_nodes):
     raise SystemExit("inner construction through an explicitly widened alias did not use its existential factory")
 
 regular_reader = next(item for item in type_def("VariantLexicalOwner").get("methods", [])
@@ -304,9 +313,7 @@ if not any(node.get("ownerType") == owner_tv for node in sm_calls):
 variant_use = method("variantLexicalOwners")
 factory_calls = [
     node for node in objects(variant_use.get("body", []))
-    if node.get("k") == "callInstance"
-    and node.get("ownerType") == fqn("VariantLexicalOwner$star")
-    and node.get("method", "").startswith("$star$new$")
+    if selects_reader_factory(node)
 ]
 if len(factory_calls) != 1:
     raise SystemExit(f"inner construction through a variant value slot did not use its existential factory: {factory_calls!r}")

@@ -731,7 +731,7 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 		if python3 "$ROOT/tests/roundtrip/assert-existential-return-cir.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/CrossModuleMetadataTests.bir.json" "$consumer_cir" \
-			"$METADATA_INSPECTOR_DLL" \
+			"$METADATA_INSPECTOR_DLL" "$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/Starprojection.cir.json" \
 			>"$ROOT/build/nunit-$name.existential-return.log" 2>&1; then
 			echo "  referenced existential calls state physical returns + semantic projections"
 		else
