@@ -87,12 +87,13 @@ static partial class DeclarationSignatureIdentity
         foreach (var body in adapters)
         foreach (var edge in body.ClrInterfaceImpls.OrEmpty().Concat(body.ClrBaseImpls.OrEmpty()))
         {
+            // The selected MethodDef is sufficient. A physical slot can
+            // belong to the runtime image, with no Kotlin declaration in
+            // the compile-time catalog. Its modifiers still define the ABI.
             var signature = edge.LocalMethodDefinition is { } local ? localSlots.GetValueOrDefault(local)
                 : edge.LocalOverrideTarget is { } id ? plan.Parameters.GetValueOrDefault(id)
-                : edge.SelectedReferenceMethod is { } selected
-                    && refs?.TryDeclarationSignatureSlot(null, out var slot, selectedMethod: selected) == true
-                    && slot.SignatureAllocated ? ImportSignature(slot) : null;
-            if (signature == null) continue;
+                : edge.SelectedReferenceMethod is { } selected ? refs?.EmittedMethodSignature(selected).Parameters : null;
+            if (signature == null || !signature.Any(t => t is TypeNode.Mod)) continue;
             var arguments = ((TypeNode.Fqn)edge.Owner.Value).Args ?? [];
             var closed = signature.Select(t => SupertypeGraph.SubstOwnerTvs(t, arguments)).ToArray();
             // A forwarding MethodDef implements the selected, complete

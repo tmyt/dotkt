@@ -160,7 +160,11 @@ static partial class FBoundStarProjectionErasure
             copy.Type = BirGraphValue.CopyType(erased);
             if (copy.FunctionSignatureType.HasValue)
                 copy.FunctionSignatureType = BirGraphValue.CopyType(EraseOwnerTv(copy.FunctionSignatureType.Value, context.Owners, context.References));
-            DeclarationSignatureIdentity.RewriteParameterFacts(copy, type => EraseOwnerTv(type, context.Owners, context.References));
+            // A signature marker identifies a declaration, not a stored
+            // value. Keep its TypeDef and rebind only its free variables
+            // when the existential slot has no enclosing generic frame.
+            DeclarationSignatureIdentity.RewriteParameterFacts(copy, type =>
+                CapturedGenericInvocation.Map(type, v => v.Scope == "type" ? new TypeNode.Fqn("object") : v));
             return copy;
         }).ToArray();
     }
