@@ -4,28 +4,16 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text;
 
-var checkReference = args.FirstOrDefault() == "--ref";
-if (checkReference) args = args[1..];
 if (args.Length == 0)
-    throw new ArgumentException("Usage: CheckLayouts [--ref] CURRENT [FROZEN ...]");
+    throw new ArgumentException("Usage: CheckLayouts CURRENT_FAMILY [REPLACED_FAMILY ...]");
 
-var failed = false;
-foreach (var current in Directory.EnumerateDirectories(args[0], "net*").Order(StringComparer.Ordinal))
+using var newer = new LayoutGraph(args[0]);
+using var reference = new LayoutGraph(args[0], reference: true);
+var failed = Check(reference, newer, $"{args[0]} ref -> impl", sameDistribution: true);
+foreach (var frozen in args.Skip(1))
 {
-    var tfm = Path.GetFileName(current);
-    using var newer = new LayoutGraph(current);
-    if (checkReference)
-    {
-        using var reference = new LayoutGraph(current, reference: true);
-        failed |= Check(reference, newer, $"{tfm} {current} ref -> impl", sameDistribution: true);
-    }
-    foreach (var snapshot in args.Skip(1))
-    {
-        var frozen = Path.Combine(snapshot, tfm);
-        if (!Directory.Exists(frozen)) continue; // No obligation in a newly added target family.
-        using var older = new LayoutGraph(frozen);
-        failed |= Check(older, newer, $"{tfm} {frozen} -> {current}");
-    }
+    using var older = new LayoutGraph(frozen);
+    failed |= Check(older, newer, $"{frozen} -> {args[0]}");
 }
 return failed ? 1 : 0;
 

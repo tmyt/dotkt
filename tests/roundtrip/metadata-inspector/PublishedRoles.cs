@@ -1,10 +1,13 @@
+extern alias BirBackend;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text;
 using DotKt.Bir;
+using Catalog = BirBackend::DotKt.Toolchain.ManagedReferenceCatalog;
 using Signatures = DotKt.Toolchain.RawSignatureTypeProvider<object>;
+using Universe = BirBackend::ReferenceMetadataUniverse;
 
 // Compare the roles carried by a published operation, not the body that
 // implements it. Only images from one writer share FIR operand ordinals.
@@ -44,10 +47,18 @@ internal static class PublishedRoles
                 $"{f.PrimaryIndex}:{TypeNode.ToJson(f.Bound)}:{f.NativeArgument}"))}]");
     }
 
-    internal static void Compare(string baseline, string candidate, Mode mode)
+    internal static void CompareFamilies(string lower, string higher, string targetProject)
     {
-        var expected = Read(baseline, mode, out var stdlib);
-        var actual = Read(candidate, mode, out _);
+        using var platform = new FrameworkReferences(targetProject);
+        Compare(lower, higher, Mode.IndependentWriters, platform);
+    }
+
+    internal static void Compare(string baseline, string candidate, Mode mode) => Compare(baseline, candidate, mode, null);
+
+    static void Compare(string baseline, string candidate, Mode mode, FrameworkReferences? platform)
+    {
+        var expected = Read(baseline, mode, platform, out var stdlib);
+        var actual = Read(candidate, mode, platform, out _);
         if (mode == Mode.InvocationPlans && expected.Count == 0)
             throw new InvalidOperationException($"{baseline}: no published invocation plans to compare");
         var differences = new List<string>();
@@ -94,7 +105,33 @@ internal static class PublishedRoles
         FormattableString.Invariant($"{signature.GenericParameterCount}:{signature.Header.RawValue}:{signature.RequiredParameterCount}:{Encode(signature.ReturnType)}:")
         + string.Join(",", signature.ParameterTypes.Select(Encode));
 
-    static Dictionary<string, Contract> Read(string path, Mode mode, out bool stdlib)
+    sealed class FrameworkReferences(string project) : IDisposable
+    {
+        readonly Catalog catalog = Catalog.Create(StdlibOperationRoutes.CompileReferences(project), "published family roles");
+        Universe? universe;
+        readonly Dictionary<(string Scope, string Name), (string Scope, string Name)> selected = new();
+
+        internal (string Scope, string Name) Select((string Scope, string Name) leaf)
+        {
+            if (selected.TryGetValue(leaf, out var cached)) return cached;
+            var requested = new AssemblyName(leaf.Scope);
+            var target = universe ??= new(catalog);
+            if (!target.IsPlatformAssembly(requested.Name)) return selected[leaf] = leaf;
+            // The ordinary resolver permits version substitution; this check
+            // is directional. The target must supply the requested version or
+            // higher as well as the exact scoped type (including forwarders).
+            if (!catalog.TryGet(requested, out var entry) || requested.Version > entry.Identity.Version
+                || target.ExactDefinition(leaf.Name, leaf.Scope) is not { } definition)
+                throw new InvalidDataException($"{project}: target cannot supply framework TypeRef '{leaf.Name}' from '{leaf.Scope}'");
+            var assembly = definition.Assembly.GetName();
+            if (!target.IsPlatformAssembly(assembly.Name)) return selected[leaf] = leaf;
+            return selected[leaf] = (assembly.FullName, definition.FullName!);
+        }
+
+        public void Dispose() => universe?.Dispose();
+    }
+
+    static Dictionary<string, Contract> Read(string path, Mode mode, FrameworkReferences? platform, out bool stdlib)
     {
         using var image = new PEReader(File.OpenRead(path));
         var md = MetadataAttributes.ReadImage(image);
@@ -128,7 +165,17 @@ internal static class PublishedRoles
 
         string Leaf(MetadataReader reader, EntityHandle handle)
         {
-            var (scope, name) = Signatures.NominalLeaf(reader, handle);
+            var leaf = Signatures.NominalLeaf(reader, handle);
+            // An assembly-scoped TypeRef is the only operand that can be
+            // supplied by the higher target. Keep local TypeDefs and scopes.
+            if (platform != null)
+            {
+                var root = handle;
+                while (root.Kind == HandleKind.TypeReference)
+                    root = reader.GetTypeReference((TypeReferenceHandle)root).ResolutionScope;
+                if (root.Kind == HandleKind.AssemblyReference) leaf = platform.Select(leaf);
+            }
+            var (scope, name) = leaf;
             return $"{Encode(scope)}:{Encode(name)}";
         }
 

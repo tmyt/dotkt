@@ -15,14 +15,20 @@ internal sealed class StdlibOperationRoutes : IDisposable
     readonly Guid module;
     readonly HashSet<string> inherited = new(StringComparer.Ordinal);
 
+    internal static string[] CompileReferences(string project)
+    {
+        const string prefix = "compile-ref=";
+        return File.ReadLines(Path.Combine(project, "dotkt-compile-options.txt"))
+            .Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(line => line[prefix.Length..]).ToArray();
+    }
+
     internal StdlibOperationRoutes(MetadataReader metadata, string project)
     {
         this.metadata = metadata;
         attributes = new(metadata);
         module = metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
-        const string prefix = "compile-ref=";
-        refs = Backend.Build(File.ReadLines(Path.Combine(project, "dotkt-compile-options.txt")).Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
-            .Select(line => line[prefix.Length..]).ToArray());
+        refs = Backend.Build(CompileReferences(project));
         // A redeclaration can have no CLR binding of its own. Only a real
         // call identifies the overridden slot; the private MethodDef does not.
         foreach (var input in File.ReadLines(Path.Combine(project, "dotkt-bir-outputs.txt")))

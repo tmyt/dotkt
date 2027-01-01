@@ -17,13 +17,15 @@ Snapshots retain the Kotlin and C# client sources for future mixed restores,
 and the Kotlin dispatch driver source for future replays.
 
 Compare each new reference image with its implementation by following the
-same FIR operand positions to physical entries in each image. Across writers,
-compare only the old published operations with their replacements in the
-same target family. Resolve each side's links locally before comparing roles,
-generic argument and evidence order, and projected invocation plans. Neither
-FIR order nor PE row numbers are cross-version keys. The higher-family check
-uses package validation and executable substitution, not raw equality of
-framework assembly versions.
+same FIR operand positions to physical entries in each image. Compare layouts
+and published operations for the same replacements as the executable check:
+within each family and from each .NET 8 cohort to the .NET 10 candidate.
+Resolve each side's links locally before comparing roles, generic argument
+and evidence order, and projected invocation plans. Neither FIR order nor PE
+row numbers are cross-version keys. For the upward comparison only, resolve
+framework type references through the higher consumer's selected target pack,
+including type forwarders. Keep publisher identities and non-framework
+scopes exact. A newer reference cannot be satisfied by an older target.
 
 Compare **operations**, not all attributes on the matching definitions.
 Callers must retain an address for nonliteral storage, the ability to

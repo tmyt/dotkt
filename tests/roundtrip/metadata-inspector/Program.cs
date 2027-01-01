@@ -33,6 +33,12 @@ if (args is [var comparison, var baseline, var candidate] && (comparison switch
     return;
 }
 
+if (args is ["--compare-family-roles", var lower, var higher, var targetProject])
+{
+    PublishedRoles.CompareFamilies(lower, higher, targetProject);
+    return;
+}
+
 if (args is ["--stdlib-portable-roots", var frontend, var privateStdlib, var runtimeStdlib, var compileInputs, var rootsOutput, .. var oldRoots])
 {
     StdlibPortableRoots.Check(frontend, privateStdlib, runtimeStdlib, compileInputs, rootsOutput, oldRoots);
