@@ -176,7 +176,7 @@ static partial class KotlinOverrideSlotBridge
                     {
                         var association = implementation.Source?.PropertyAssociation.OrDefault()
                             ?? implementation.Header?.PropertyAssociation.OrDefault();
-                        if (definition.Kind == "interface")
+                        if (slot.IsInterface)
                             KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge, slot.IdentityName, slot.PropertyAccessor, association);
                         else KotlinPropertyAccessors.AssociateBridgeProperty(declaration, bridge, slot.IdentityName, slot.PropertyAccessor,
                             association, slot.Parameters, slot.Return);

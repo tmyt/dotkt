@@ -82,7 +82,7 @@ static partial class DeclarationSignatureIdentity
     public static BirFileDeclaration[] Capture(IEnumerable<BirFileDeclaration> roots)
     {
         ResetModule();
-        BirGraphValue Walk(BirGraphValue node, string owner)
+        BirGraphValue Walk(BirGraphValue node, string owner, bool annotationConstructor = false)
         {
             owner = node switch
             {
@@ -102,7 +102,12 @@ static partial class DeclarationSignatureIdentity
                     SignatureOverrideDeclarations = method.Params.HasValue && method.Overrides.HasValue
                         ? OverrideIds(method.Overrides.Value) : method.SignatureOverrideDeclarations,
                 },
-                BirConstructor constructor => constructor with { Params = CaptureParameters(constructor.Params, default) },
+                // Annotation arguments are serialized by CustomAttribute
+                // readers using the constructor's element types. There is one
+                // primary constructor, not a Kotlin overload family. Keep its
+                // signature free of declaration discriminators.
+                BirConstructor constructor when !annotationConstructor =>
+                    constructor with { Params = CaptureParameters(constructor.Params, default) },
                 BirInheritedClassMethod method => method with {
                     Params = CaptureParameters(method.Params, method.TypeParams),
                     SignatureOverrideDeclarations = method.Params.HasValue && method.Overrides.HasValue
@@ -121,7 +126,8 @@ static partial class DeclarationSignatureIdentity
                 BirInlineLambda lambda => lambda with { Params = CaptureParameters(lambda.Params, default) },
                 _ => node,
             };
-            return node.RewriteChildren(child => Walk(child, owner));
+            var annotation = node is IBirTypeDeclaration typeOwner && typeOwner.Mods.OrDefault()?.Annotation.OrDefault() == true;
+            return node.RewriteChildren(child => Walk(child, owner, annotation && child is BirConstructor));
         }
         var rootList = roots.Select(root => (BirFileDeclaration)Walk(root, root.FileClass.OrDefault())).ToArray();
         if (rootList.Length != 0)

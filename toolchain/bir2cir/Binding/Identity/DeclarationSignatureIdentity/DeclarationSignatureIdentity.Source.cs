@@ -95,7 +95,19 @@ static partial class DeclarationSignatureIdentity
             if (signature == null) continue;
             var arguments = ((TypeNode.Fqn)edge.Owner.Value).Args ?? [];
             var closed = signature.Select(t => SupertypeGraph.SubstOwnerTvs(t, arguments)).ToArray();
-            Parameters(body.Params.OrEmpty(), closed);
+            // A forwarding MethodDef implements the selected, complete
+            // signature. Its callback modifier is already present there (a
+            // referenced CLR delegate need not look like the local Fn node).
+            // Transfer the whole outer chain once, retaining the value below.
+            var operands = body.Params.OrEmpty();
+            for (var i = 0; i < closed.Length; i++)
+            {
+                var operand = operands[i];
+                var value = operand.Type.Value;
+                while (value is TypeNode.Mod current) value = current.Of;
+                operand.Type = ApplySlotModifiers(closed[i], value);
+                operand.FunctionSignatureType = default;
+            }
             edge.Params = CopyTypes(closed);
         }
         foreach (var type in plan.Parameters.Values.SelectMany(value => value))
@@ -111,6 +123,11 @@ static partial class DeclarationSignatureIdentity
             root.Types = root.Types.Value.Where(type => !removed.Any(value => ReferenceEquals(value, type))).ToArray();
         }
     }
+
+    static TypeNode ApplySlotModifiers(TypeNode signature, TypeNode value) =>
+        signature is TypeNode.Mod m
+            ? new TypeNode.Mod(m.Req, BirGraphValue.CopyType(m.M), ApplySlotModifiers(m.Of, value))
+            : value;
 
     static TypeNode[] CopyTypes(IEnumerable<TypeNode> types) => types.Select(BirGraphValue.CopyType).ToArray();
 }
