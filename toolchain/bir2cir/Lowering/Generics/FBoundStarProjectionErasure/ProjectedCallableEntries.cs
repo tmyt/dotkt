@@ -1210,8 +1210,14 @@ sealed partial class ProjectedCallableEntries
     TypeNode Proof(TypeNode ordinary, TypeNode bound, Scope ownerScope, Scope methodScope, TypeNode[] required = null)
     {
         var evidence = Scope.For(ordinary, ownerScope, methodScope).ToArray();
-        return evidence.OrderByDescending(e => e.Slot.Bound == bound).FirstOrDefault(e =>
-            (required ?? [bound]).All(c => e.Slot.Proves(c, Proves))).Variable;
+        var bounds = required ?? [bound];
+        var facet = evidence.OrderByDescending(e => e.Slot.Bound == bound).FirstOrDefault(e =>
+            bounds.All(c => e.Slot.Proves(c, Proves))).Variable;
+        if (facet != null) return facet;
+        // A material argument, unlike separate interface facets, can
+        // witness a conjunction inherited through the nominal class.
+        return Scope.MaterialFact(ordinary, ownerScope, methodScope) is { } material &&
+            bounds.All(c => material.Formal.Constraints.OrEmpty().Any(b => Proves(b, c))) ? material.Variable : null;
     }
 
     bool Proves(TypeNode source, TypeNode target) =>

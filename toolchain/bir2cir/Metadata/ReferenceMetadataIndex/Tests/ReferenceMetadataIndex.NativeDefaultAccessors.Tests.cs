@@ -156,7 +156,7 @@ sealed partial class ReferenceMetadataIndex
                 var authoredParameters = new[] { new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { rightArgument, disposable } } };
                 if (!index.TrySelectedNullableGenericSlot(constraintOwner, false, 0, 1,
                         [rightArgument], KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(authoredParameters, []),
-                        out _, out _, out _, out _, out var selectedBounds, out _, out _, out _,
+                        out _, out _, out _, out _, out var selectedBounds, out _, out _,
                         semanticConstraints: true, selectedNativeSlot: constraintMethod)
                     || selectedBounds is not [var selectedParameter]
                     || !selectedParameter.Constraints.Value.SequenceEqual(new TypeNode[] { new TypeNode.Tv("type", 0), disposable }))

@@ -16,9 +16,10 @@ for declaration in closures:
     frame = frames[id(declaration)]
     source_arities.add(frame["sourceArity"])
     assert frame["nullable"] == [0], (declaration["name"], frame)
-    expected_storage = {1: [], 2: [0]}[frame["sourceArity"]]
-    assert frame["storage"] == expected_storage and frame["nullableStorage"] == []
-    assert len(declaration["typeParams"]) == frame["sourceArity"] + 1 + len(expected_storage)
+    # Capturing T and R does not add the callback body's storage demand to
+    # the closure declaration. Its nullable capture remains in the frame.
+    assert frame["storage"] == frame["nullableStorage"] == [], (declaration["name"], frame)
+    assert len(declaration["typeParams"]) == frame["sourceArity"] + len(frame["nullable"])
     assert frame["order"] == list(range(len(declaration["typeParams"])))
 assert source_arities == {1, 2}, source_arities
 print("Default closure source-to-physical frames are preserved")

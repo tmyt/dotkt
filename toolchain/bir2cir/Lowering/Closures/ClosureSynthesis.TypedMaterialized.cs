@@ -132,7 +132,13 @@ static partial class ClosureSynthesis
                 LocalFieldDefinitions.BindMaterializedStorage(declaration,
                     declaration.Fields.OrEmpty().Select(field => ((BirGraphValue)field, field)));
                 var ownerFrame = declaration.KotlinSupertypesPre.OrDefault()?.NullableFrame;
-                foreach (var method in declaration.Methods.OrEmpty()) projectMethod?.Invoke(method, ownerFrame);
+                foreach (var method in declaration.Methods.OrEmpty())
+                {
+                    // A SAM imported in an inline body arrives after the module's initial capture.
+                    // Admit its carried source edges before allocating any callable entries.
+                    DeclarationSignatureIdentity.CaptureSourceOverrideFacts(method);
+                    projectMethod?.Invoke(method, ownerFrame);
+                }
                 if (sam.SamType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true } owner
                     || owner.Name != declaration.Name.OrDefault()
                     || Admit(declaration) is not BirClassDefinition { Generated.Value: true } admittedSam
