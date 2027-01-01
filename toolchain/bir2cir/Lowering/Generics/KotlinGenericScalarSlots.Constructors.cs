@@ -7,7 +7,8 @@ static partial class KotlinGenericScalarSlots
     sealed record ScalarConstructor(BirConstructor Declaration, TypeNode.Tv[] ErasedSlots);
     sealed record ConstructorForwarder(BirConstructor Target, TypeNode.Tv[] ErasedSlots, TypeNode[] Types, string Key);
 
-    internal static (Action ProtectKotlinConstructors, IReadOnlyDictionary<string, TypeNode.Tv[]> ClrForwarders)
+    internal static (Action ProtectKotlinConstructors, IReadOnlyDictionary<string, TypeNode.Tv[]> ClrForwarders,
+        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> OpaqueStorage)
         ProjectOwners(IReadOnlyList<BirFileDeclaration> roots, GenericRepresentationPolicy policy, ReferenceMetadataIndex refs)
     {
         var declarations = roots.SelectMany(file => file.Types.OrEmpty()).ToArray();
@@ -17,10 +18,12 @@ static partial class KotlinGenericScalarSlots
         var forwarders = new Dictionary<string, TypeNode.Tv[]>(StringComparer.Ordinal);
         var physical = new TypeNode.Fqn("object");
         var owners = declarations.OfType<BirClassDefinition>()
-            .Where(owner => OwnsScalarStorage(owner, policy, refs)).ToArray();
-        ProjectStorage(roots, owners, policy, refs);
-        foreach (var owner in owners)
+            .Where(owner => OwnsManagedAutoLayoutStorage(owner, policy, refs))
+            .Select(owner => (Owner: owner, Scalar: OwnsScalarStorage(owner, policy, refs))).ToArray();
+        var opaqueStorage = ProjectStorage(roots, owners, policy, refs);
+        foreach (var (owner, scalar) in owners)
         {
+            if (!scalar) continue;
             foreach (var constructor in owner.Ctors.OrEmpty())
             {
                 var parameters = constructor.Params.OrEmpty();
@@ -53,7 +56,7 @@ static partial class KotlinGenericScalarSlots
             }
         }
 
-        return (ProtectKotlinConstructors, forwarders);
+        return (ProtectKotlinConstructors, forwarders, opaqueStorage);
 
         void ProtectKotlinConstructors()
         {
@@ -184,7 +187,7 @@ static partial class KotlinGenericScalarSlots
             if (!constructor.DeclarationId.HasValue || !constructor.Body.HasValue || constructor.VersionOverload.HasValue
                 || constructor.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs)
                     || IsExactPlatformAttribute(attr, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", refs))
-                || scalar.Any(slot => !CanEraseOwnerScalar(slot, binders))
+                || scalar.Any(slot => !IsOrdinaryOwnerBinder(slot, binders))
                 || constructor.Vis.OrDefault() != "private" && parameters.Any(parameter => HasNativeConstructorParameter(parameter, refs))) return false;
         }
         return true;

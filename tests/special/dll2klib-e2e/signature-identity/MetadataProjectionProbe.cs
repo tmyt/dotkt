@@ -322,11 +322,18 @@ internal static class MetadataProjectionProbe
         var carrierCtor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
             MethodImplAttributes.Runtime, S(".ctor"), B(0x20, 2, 1, 0x0e, 0x1d, 0x05), 0, MetadataTokens.ParameterHandle(1));
         if (compiler)
+        {
             md.AddCustomAttribute(assembly, metadataCtor, Blob(blob =>
             {
                 Text(blob, "DotKt.Compiler");
                 Text(blob, "metadata-v1");
             }));
+            md.AddCustomAttribute(assembly, metadataCtor, Blob(blob =>
+            {
+                Text(blob, "DotKt.Abi");
+                Text(blob, "1");
+            }));
+        }
         if (generated) md.AddCustomAttribute(attribute, generatedCtor, B(1, 0, 0, 0));
         md.AddCustomAttribute(semantic, nullableCtor, B(0));
         md.AddCustomAttribute(semantic, nullableCtor, B(1, 0, 2, 0, 0));

@@ -5,6 +5,7 @@ using DotKt.Cir;
 sealed partial class GenericRepresentationPolicy
 {
     readonly HashSet<BirGraphValue> _sourceNativeStorage = new(ReferenceEqualityComparer.Instance);
+    readonly HashSet<string> _managedSourceOwners = new(StringComparer.Ordinal);
     Dictionary<FieldDefinitionIdentity, BirGraphValue> _pendingNativeStorage;
 
     internal static GenericRepresentationPolicy CreateSource(IReadOnlyList<BirFileDeclaration> roots,
@@ -18,6 +19,9 @@ sealed partial class GenericRepresentationPolicy
             {
                 if (declaration.Name.OrDefault() is not string name || !declaration.Kind.HasValue) continue;
                 policy._localOwners.Add(name);
+                if (declaration is BirInterfaceDefinition || declaration is BirClassDefinition { Kind.Value: "class" } ordinary
+                    && ordinary.Mods.OrDefault()?.Value.OrDefault() != true && !ordinary.Underlying.HasValue)
+                    policy._managedSourceOwners.Add(name);
                 policy._sourceVisibility[name] = (PublishedApiTypeVisibilityLowering.ResolveVisibility(declaration),
                     declaration.SemanticOwner.OrDefault() ?? declaration.NestedIn.OrDefault());
                 if (declaration is BirClassDefinition native && native.ClrClassAbi.OrDefault())
@@ -39,6 +43,18 @@ sealed partial class GenericRepresentationPolicy
         if (policy._localNativeSlotOwners.Count != 0) policy.ValidateClrClassSlots(roots);
         policy.RecordSourceNativeFields(roots);
         return policy;
+    }
+
+    // Reference storage is a property of the selected type, independently
+    // of whether Kotlin or CLR owns its declaration slots. A scoped alias
+    // must be classified by its physical target, not its Kotlin class shell.
+    internal bool IsManagedStorageType(TypeNode.Fqn type)
+    {
+        if (type.ProducerRelative == true) return false;
+        if (type.DeclarationAssembly != null)
+            return _references?.PhysicalOwnerDefinition(type) is { IsValueType: false } definition
+                && (definition.IsClass || definition.IsInterface);
+        return _managedSourceOwners.Contains(type.Name) && UnscopedStorageOwner(type.Name).Alias == null;
     }
 
     internal bool CanOwnExistentialCarrier(IBirTypeDeclaration declaration) =>

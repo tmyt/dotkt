@@ -731,7 +731,6 @@ sealed class Pipeline
             && (sourceIndex.DeclarationIds.Contains(id) || refs.HasSourceInstanceDeclaration(owner, id,
                 refs.NullableMethodFrame(id)?.PhysicalArity ?? arity));
         InheritedMemberOwnerBinding.ProjectOwners(captured, refs, PublishedKotlinDeclaration);
-        var (protectKotlinConstructors, clrConstructorForwarders) = KotlinGenericScalarSlots.ProjectOwners(captured, genericRepresentations, refs);
         var scalarSlots = KotlinGenericScalarSlots.ApplyAll(captured, genericRepresentations, refs);
         KotlinCollectionSlotSynthesis.EraseGenericQueryParameters(captured, refs, sourceIndex.CollisionAliases);
         var valueSources = ValueRepresentationLowering.CaptureSource(captured, sourceIndex.DeclarationIds);
@@ -747,6 +746,10 @@ sealed class Pipeline
                 localClassifiers.BindNode(node);
                 bindLocalDefaultFields(node);
             }, localDefaults);
+        // Storage projection needs every executable use of the selected fields
+        // and accessors, including occurrences introduced by default expansion.
+        var (protectKotlinConstructors, clrConstructorForwarders, opaqueStorage) =
+            KotlinGenericScalarSlots.ProjectOwners(captured, genericRepresentations, refs);
         // Runtime bodies consume the paired reference declaration's ABI by its
         // exact source identity, independently of their own body-only demand.
         var declaredMethodFrames = substituteStdlibBuild
@@ -758,7 +761,7 @@ sealed class Pipeline
         var materializedSlotEdges = new SupertypeGraph.NullableEdgeProjections(new InnerApplicationOrder(captured, refs));
         var representationMethodFrames = NullableRepresentationMaterialization.Apply(
             captured, sourceIsValue, refs, policy: genericRepresentations, declaredMethods: declaredMethodFrames,
-            edgeProjections: materializedSlotEdges, witnesses: nullableWitnessDemand);
+            edgeProjections: materializedSlotEdges, witnesses: nullableWitnessDemand, opaqueStorage: opaqueStorage);
         protectKotlinConstructors();
         refs.CaptureLocalAliasFrames(captured);
         restoreDefaultFrames();
@@ -1816,11 +1819,17 @@ sealed class Pipeline
         // Implementing obligations are module-wide: an external slot may be
         // reached through a Kotlin interface in another input file.
         ForeignNullableGenericCrossing.CheckImplementedSlots(physicalRoots, refs);
+        // The Kotlin producer owns the profile, independently of body stripping
+        // or how the resulting CIR is packaged. Stdlib also has no-FIR builds.
+        var assemblyMetadataOwner = _options.StdlibMode == BuildStdlibMode.App
+            ? physicalDocuments.FirstOrDefault(root => root.KotlinMetadata.HasValue)
+            : physicalDocuments.FirstOrDefault();
+        if (assemblyMetadataOwner != null)
+            RoundtripMetadata.PublishAssemblyProfile(assemblyMetadataOwner);
         // Consume CLR attribute origin and select each external constructor from
         // its declaration, retaining the shared foreign-parameter validation.
         foreach (var (root, file) in physicalRoots)
         {
-            RoundtripMetadata.PublishAssemblyOrigin(root);
             TypedAttributeBinding.Apply(emittedLocalTypes, root, refs, file);
             EntryPointApartment.Bind(root, refs);
         }

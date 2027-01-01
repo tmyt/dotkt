@@ -70,9 +70,6 @@ static class ReferenceMetadataReader
         public MalformedTrustedStaticCarrierException(string message, Exception inner = null) : base(message, inner) { }
     }
 
-    const string DotKtAssemblyMarkerAttr = "System.Reflection.AssemblyMetadataAttribute";
-    internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
-    internal const string DotKtAssemblyMarkerValue = "metadata-v1";
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
 
     // ---- Call-substitution lookups (consumed by MemberCallSubstitution) ----
@@ -97,8 +94,8 @@ static class ReferenceMetadataReader
     // How a scanned row names a TypeDef it references: by exact metadata name, scoped to the assembly a consumer
     // reaches it through. A core signature primitive keeps no scope; the selected core image is its identity. A
     // TypeDef of the compile stdlib is compiler vocabulary: the row spells it by its Kotlin name, unscoped, and the
-    // vocabulary rule reads that spelling in the compile stdlib. No other leaf is a bare spelling, so no consumer can
-    // re-resolve one in a different reference.
+    // vocabulary rule reads that spelling in the compile stdlib. Generated existential carriers are already exact
+    // CLR types, not source vocabulary. They keep the selected TypeDef's name and scope even within that stdlib.
     internal sealed record ScanScope(Assembly CoreAssembly, Func<string, string> LinkName, string CompileStdlib = null,
         Action<string> TraceSuspend = null, DefinitionImports DefinitionImports = null)
     {
@@ -842,11 +839,11 @@ static class ReferenceMetadataReader
         try
         {
             return asm.GetCustomAttributesData().Any(c =>
-                c.AttributeType.FullName == DotKtAssemblyMarkerAttr
-                && MetadataAttributes.IsAssemblyMarkerScope(c.AttributeType.Assembly.GetName())
+                c.AttributeType.FullName == AssemblyAbiProfile.AttributeName
+                && AssemblyAbiProfile.IsFrameworkScope(c.AttributeType.Assembly.GetName())
                 && c.ConstructorArguments.Count == 2
-                && c.ConstructorArguments[0].Value as string == DotKtAssemblyMarkerKey
-                && c.ConstructorArguments[1].Value as string == DotKtAssemblyMarkerValue);
+                && c.ConstructorArguments[0].Value as string == AssemblyAbiProfile.OriginKey
+                && c.ConstructorArguments[1].Value as string == AssemblyAbiProfile.OriginValue);
         }
         catch
         {
@@ -1974,7 +1971,7 @@ static class ReferenceMetadataReader
         TypeNode.Fqn Nominal(Type definition, TypeNode[] arguments = null) =>
             sourceHierarchy && IsDotKtEmittedAssembly(definition.Assembly) && HasKotlinOwnerContract(definition)
             ? new(ExactPhysicalMetadataName(definition), arguments) { KotlinAssembly = definition.Assembly.GetName().Name }
-            : stdlibVocabulary && IsCompileStdlib(definition)
+            : stdlibVocabulary && IsCompileStdlib(definition) && TypeFacts(definition)?.StarProjection == null
             ? new(DottedFqn(StripGenericArity(definition.FullName ?? definition.Name)), arguments)
             : new(ExactPhysicalMetadataName(definition), arguments) {
                 Assembly = IsCorePrimitive(definition) ? null
