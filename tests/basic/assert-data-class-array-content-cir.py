@@ -35,7 +35,11 @@ for name in ("InArrayRecord", "StarArrayRecord", "GenericArrayRecord"):
                     and [owner_element, {"t": "fqn", "name": "object"}] in frames), (name, method, frames)
             body, = [node["body"] for node in declaration["methods"] if node.get("localMethodDefinitionSlot") == slot]
             arguments = [{"t": "tv", "scope": "method", "i": i} for i in (0, 1)]
-        call, = [node for node in objects(body) if node.get("method") == helper]
+        # The Kotlin entry, not the source-arity CLR facade, carries the
+        # separate readable element and physical component arguments.
+        entry = "dotkt$kotlin$" + helper
+        call, = [node for node in objects(body) if node.get("memberRef", {}).get("name") == entry]
+        assert call["method"] == entry and call["memberRef"]["assembly"] == "DotKt.Stdlib", (name, method)
         assert call.get("typeArgs") == arguments, (name, method, call.get("typeArgs"))
         assert call["memberRef"]["genericArity"] == 2, (name, method)
 
