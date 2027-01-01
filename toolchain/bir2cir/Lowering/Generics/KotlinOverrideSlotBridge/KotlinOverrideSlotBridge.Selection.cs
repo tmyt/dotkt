@@ -37,8 +37,10 @@ static partial class KotlinOverrideSlotBridge
                 interfaceOwner ? ReferenceMethod : null, taskOnly);
         }
 
-        internal System.Reflection.MethodInfo ReferenceMethod =>
-            (IsInterface ? NativeInterfaceMethod : NativeBaseMethod) ?? ReferencedMethod;
+        internal System.Reflection.MethodInfo NativeMethod =>
+            IsInterface ? NativeInterfaceMethod : NativeBaseMethod;
+
+        internal System.Reflection.MethodInfo ReferenceMethod => NativeMethod ?? ReferencedMethod;
     }
 
     // The selected Kotlin declaration's own types, read from its identity before its owner's arguments close them:

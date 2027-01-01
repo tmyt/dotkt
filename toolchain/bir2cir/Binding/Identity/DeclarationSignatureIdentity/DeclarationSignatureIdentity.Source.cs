@@ -121,7 +121,7 @@ static partial class DeclarationSignatureIdentity
                 var signature = edge.LocalMethodDefinition is { } local ? localSlots.GetValueOrDefault(local)
                     : edge.LocalOverrideTarget is { } id ? localDeclarationSlots.GetValueOrDefault(id)
                     : edge.SelectedReferenceMethod is { } selected ? refs?.EmittedMethodSignature(selected).Parameters : null;
-                if (signature == null || !signature.Any(t => t is TypeNode.Mod)) continue;
+                if (signature == null || !signature.Any(t => t != SignatureValueTypes.Of(t))) continue;
                 var arguments = ((TypeNode.Fqn)edge.Owner.Value).Args ?? [];
                 edge.Params = signature.Select(t => SupertypeGraph.SubstOwnerTvs(t, arguments)).ToArray();
                 refine = true;
@@ -132,9 +132,9 @@ static partial class DeclarationSignatureIdentity
             // distinguish those slots. Partition by the completed modifier chains, not by the order
             // of the edges. An unchanged edge already carries its independently selected signature.
             var operands = body.Params.OrEmpty();
-            TypeNode[] BodySignature(BirMethodImpl edge) => edge.Params.Value.Select((slot, index) =>
-                ApplySlotModifiers(slot, SignatureValueTypes.Of(operands[index].Type.Value))).ToArray();
-            var groups = edges.Select(row => (row.Edge, row.Interface, Signature: BodySignature(row.Edge)))
+            // The selected, closed signature is authoritative even under arrays
+            // and constructed types. The stack projection loses those modifiers.
+            var groups = edges.Select(row => (row.Edge, row.Interface, Signature: row.Edge.Params.Value))
                 .GroupBy(row => DeclarationIdentityBinding.PhysicalSignature(body.TypeParams.OrEmpty().Length,
                     row.Signature, body.Ret.Value, refs), StringComparer.Ordinal)
                 // Keep the class slot on the original getter that owns MethodSemantics. The other
@@ -144,7 +144,7 @@ static partial class DeclarationSignatureIdentity
             var primary = groups[0].First().Signature;
             for (var i = 0; i < primary.Length; i++)
             {
-                operands[i].Type = primary[i];
+                operands[i].Type = BirGraphValue.CopyType(primary[i]);
                 operands[i].FunctionSignatureType = default;
             }
             // The collision projection consumes only the original MethodDef's signature.
@@ -188,11 +188,6 @@ static partial class DeclarationSignatureIdentity
             root.Types = root.Types.Value.Where(type => !removed.Any(value => ReferenceEquals(value, type))).ToArray();
         }
     }
-
-    static TypeNode ApplySlotModifiers(TypeNode signature, TypeNode value) =>
-        signature is TypeNode.Mod m
-            ? new TypeNode.Mod(m.Req, BirGraphValue.CopyType(m.M), ApplySlotModifiers(m.Of, value))
-            : value;
 
     static TypeNode[] CopyTypes(IEnumerable<TypeNode> types) => types.Select(BirGraphValue.CopyType).ToArray();
 }

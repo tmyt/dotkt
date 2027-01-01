@@ -424,7 +424,7 @@ static partial class KotlinOverrideSlotBridge
                 }
             }
             var typeParameters = SubstituteParameters(slot.TypeParameters, slot.SemanticSpec.Args ?? []);
-            var nativeMethodFrame = slot.NativeInterfaceMethod != null
+            var nativeMethodFrame = slot.NativeMethod != null
                 && slot.SelectedReferenceOverride?.Row?.NativeMethodKey.HasValue == true
                 && typeParameters is { Length: > 0 } ? typeParameters : null;
             var nativeMetadata = slot.IsInterface && slot.Referenced
@@ -480,11 +480,18 @@ static partial class KotlinOverrideSlotBridge
                 target != SignatureValueTypes.Of(target) && !BirTypeLowering.SamePhysicalSlotType(
                     SupertypeGraph.SubstOwnerTvs(body, ownArguments), target, context.SlotProjection,
                     returnPosition: returns, leftReturnsValue: returns && implementation.ReturnsValue, compareSlotOwners: true);
+            // A Kotlin class override inherits the selected declaration's
+            // parameter discriminators during signature allocation. Comparing
+            // against the unallocated body here would create a new virtual slot.
+            bool InheritsParameters() => !slot.IsInterface && slot.NativeMethod == null
+                && slot.SelectedReferencedDeclarationId is { } id
+                && implementation.Source?.SignatureOverrideDeclarations.OrEmpty().Contains(id) == true
+                && DeclarationSignatureIdentity.InheritsParameters(refs, id);
             var needsSignature = rejectNullQuery || fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge
                 || slot.SignatureReturn != null && NeedsExactEntry(implementation.Return, descriptorReturn, returns: true)
                 || slot.Signature != null && implementation.Parameters.Zip(slot.Signature).Any(pair =>
                     NeedsExactEntry(FunctionSignatureIdentity.SignatureType(pair.First.Type, pair.First.Signature),
-                        pair.Second, returns: false));
+                        pair.Second, returns: false)) && !InheritsParameters();
             if (!needsSignature && selectedBody is { IsDefault: false, MethodDefinition: not null } && reimplements
                 && slot.Referenced && definition.Base is {} parent
                 && (parent.DeclarationAssembly != null || !defs.ContainsKey(parent.Name))
