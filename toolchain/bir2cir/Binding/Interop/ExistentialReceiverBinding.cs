@@ -80,6 +80,14 @@ static partial class ExistentialReceiverBinding
         }
     }
 
+    static void ValidateSlotShape(SlotSelection selected, string sourceMethod, string accessorKind, int parameters, int arity)
+    {
+        var slot = selected.Slot;
+        if (slot.ParamCount != parameters || slot.GenericArity != arity || slot.AccessorKind != accessorKind && accessorKind != null)
+            throw new InvalidOperationException($"bir2cir: existential slot '{selected.Owner.Name}.{slot.Name}' "
+                + $"does not have the shape of its selected call '{sourceMethod}'");
+    }
+
     // The use's selected declaration (its id, the exact local MethodDef, or a CLR accessor on its constructed
     // declaring type) names the slot. The receiver graph only locates the carrier that publishes
     // it; a name, signature or nearest-level preference never selects one.
@@ -113,9 +121,7 @@ static partial class ExistentialReceiverBinding
                     // A value stored through the public carrier can still use a producer-only slot
                     // of its selected local source declaration (e.g. after lifting a lexical this).
                     if (owner.DeclarationAssembly == null && index.PrivateMembers.TryGetValue(owner.Name, out var privateMembers))
-                        candidates.AddRange(privateMembers.Where(member => selectedId != null
-                                ? member.Access.SourceId == selectedId : selectedSourceDefinition != null
-                                    && member.Access.SourceDefinition == selectedSourceDefinition)
+                        candidates.AddRange(privateMembers.Where(member => member.Access.Selects(selectedId, selectedSourceDefinition))
                             .Select(member => new SlotSelection(member.Access.AccessOwner, member.Slot, PrivateAccess: true)));
                     if (owner.DeclarationAssembly == null && index.Bases.TryGetValue(owner.Name, out var parents)) next.AddRange(parents);
                     else if (refs.TryReferenceTypeShape(owner, out _, out _, out var baseType, out var interfaces))
@@ -138,10 +144,7 @@ static partial class ExistentialReceiverBinding
                     + $"reaches {candidates.Count} distinct slots of its selected declaration");
             if (candidates.Count == 1)
             {
-                var slot = candidates[0].Slot;
-                if (slot.ParamCount != pc || slot.GenericArity != ga || slot.AccessorKind != accessorKind && accessorKind != null)
-                    throw new InvalidOperationException($"bir2cir: existential slot '{candidates[0].Owner.Name}.{slot.Name}' "
-                        + $"does not have the shape of its selected call '{sourceMethod}'");
+                ValidateSlotShape(candidates[0], sourceMethod, accessorKind, pc, ga);
                 return candidates[0];
             }
         }

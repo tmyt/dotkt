@@ -84,7 +84,7 @@ static partial class FBoundStarProjectionErasure
                     privateMethods.Add(slot);
                     context.Declarations.PrivateAccessSlots.Add(RuntimeMethodDefinitions.IdentityOf(slot),
                         new(owner.ErasedName, privateOwner, method.DeclarationId.OrDefault(),
-                            RuntimeMethodDefinitions.IdentityOf(method)));
+                            RuntimeMethodDefinitions.IdentityOf(method), slot));
                 }
                 else methods.Add(slot);
                 methodProofSources.Add((slot, method));

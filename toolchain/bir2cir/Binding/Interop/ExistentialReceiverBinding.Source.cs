@@ -35,16 +35,11 @@ static partial class ExistentialReceiverBinding
                 foreach (var method in owner.Methods.Value)
                 {
                     if (method.Static.OrDefault() || !method.Name.HasValue) continue;
-                    var property = KotlinPropertyAccessors.TryIdentity(method, out var propertyName, out var accessor);
                     var identity = method.DeclarationId.OrDefault();
                     var definition = RuntimeMethodDefinitions.IdentityOf(method);
-                    var member = new Member(method.Name.Value, property ? propertyName : method.ExistentialSourceMember.OrDefault() ?? method.Name.Value,
-                        property ? accessor : null, method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault())
-                            .Where(type => type != null).Select(BirGraphValue.CopyType).ToArray(),
-                        BirGraphValue.CopyType(method.Ret.OrDefault()), method.TypeParams.OrEmpty().Length, identity,
-                        method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
+                    var member = ReadSlot(method, identity, definition,
                         identity == null ? null : index.SourceDeclarations.GetValueOrDefault(identity),
-                        definition, nativeAccessors?.GetValueOrDefault(definition));
+                        nativeAccessors?.GetValueOrDefault(definition));
                     if (semantic != null) members.Add(member);
                     if (privateAccess?.GetValueOrDefault(definition) is { } access && access.AccessOwner.Name == name)
                     {
@@ -59,6 +54,45 @@ static partial class ExistentialReceiverBinding
                 index.Bases[name] = owner.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().ToArray();
             }
         return index;
+    }
+
+    static Member ReadSlot(BirFunctionDeclaration method, string identity, MethodDefinitionIdentity definition,
+        string sourceId = null, ReferenceMetadataIndex.MetadataMethodSlot[] nativeAccessors = null)
+    {
+        var property = KotlinPropertyAccessors.TryIdentity(method, out var propertyName, out var accessor);
+        return new(method.Name.Value, property ? propertyName : method.ExistentialSourceMember.OrDefault() ?? method.Name.Value,
+            property ? accessor : null, method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault())
+                .Where(type => type != null).Select(BirGraphValue.CopyType).ToArray(),
+            BirGraphValue.CopyType(method.Ret.OrDefault()), method.TypeParams.OrEmpty().Length, identity,
+            method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
+            sourceId, definition, nativeAccessors);
+    }
+
+    // The late physical owner may already be the public carrier (for example
+    // after suspend lowering). It does not declare the producer's private slot.
+    // Select the recorded slot for this exact declaration before checking CLR access.
+    internal static BirGraphValue BindProducerPrivateAccess(BirCallInstance call,
+        ILookup<string, FBoundStarProjectionErasure.PrivateAccessSlot> privateSlots)
+    {
+        if (privateSlots == null || call.OwnerType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } carrier
+            || !privateSlots.Contains(carrier.Name) || !call.Recv.HasValue || call.Super.OrDefault()
+            || call.MemberRef.HasValue || call.NativeMethodKey.HasValue || call.ExternalMember.HasValue) return null;
+        var sourceId = FBoundStarProjectionErasure.SelectedSourceDeclaration(call);
+        var slots = privateSlots[carrier.Name].Where(slot => slot.Selects(sourceId, call.LocalMethodDefinition)).Take(2).ToArray();
+        if (slots.Length == 0) return null;
+        if (slots.Length > 1)
+            throw new InvalidOperationException($"bir2cir: carrier '{carrier.Name}' has multiple private slots for its selected declaration");
+        var access = slots[0];
+        var method = access.Slot;
+        var selected = new SlotSelection(access.AccessOwner,
+            ReadSlot(method, method.DeclarationId.OrDefault(), RuntimeMethodDefinitions.IdentityOf(method)), PrivateAccess: true);
+        var property = KotlinPropertyAccessors.TryCallIdentity(call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(),
+            call.Method.OrDefault(), call.Prop.OrDefault(), out var propertyName, out var accessor);
+        var arguments = call.Args.OrEmpty();
+        var count = call.Sig.OrDefault()?.Length ?? call.ArgTypes.OrDefault()?.Length ?? arguments.Length;
+        var methodArguments = call.TypeArgs.OrEmpty();
+        ValidateSlotShape(selected, call.Method.OrDefault(), property ? accessor : null, count, methodArguments.Length);
+        return BindSelectedSourceCall(call, selected, arguments, methodArguments, property, propertyName, accessor, null);
     }
 
     internal static void Apply(BirFileDeclaration root, Index index, ReferenceMetadataIndex refs)
@@ -208,6 +242,12 @@ static partial class ExistentialReceiverBinding
             }
             return node;
         }
+        return BindSelectedSourceCall(node, selected, arguments, methodArguments, property, propertyName, accessor, expected);
+    }
+
+    static BirGraphValue BindSelectedSourceCall(BirGraphValue node, SlotSelection selected, IBirExpression[] arguments,
+        TypeNode[] methodArguments, bool property, string propertyName, string accessor, TypeNode expected)
+    {
         var replacement = selected.Bind(node, arguments);
         if (property) { KotlinPropertyAccessors.PreserveCallIdentity(replacement, propertyName, accessor); replacement.Prop = default; }
         var physical = FBoundStarProjectionErasure.SubstituteMethodTypeArguments(selected.Slot.Return, methodArguments);

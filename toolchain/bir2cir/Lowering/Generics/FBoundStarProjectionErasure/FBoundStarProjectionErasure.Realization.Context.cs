@@ -67,7 +67,11 @@ static partial class FBoundStarProjectionErasure
     internal sealed record InheritedBaseSlot(string DeclaringOwner, BirFunctionDeclaration Source, BirFunctionDeclaration Emitted);
 
     internal sealed record PrivateAccessSlot(string Carrier, TypeNode.Fqn AccessOwner, string SourceId,
-        MethodDefinitionIdentity SourceDefinition);
+        MethodDefinitionIdentity SourceDefinition, BirFunctionDeclaration Slot)
+    {
+        internal bool Selects(string id, MethodDefinitionIdentity definition) =>
+            id != null ? SourceId == id : definition != null && SourceDefinition == definition;
+    }
 
     internal sealed class SourceCarrierDeclarations
     {

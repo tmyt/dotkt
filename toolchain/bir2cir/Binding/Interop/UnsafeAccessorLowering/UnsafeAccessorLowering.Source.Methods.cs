@@ -76,6 +76,9 @@ static partial class UnsafeAccessorLowering
             if (edge.Receiver is BirThis) return node;
             return RewriteSourceSuper(node, edge, caller, context);
         }
+        if (node is BirCallInstance use
+            && ExistentialReceiverBinding.BindProducerPrivateAccess(use, context.PrivateCarrierSlots) is { } privateAccess)
+            return privateAccess;
         if (edge.Owner is not TypeNode.Fqn owner || edge.Method == null) return node;
         var targetHost = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (targetHost != null && SourcePrivateAccess(caller.Name, targetHost.Name, context.Hosts)) return node;
