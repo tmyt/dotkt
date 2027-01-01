@@ -40,6 +40,10 @@ All variants run with the frozen middle and candidate producer and stdlib.
 The candidate itself is also checked even when older snapshots are pinned.
 The non-local return requires importing the
 exported inline body, and its default argument calls into the producer.
+That body also constructs a Kotlin `ArrayList<Int>`. The reader must
+resolve the frozen constructor selection using its own stdlib bindings:
+there is no constructor on a shipped Kotlin TypeDef to call, and no
+private compiler assembly or link map from the old SDK in the snapshot.
 
 The replay check keeps both client binaries frozen and replaces the stdlib,
 then the producer, then the middle. A self-check runs only the final
