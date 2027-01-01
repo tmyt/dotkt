@@ -31,6 +31,18 @@ method roles. For example, the portable constructor key in a frozen default
 is exercised by compiling against that library with the candidate SDK, not
 by comparing two runtime DLLs or archiving the old SDK's private metadata.
 
+The Python gate also writes a cumulative `stdlib-operations.json` per target.
+A library can select a compiler operation that has **no** shipped MethodDef,
+such as an alias constructor. Follow the writer's KLIB links in its own
+private module. Include selected operations that can be copied into a
+downstream body before publication (omitted arguments and constructor
+adapters), using the typed body codec, not the private IL call graph.
+Keep the portable key, operand role and a diagnostic origin. Check every retained key against the candidate's own bindings, also
+from .NET 8 to .NET 10. Removing a frontend entry does not retire a key, and
+changing a private row or adding a runtime realization is not a failure.
+Key resolution does not establish behavior; the frozen default above
+exercises materialization and execution separately.
+
 Before the first pin, archive self-comparison exercises the capture path
 only. The reference-assembly case uses two independent builds to check
 that moving a MethodDef is harmless but changing an ordinary argument into

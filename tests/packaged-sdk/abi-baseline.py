@@ -97,9 +97,26 @@ def check_layouts(graph, previous, work):
     subprocess.run(["dotnet", inspector, "--ref", graph, *previous], check=True)
 
 
-def check_roles(graph, previous, work):
-    inspector = build_inspector(
-        ROOT / "tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj", work)
+def check_portable_operations(inspector, graph, previous, tools):
+    # Depend only on the selected operation, not on the writer's row number,
+    # physical twin or private SDK. A lower-family library can be imported on
+    # a higher target even when there is no shipped MethodDef to compare.
+    # These are substitution edges exercised by run.sh, not an inference
+    # from the numeric ordering of arbitrary target frameworks.
+    for family, lower in (("net8.0", None), ("net10.0", "net8.0")):
+        reference = tools / "stdlib" / family
+        output = graph / family / "stdlib-operations.json"
+        inputs = [p / family / output.name for p in previous if (p / family).is_dir()]
+        if lower:
+            # The current lower ledger already includes all its retained keys.
+            inputs.append(graph / lower / output.name)
+        subprocess.run(["dotnet", inspector, "--stdlib-portable-roots",
+                        reference / "kotlin-stdlib-clr-frontend.klib",
+                        reference / "DotKt.Private.Stdlib.dll", graph / family / "DotKt.Stdlib.dll",
+                        output, *inputs], check=True)
+
+
+def check_roles(inspector, graph, previous):
     for current in sorted(graph.glob("net*")):
         # Only the fixture's own ref and implementation share a FIR payload.
         # The public stdlib package supplies a single image per target.
@@ -156,6 +173,10 @@ def main():
                     *previous], check=True)
     graph = args.work / "current"
     shutil.copyfile(args.feed / f"DotKt.Stdlib.{version}.nupkg", graph / "DotKt.Stdlib.nupkg")
+    inspector = build_inspector(
+        ROOT / "tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj", args.work)
+    tools = args.work / "packages" / "dotkt.toolchain" / version / "tools"
+    check_portable_operations(inspector, graph, previous, tools)
     if not previous and not args.release:
         # Exercise the archive paths and directional API check before V1.
         snapshot = args.work / "previous" / version
@@ -163,7 +184,7 @@ def main():
         previous.append(snapshot)
     check_packages(version, graph, previous)
     check_layouts(graph, previous, args.work)
-    check_roles(graph, previous, args.work)
+    check_roles(inspector, graph, previous)
     if args.release:
         archive = capture(args.feed, args.version, args.work)
         print(f"ABI baseline pin: {json.dumps({version: digest(archive)})}")
