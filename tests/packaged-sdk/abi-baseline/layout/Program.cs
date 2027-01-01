@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using System.Text.Json;
+using System.Text;
 
 var checkReference = args.FirstOrDefault() == "--ref";
 if (checkReference) args = args[1..];
@@ -44,14 +44,26 @@ static bool Check(LayoutGraph older, LayoutGraph newer, string comparison, bool 
             before.Value.Layout == TypeAttributes.AutoLayout &&
             (!sameDistribution || after.Value.Layout == TypeAttributes.AutoLayout)) continue;
         count++;
-        var expected = JsonSerializer.Serialize(older.Describe(before.Value, [], exposed: true));
-        var actual = JsonSerializer.Serialize(newer.Describe(after.Value, [], exposed: true));
-        if (expected == actual) continue;
+        // An old signature may use an assembly which now forwards the type.
+        // Compare both signatures in the candidate's binding graph.
+        var expected = older.Describe(before.Value, newer);
+        var actual = newer.Describe(after.Value, newer);
+        var sameStorage = expected.Storage == actual.Storage;
+        var lost = expected.Fields.Except(actual.Fields).ToArray();
+        var added = sameDistribution ? actual.Fields.Except(expected.Fields).ToArray() : [];
+        if (sameStorage && lost.Length == 0 && added.Length == 0) continue;
         Console.Error.WriteLine($"Incompatible CLR layout: {key.Display} ({comparison})");
-        Console.Error.WriteLine($"  before: {expected}");
-        Console.Error.WriteLine($"  after:  {actual}");
+        if (!sameStorage)
+        {
+            Console.Error.WriteLine($"  before: {expected.Storage.Replace('\0', '/')}");
+            Console.Error.WriteLine($"  after:  {actual.Storage.Replace('\0', '/')}");
+        }
+        foreach (var field in lost) Console.Error.WriteLine($"  unavailable field binding: {field.ToString().Replace('\0', '/')}");
+        foreach (var field in added) Console.Error.WriteLine($"  additional field binding: {field.ToString().Replace('\0', '/')}");
         failed = true;
     }
+    if (sameDistribution && count == 0)
+        throw new InvalidOperationException($"No public fixture layout compared: {comparison}");
     Console.WriteLine($"CLR layout: compared {count} non-auto public layouts ({comparison})");
     return failed;
 }
@@ -96,6 +108,21 @@ sealed class LayoutGraph : IDisposable
                     if (user) UserTypes.Add(key);
                 }
             }
+            // A forwarder applies to nested types even if only the outer
+            // type has an ExportedType row. Publish the old spellings too.
+            var visible = definitions.Keys.Where(PublicTypes.Contains).ToLookup(key => key.Scope);
+            foreach (var alias in forwarders.Keys)
+            {
+                if (Resolve(alias) is not { } target) continue;
+                var prefix = target.Key.Name + '\0';
+                foreach (var child in visible[target.Key.Scope])
+                {
+                    if (!child.Name.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                    var inherited = alias with { Name = alias.Name + child.Name[target.Key.Name.Length..] };
+                    PublicTypes.Add(inherited);
+                    if (UserTypes.Contains(alias)) UserTypes.Add(inherited);
+                }
+            }
         }
         catch
         {
@@ -128,20 +155,23 @@ sealed class LayoutGraph : IDisposable
             md.GetString(exported.Namespace), name);
     }
 
-    internal Definition? Resolve(TypeKey key)
+    internal Definition? Resolve(TypeKey key) => ResolveForwarding(key) is { } canonical
+        && definitions.TryGetValue(canonical, out var definition) ? definition : null;
+
+    TypeKey? ResolveForwarding(TypeKey key)
     {
         // An outer type forward also resolves its nested types, even if the
         // assembly does not explicitly export rows for all nested types.
         var visited = new HashSet<TypeKey>();
         while (visited.Add(key))
         {
-            if (definitions.TryGetValue(key, out var definition)) return definition;
+            if (definitions.ContainsKey(key)) return key;
             var name = key.Name;
             TypeKey target;
             while (!forwarders.TryGetValue(key with { Name = name }, out target))
             {
                 var separator = name.LastIndexOf('\0');
-                if (separator == name.IndexOf('\0')) return null;
+                if (separator == name.IndexOf('\0')) return key;
                 name = name[..separator];
             }
             key = new(target.Scope, key.Name);
@@ -149,55 +179,135 @@ sealed class LayoutGraph : IDisposable
         return null;
     }
 
-    internal object Describe(Definition definition, ImmutableArray<FieldType> arguments, bool exposed)
+    internal LayoutDescription Describe(Definition root, LayoutGraph bindings)
     {
-        if (definition.Layout == TypeAttributes.AutoLayout)
-            return "auto";
+        var associations = new HashSet<FieldBinding>();
+        var ancestors = new Stack<TypeKey>();
 
-        var (md, row, _) = definition;
-        var layout = row.GetLayout();
-        var fields = Fields(definition).Select(handle =>
+        string Signature(FieldType type)
         {
-            var field = md.GetFieldDefinition(handle);
-            var visible = exposed && (field.Attributes & FieldAttributes.FieldAccessMask) is
-                FieldAttributes.Public or FieldAttributes.Family or FieldAttributes.FamORAssem;
-            var signature = field.DecodeSignature(StorageSignature.Instance, arguments);
-            return new StorageField(visible ? md.GetString(field.Name) : null,
-                definition.Layout == TypeAttributes.ExplicitLayout ? field.GetOffset() : null, Storage(signature, visible));
-        }).ToArray();
-        if (definition.Layout == TypeAttributes.ExplicitLayout)
-            fields = fields.OrderBy(field => field.Offset).ThenBy(field => JsonSerializer.Serialize(field), StringComparer.Ordinal).ToArray();
-
-        object? inherited = null;
-        if (!row.BaseType.IsNil)
-        {
-            var type = row.BaseType.Kind == HandleKind.TypeSpecification
-                ? md.GetTypeSpecification((TypeSpecificationHandle)row.BaseType).DecodeSignature(StorageSignature.Instance, arguments)
-                : new("class", TypeKey.Read(md, row.BaseType));
-            if (type.Key is { } key && !key.IsCoreBase)
-                inherited = Resolve(key) is { } parent ? Describe(parent, type.TypeArguments, exposed) : type;
+            var nominal = "";
+            if (type.Key is { } key)
+            {
+                // Even a forward to an uncaptured type supplies a nominal
+                // identity. Only storage itself requires a captured TypeDef.
+                var (scope, name) = bindings.ResolveForwarding(key) ?? key;
+                nominal = Product(scope.Name, scope.Culture, scope.PublicKeyToken, scope.Module ?? "", name);
+            }
+            return Product(type.Kind, type.Detail, nominal, Product(type.TypeArguments.Select(Signature)));
         }
-        return new { Kind = definition.Layout.ToString(), Pack = layout.PackingSize, layout.Size, Base = inherited, Fields = fields };
+
+        string DefinitionStorage(Definition definition, ImmutableArray<FieldType> arguments, string? path, bool dependency)
+        {
+            if (definition.Layout == TypeAttributes.AutoLayout) return "auto";
+
+            ancestors.Push(definition.Key);
+            var (md, row, _) = definition;
+            var layout = row.GetLayout();
+            var explicitLayout = definition.Layout == TypeAttributes.ExplicitLayout;
+            var fields = Fields(definition).Select((handle, ordinal) =>
+            {
+                var field = md.GetFieldDefinition(handle);
+                var slot = explicitLayout ? field.GetOffset() : ordinal;
+                var signature = field.DecodeSignature(StorageSignature.Instance, arguments);
+                string? child = null;
+                if (path != null && (field.Attributes & FieldAttributes.FieldAccessMask) is
+                    FieldAttributes.Public or FieldAttributes.Family or FieldAttributes.FamORAssem)
+                {
+                    var name = md.GetString(field.Name);
+                    var type = Signature(signature);
+                    associations.Add(new(path, name, type, slot));
+                    child = Product(path, "field", name, type, slot.ToString());
+                }
+                return (Slot: slot, Shape: Storage(signature, child, dependency));
+            }).ToArray();
+            if (explicitLayout)
+                fields = fields.OrderBy(field => field.Slot).ThenBy(field => field.Shape, StringComparer.Ordinal).ToArray();
+
+            var inherited = "";
+            if (!row.BaseType.IsNil)
+            {
+                var type = row.BaseType.Kind == HandleKind.TypeSpecification
+                    ? md.GetTypeSpecification((TypeSpecificationHandle)row.BaseType).DecodeSignature(StorageSignature.Instance, arguments)
+                    : new("class", TypeKey.Read(md, row.BaseType));
+                if (type.Key is { } key && !key.IsCoreBase)
+                    inherited = Resolve(key) is { } parent
+                        ? DefinitionStorage(parent, type.TypeArguments, path == null ? null : Product(path, "base"), dependency)
+                        : Product("opaque base", Signature(type));
+            }
+            ancestors.Pop();
+            return Product(definition.Layout.ToString(), layout.PackingSize.ToString(), layout.Size.ToString(),
+                InlineArrayLength(md, row)?.ToString() ?? "", inherited,
+                Product(fields.Select(field => Product(field.Slot.ToString(), field.Shape))));
+        }
+
+        string Storage(FieldType type, string? path, bool dependency)
+        {
+            switch (type.Kind)
+            {
+                case "class" or "Object" or "String" or "array" or "vector": return "ref";
+                case "function pointer": return "pointer";
+                case "pinned" or "optional modifier" or "required modifier":
+                    return Storage(type.TypeArguments[^1], path, dependency);
+            }
+            if (type.Key is not { } key || type.Kind != "value") return type.Kind;
+            if (Resolve(key) is not { } definition || dependency && ancestors.Contains(definition.Key))
+            {
+                // We cannot tell how an external value definition uses its
+                // arguments. Preserve the nominal construction and their
+                // captured ABI conservatively, not an estimated runtime size.
+                // A type can appear in an opaque wrapper's argument without
+                // embedding itself. Stop revisiting that definition's fields.
+                return Product("opaque value", Signature(type),
+                    Product(type.TypeArguments.Select(argument => Storage(argument, null, dependency: true))));
+            }
+            var @base = definition.Row.BaseType;
+            if (!@base.IsNil && @base.Kind != HandleKind.TypeSpecification && TypeKey.Read(definition.Reader, @base).IsCoreEnum)
+            {
+                // Enum values are not layout facts, but their underlying slot is.
+                var field = definition.Reader.GetFieldDefinition(Fields(definition).Single());
+                return Storage(field.DecodeSignature(StorageSignature.Instance, type.TypeArguments), path, dependency);
+            }
+            return DefinitionStorage(definition, type.TypeArguments, path, dependency);
+        }
+
+        return new(DefinitionStorage(root, [], path: "", dependency: false), associations);
+    }
+
+    // Length-prefixed atoms keep nested and literal names unambiguous without
+    // inheriting a general-purpose serializer's tree-depth limit.
+    static string Product(params string[] parts) => Product((IEnumerable<string>)parts);
+    static string Product(IEnumerable<string> parts)
+    {
+        var product = new StringBuilder();
+        foreach (var part in parts) product.Append(part.Length).Append(':').Append(part);
+        return product.ToString();
+    }
+
+    static int? InlineArrayLength(MetadataReader md, TypeDefinition row)
+    {
+        foreach (var handle in row.GetCustomAttributes())
+        {
+            var attribute = md.GetCustomAttribute(handle);
+            if (attribute.Constructor.Kind != HandleKind.MemberReference) continue;
+            var constructor = md.GetMemberReference((MemberReferenceHandle)attribute.Constructor);
+            if (constructor.Parent.Kind != HandleKind.TypeReference || !md.StringComparer.Equals(constructor.Name, ".ctor")
+                || !TypeKey.Read(md, constructor.Parent).IsFrameworkInlineArray) continue;
+            var signature = constructor.DecodeMethodSignature(StorageSignature.Instance, []);
+            var blob = md.GetBlobReader(attribute.Value);
+            if (!signature.Header.IsInstance || signature.ReturnType.Kind != "Void"
+                || signature.ParameterTypes is not [{ Kind: "Int32" }]
+                || blob.Length != 8 || blob.ReadUInt16() != 1)
+                throw new BadImageFormatException("Invalid InlineArrayAttribute metadata");
+            var length = blob.ReadInt32();
+            if (length <= 0 || blob.ReadUInt16() != 0) throw new BadImageFormatException("Invalid inline array length or arguments");
+            return length;
+        }
+        return null;
     }
 
     static IEnumerable<FieldDefinitionHandle> Fields(Definition definition) => definition.Row.GetFields()
         .Where(handle => (definition.Reader.GetFieldDefinition(handle).Attributes & FieldAttributes.Static) == 0);
-
-    object Storage(FieldType type, bool exposed)
-    {
-        if (type.Key is not { } key || type.Kind != "value")
-            return type.Kind == "class" ? "ref" : type.Kind;
-        if (Resolve(key) is not { } definition) return type;
-        var @base = definition.Row.BaseType;
-        if (!@base.IsNil && @base.Kind != HandleKind.TypeSpecification && TypeKey.Read(definition.Reader, @base).IsCoreEnum)
-        {
-            // Enums occupy their declared underlying instance slot. Their
-            // member values are not a layout fact.
-            var field = definition.Reader.GetFieldDefinition(Fields(definition).Single());
-            return Storage(field.DecodeSignature(StorageSignature.Instance, type.TypeArguments), exposed);
-        }
-        return Describe(definition, type.TypeArguments, exposed);
-    }
 
     public void Dispose()
     {
@@ -209,7 +319,8 @@ sealed class LayoutGraph : IDisposable
         internal TypeAttributes Layout => Row.Attributes & TypeAttributes.LayoutMask;
     }
 
-    sealed record StorageField(string? Name, int? Offset, object Storage);
+    internal readonly record struct FieldBinding(string Parent, string Name, string Signature, int Slot);
+    internal sealed record LayoutDescription(string Storage, HashSet<FieldBinding> Fields);
 }
 
 readonly record struct AssemblyScope(string Name, string Culture, string PublicKeyToken, string? Module = null)
@@ -229,6 +340,9 @@ readonly record struct TypeKey(AssemblyScope Scope, string Name)
     bool IsCore => Scope.Name is "SYSTEM.RUNTIME" or "SYSTEM.PRIVATE.CORELIB" or "MSCORLIB" or "NETSTANDARD";
     internal bool IsCoreBase => IsCore && Name is "System\0Object" or "System\0ValueType" or "System\0Enum";
     internal bool IsCoreEnum => IsCore && Name == "System\0Enum";
+    internal bool IsFrameworkInlineArray => Name == "System.Runtime.CompilerServices\0InlineArrayAttribute" && Scope is
+        { Name: "SYSTEM.RUNTIME", PublicKeyToken: "B03F5F7F11D50A3A", Culture: "", Module: null } or
+        { Name: "SYSTEM.PRIVATE.CORELIB", PublicKeyToken: "7CEC85D7BEA7798E", Culture: "", Module: null };
 
     internal static TypeKey Read(MetadataReader md, EntityHandle handle)
     {
@@ -255,19 +369,17 @@ readonly record struct TypeKey(AssemblyScope Scope, string Name)
     }
 }
 
-sealed record FieldType(string Kind, TypeKey? Key = null, FieldType[]? Arguments = null)
+sealed record FieldType(string Kind, TypeKey? Key = null, FieldType[]? Arguments = null, string Detail = "")
 {
     internal ImmutableArray<FieldType> TypeArguments => Arguments is null ? [] : [.. Arguments];
 }
 
-// The metadata signature decoder identifies storage categories and preserves
-// generic argument positions. Reference signatures do not expose the
-// referenced object's fields as part of the containing type's storage.
+// Decode the field identity first; storage can erase distinctions such as
+// reference targets, enum names, modifiers, and array ranks later.
 sealed class StorageSignature : ISignatureTypeProvider<FieldType, ImmutableArray<FieldType>>
 {
     internal static readonly StorageSignature Instance = new();
-    public FieldType GetPrimitiveType(PrimitiveTypeCode code) =>
-        new(code is PrimitiveTypeCode.Object or PrimitiveTypeCode.String ? "ref" : code.ToString());
+    public FieldType GetPrimitiveType(PrimitiveTypeCode code) => new(code.ToString());
     public FieldType GetTypeFromDefinition(MetadataReader md, TypeDefinitionHandle handle, byte kind) => Nominal(md, handle, kind);
     public FieldType GetTypeFromReference(MetadataReader md, TypeReferenceHandle handle, byte kind) => Nominal(md, handle, kind);
     static FieldType Nominal(MetadataReader md, EntityHandle handle, byte kind) =>
@@ -278,11 +390,15 @@ sealed class StorageSignature : ISignatureTypeProvider<FieldType, ImmutableArray
         index < args.Length ? args[index] : new($"!{index}");
     public FieldType GetGenericMethodParameter(ImmutableArray<FieldType> args, int index) => new($"!!{index}");
     public FieldType GetGenericInstantiation(FieldType type, ImmutableArray<FieldType> args) => type with { Arguments = [.. args] };
-    public FieldType GetArrayType(FieldType element, ArrayShape shape) => new("ref");
-    public FieldType GetSZArrayType(FieldType element) => new("ref");
-    public FieldType GetByReferenceType(FieldType element) => new("byref");
-    public FieldType GetPointerType(FieldType element) => new("pointer");
-    public FieldType GetFunctionPointerType(MethodSignature<FieldType> signature) => new("pointer");
-    public FieldType GetModifiedType(FieldType modifier, FieldType unmodified, bool required) => unmodified;
-    public FieldType GetPinnedType(FieldType element) => element;
+    public FieldType GetArrayType(FieldType element, ArrayShape shape) => new("array", Arguments: [element],
+        Detail: $"{shape.Rank};{string.Join(',', shape.Sizes)};{string.Join(',', shape.LowerBounds)}");
+    public FieldType GetSZArrayType(FieldType element) => new("vector", Arguments: [element]);
+    public FieldType GetByReferenceType(FieldType element) => new("byref", Arguments: [element]);
+    public FieldType GetPointerType(FieldType element) => new("pointer", Arguments: [element]);
+    public FieldType GetFunctionPointerType(MethodSignature<FieldType> signature) => new("function pointer",
+        Arguments: [signature.ReturnType, .. signature.ParameterTypes],
+        Detail: $"{signature.Header.RawValue};{signature.GenericParameterCount};{signature.RequiredParameterCount}");
+    public FieldType GetModifiedType(FieldType modifier, FieldType unmodified, bool required) =>
+        new(required ? "required modifier" : "optional modifier", Arguments: [modifier, unmodified]);
+    public FieldType GetPinnedType(FieldType element) => new("pinned", Arguments: [element]);
 }
