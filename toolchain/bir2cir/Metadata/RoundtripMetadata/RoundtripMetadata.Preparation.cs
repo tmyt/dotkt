@@ -25,7 +25,7 @@ static partial class RoundtripMetadata
             foreach (var constructor in type.Ctors.OrEmpty())
             {
                 constructor.RoundtripMetadataPending = true;
-                if (constructor.VersionOverload.OrDefault())
+                if (constructor.VersionOverload.HasValue)
                 {
                     constructor.VersionOverload = default;
                     constructor.Attrs = Add(constructor.Attrs, new BirAttribute {
@@ -56,7 +56,7 @@ static partial class RoundtripMetadata
                 method.RoundtripMetadataPending = true;
                 // These wrappers need ordinary signature allocation, but must neither
                 // enter the supplemental Kotlin callable list nor reappear in KLIB.
-                if (method.VersionOverload.OrDefault())
+                if (method.VersionOverload.HasValue)
                 {
                     method.Generated = true;
                     method.DeclarationSourceName = default;

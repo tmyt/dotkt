@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class FBoundStarProjectionErasure
 {
     static SourceInnerFactory InnerConstructorFactorySource(Owner outer, Owner inner, BirConstructor constructor,
-        int ordinal, CarrierRealizationContext context)
+        CarrierRealizationContext context)
     {
         var captured = inner.OuterCount;
         if (captured <= 0 || captured > inner.Arity)
@@ -13,7 +13,8 @@ static partial class FBoundStarProjectionErasure
         var original = constructor.Params.OrEmpty();
         if (original.Length == 0 || original[0].Type.OrDefault() is not TypeNode.Fqn hidden || hidden.Name != outer.Name)
             throw new InvalidOperationException($"inner constructor '{inner.Name}/{original.Length}' has no exact '{outer.Name}' outer slot");
-        var name = InnerConstructorFactoryName(inner, ordinal);
+        var shape = context.Overloads.Constructor(constructor, inner.Name);
+        var name = InnerConstructorFactoryName(inner, shape.Suffix("inner", inner.Name));
         var parameters = original.Skip(1).Select(ExecutableLocalBindings.Instantiate).ToArray();
         var exact = original.Skip(1).Select((parameter, index) =>
             RequiredParamTypeSource(parameter, index + 1, inner.Name + ".<init>")).ToArray();
