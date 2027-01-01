@@ -2,6 +2,8 @@ package scoped.returncarrier
 
 import producerText
 import System.Collections.Generic.List as NativeList
+import System.Func1
+import System.Threading.Tasks.Task
 
 interface Token<T : Element> {
     fun label(): String
@@ -41,6 +43,14 @@ private class OrdinaryImplementation : OrdinaryCompletion {
 }
 
 fun completionPause(): Any = suspend { }
+
+suspend fun completeFromKotlin(
+    receiver: CompletionClass<CompletionRoot>, value: CompletionLeaf, pause: Func1<Task>,
+): Any = receiver.complete(value) { pause().await() }
+
+suspend fun completeFromKotlin(
+    receiver: CompletionInterface<CompletionRoot>, value: CompletionLeaf, pause: Func1<Task>,
+): Any = receiver.complete(value) { pause().await() }
 
 suspend fun main() {
     val local: Token<*> = Local

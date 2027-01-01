@@ -1,3 +1,6 @@
+#nullable enable
+using System;
+using System.Threading;
 using System.Threading.Tasks;
 using scoped.returncarrier;
 
@@ -19,3 +22,61 @@ Task<object> fromClass = throughClass.completeProjected<CompletionLeaf, Completi
     CompletionLeaf, CompletionLeaf, CompletionRoot, CompletionRoot, CompletionRoot>(leaf, pause);
 if (!Equals(await fromInterface, "interface") || !Equals(await fromClass, "class"))
     throw new System.InvalidOperationException("The selected CLR class/interface completion did not dispatch to the Kotlin override");
+
+// The CLR caller supplies one type argument and a standard Task callback.
+await CheckCompletion("interface", callback => throughInterface.complete<CompletionLeaf>(leaf, callback));
+await CheckCompletion("class", callback => throughClass.complete<CompletionLeaf>(leaf, callback));
+
+// Cross back into Kotlin so its selected cold class/interface call, not
+// the public Task entry above, must dispatch to the native core.
+var nativeClass = new NativeClass(leaf);
+var nativeInterface = new NativeInterface(leaf);
+await CheckCompletion("native class", callback => ConsumerKt.completeFromKotlin(nativeClass, leaf, callback));
+await CheckCompletion("native interface", callback => ConsumerKt.completeFromKotlin(nativeInterface, leaf, callback));
+if (nativeClass.Calls != 1 || nativeInterface.Calls != 1)
+    throw new InvalidOperationException("Each selected native core must run exactly once");
+
+static async Task CheckCompletion(string expected, Func<Func<Task>, Task<object>> complete)
+{
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    int calls = 0;
+    var pending = complete(() => { Interlocked.Increment(ref calls); return gate.Task; });
+    if (pending.IsFaulted || pending.IsCanceled)
+        await pending;
+    if (pending.IsCompleted || Volatile.Read(ref calls) != 1)
+        throw new InvalidOperationException($"{expected}: expected one callback suspended on the gate");
+    gate.SetResult();
+    if (!Equals(await pending.WaitAsync(TimeSpan.FromSeconds(15)), expected) || Volatile.Read(ref calls) != 1)
+        throw new InvalidOperationException($"{expected}: wrong completion or repeated callback");
+}
+
+sealed class NativeClass(CompletionLeaf expectedValue) : CompletionClass<CompletionRoot>
+{
+    public int Calls { get; private set; }
+
+    protected override async Task<object> completeCore<U>(
+        U value, Func<Task> pause, Func<U, Func<Task>, Task<object>> implementation)
+    {
+        if (typeof(U) != typeof(CompletionLeaf) || !ReferenceEquals(value, expectedValue))
+            throw new InvalidOperationException("The class core lost the material type or value");
+        Calls++;
+        if (!Equals(await base.completeCore(value, pause, implementation), "base"))
+            throw new InvalidOperationException("The class core did not reach the authored Kotlin body");
+        return "native class";
+    }
+}
+
+sealed class NativeInterface(CompletionLeaf expectedValue) : CompletionInterface<CompletionRoot>
+{
+    public int Calls { get; private set; }
+
+    async Task<object> CompletionInterface<CompletionRoot>.completeCore<U>(
+        U value, Func<Task> pause, Func<U, Func<Task>, Task<object>>? implementation)
+    {
+        if (typeof(U) != typeof(CompletionLeaf) || !ReferenceEquals(value, expectedValue) || implementation is not null)
+            throw new InvalidOperationException("The interface core lost the material value or got an unexpected default body");
+        Calls++;
+        await pause();
+        return "native interface";
+    }
+}

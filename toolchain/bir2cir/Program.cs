@@ -1213,7 +1213,7 @@ sealed class Pipeline
         var generatedTypeNames = carrierSurface.Demand;
         generatedTypeNames.ReserveTypeNames(inventory.EmittedTypeFqns);
         generatedTypeNames.ReserveTypeNames(SuspendColdLowering.SuspendModuleContext.CurrentTypeNames(captured));
-        if (appBuild && !referenceBuild)
+        if (appBuild)
             clrScalarFacades.PrepareTaskCallbacks(captured,
                 new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValueFqn, localTypes: inventory.EmittedTypeFqns),
                 generatedTypeNames.AllocateTypeName,
@@ -1222,7 +1222,7 @@ sealed class Pipeline
                     foreach (var ctor in adapter.Ctors.OrEmpty()) currentDeclarations.GetSource(ctor);
                     BindBridgeMethods(adapter, adapter.Methods.Value);
                     AdmitMaterializedTypes(file, new[] { adapter });
-                });
+                }, referenceBuild);
         var suspendTransitions = new SuspendColdLowering.SourcePipelineTransitions(captured,
             currentDeclarations, nativeProofs, genericRepresentations, aliasTransitions,
             RetireDeclaration, retiredDeclarations);
@@ -1234,6 +1234,7 @@ sealed class Pipeline
         // MethodDef must exist in the reference twin before bodies are squashed.
         // Lambda bodies need no reference-build state-machine materialization.
         SuspendColdLowering.ApplyNamedSource(suspendModule);
+        clrScalarFacades.PreparedInputs.SelectCold(suspendModule);
         if (!referenceBuild) SuspendLambdaLowering.ApplyAll(suspendModule);
 
         // Retained stdlib suspend declarations have an explicit physical throw
@@ -1648,7 +1649,7 @@ sealed class Pipeline
             valueRepresentations, representationMethodFrames,
             new ModulePreparation(inventory, enums,
                 carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, delegateDeclarations,
-                companionExtensionBindings.EmbedExtensionMarker, memberIndexers));
+                companionExtensionBindings.EmbedExtensionMarker, memberIndexers, clrScalarFacades.PreparedInputs));
     }
 
     List<CirFile> TransformFiles(LoadedBirModule module, ReferenceMetadataIndex refs)
@@ -1774,7 +1775,8 @@ sealed class Pipeline
         foreach (var root in physicalDocuments)
             externalGenericConstraintValidation.ApplyResolvedMembers(root);
         FBoundStarProjectionErasure.MaterializeProjectedStorage(physicalDocuments, module.Preparation.Carriers,
-            emittedLocalTypes, refs, _options.RefBuild, physicalCapturedInvocations, delegateDeclarations);
+            emittedLocalTypes, refs, _options.RefBuild, physicalCapturedInvocations, delegateDeclarations,
+            module.Preparation.TaskInputs);
         if (physicalCapturedInvocations.HasDeferredFixedCalls)
             foreach (var root in physicalDocuments)
                 physicalCapturedInvocations.Apply(root, refs, emittedLocalTypes, finishFixedCalls: true);
@@ -2210,7 +2212,7 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
     PhysicalAbiPreparation PhysicalAbi,
     CapturedGenericInvocation.PendingDeclarations CapturedInvocations,
     IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, PhysicalDelegateDeclarations DelegateDeclarations,
-    bool EmbedExtensionMarker, MemberIndexerProjection MemberIndexers);
+    bool EmbedExtensionMarker, MemberIndexerProjection MemberIndexers, ClrGenericScalarFacades.TaskInputs TaskInputs);
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,

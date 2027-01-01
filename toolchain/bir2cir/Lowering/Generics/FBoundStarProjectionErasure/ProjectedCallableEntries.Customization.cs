@@ -10,7 +10,7 @@ sealed partial class ProjectedCallableEntries
     // a CLR implementer never has to supply or reconstruct them.
     sealed record Customization(IBirTypeDeclaration Owner, BirFunctionDeclaration Projected, string Id, string Name,
         TypeNode.Tv[] Material, BirTypeParameter[] CoreParameters, TypeNode[] Arguments, TypeNode Result,
-        BirFunctionDeclaration Ordinary = null, TypeNode[] ExactArguments = null);
+        BirFunctionDeclaration Ordinary = null, TypeNode[] ExactArguments = null, string TaskSource = null);
 
     // Prefer the ordinary CLR virtual when the selected projected arguments
     // prove its constraints, including the material types of its value slots.
@@ -164,7 +164,7 @@ sealed partial class ProjectedCallableEntries
 
     CustomizationMethods DeclareCustomization(BirFileDeclaration file, Customization plan)
     {
-        var (owner, projected, id, name, material, rows, arguments, result, ordinary, _) = plan;
+        var (owner, projected, id, name, material, rows, arguments, result, ordinary, _, _) = plan;
         var abstractSource = projected.Abstract.OrDefault();
         var methods = owner.Methods.OrEmpty().ToList();
         var full = projected.TypeParams.Value;
@@ -283,7 +283,10 @@ sealed partial class ProjectedCallableEntries
                 projected.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) :
                     ClrGenericScalarFacades.ProjectedDispatch(filesByOwner[plan.Owner], plan.Owner, projected,
                         core, body, plan.Material, null, emittedTypes, references, delegates);
-            else WriteCustomizationBodies(plan.Owner, projected, core, typed, body, plan.Material, emittedTypes);
+            else WriteCustomizationBodies(plan.Owner, projected, core, typed, body, plan.Material, emittedTypes,
+                taskSource: plan.TaskSource);
+            if (plan.TaskSource != null)
+                PublishColdCustomization(filesByOwner[plan.Owner], plan, core, body, emittedTypes);
         }
         foreach (var (owner, target, edge) in customizationForwarders)
         {
@@ -291,6 +294,29 @@ sealed partial class ProjectedCallableEntries
             var core = methods[RuntimeMethodDefinitions.IdentityOf(target)].Core;
             var bridge = NewSlotForwarder(owner, core, slot,
                 ReferenceMetadataIndex.CloneReferencedTypeParameters(core.TypeParams.Value), isInterface: false);
+            if (customizations[RuntimeMethodDefinitions.IdentityOf(target)].TaskSource != null
+                && ClrMemberResolution.MethodImplComparisonType(slot.Ret.Value, references) !=
+                    ClrMemberResolution.MethodImplComparisonType(core.Ret.Value, references))
+            {
+                // The completion bridge already dispatches through the narrower
+                // cold override. Task<R> is invariant: the wider callback cannot
+                // implement that override. Close the inherited hook explicitly.
+                bridge.Name = slot.Member;
+                bridge.Vis = "protected";
+                bridge.Override = true;
+                if (referenceBuild) bridge.Body = RefBodySquash.LinkedThrowStubBody(references);
+                else
+                {
+                    var arguments = ForwardArguments(bridge);
+                    var callback = (TypeNode.Fqn)SignatureValueTypes.Of(bridge.Params.Value[^1].Type.Value);
+                    bridge.Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(
+                        new BirDelegateInvoke {
+                            FuncType = callback, InvokeRef = ClrMemberResolution.PhysicalDelegateMember(emittedTypes, references, callback, constructor: false),
+                            Recv = OptionalField<IBirExpression>.Of(arguments[^1]), Args = arguments[..^1],
+                        }) } };
+                }
+                continue;
+            }
             bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references)
                 : ForwardBody(owner, bridge, core, Enumerable.Range(0, core.TypeParams.Value.Length)
                     .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray());

@@ -24,6 +24,74 @@ var value = await ProducerKt.f(...);
 A call starts the computation immediately. Synchronous success returns an already-completed task.
 The exception and cancellation rules below apply to both synchronous and resumed completion.
 
+### Owner-constrained virtual suspend methods
+
+For example, this Kotlin interface has a caller-facing method with one CLR
+method type parameter:
+
+```kotlin
+interface Completion<T> {
+    suspend fun <U : T> complete(value: U, pause: suspend () -> Unit): Any
+}
+```
+
+The CLR caller sees `Task<object> complete<U>(U value, Func<Task> pause) where U : T`.
+An open member of a Kotlin class with the same signature has the same caller
+shape.
+With a `Completion<Root>` and a `Leaf : Root`, C# calls it normally:
+
+```csharp
+Task<object> result = completion.complete<Leaf>(leaf, () => Task.CompletedTask);
+```
+
+The caller-facing method is not the override point. For this declaration, a
+C# implementation of the interface supplies `completeCore<U>`:
+
+```csharp
+sealed class NativeCompletion : Completion<Root>
+{
+    async Task<object> Completion<Root>.completeCore<U>(
+        U value, Func<Task> pause, Func<U, Func<Task>, Task<object>>? implementation)
+    {
+        if (implementation is not null)
+            return await implementation(value, pause);
+        await pause();
+        return "native";
+    }
+}
+```
+
+The core receives the actual material value, not the caller's proof of
+`U : T`; it has no such bound. In a class the core is protected and a C#
+subclass overrides it. When there is a Kotlin implementation, the compiler
+supplies its callback as the last argument. A concrete class core
+invokes it by default, so an override can call
+`base.completeCore(value, pause, implementation)` to run the selected Kotlin
+body without re-entering its own override. An abstract slot with no Kotlin
+body passes null instead. Implement only the core: there is no second
+continuation or proof-bearing interface method for a C# class to supply.
+
+If an open Kotlin override narrows the result from `Any` to `String`, use
+the narrower `Task<string>` class core and a callback returning
+`Task<string>` in a C# subclass. The inherited wider class core is sealed
+on that override; it is not an alternate customization point. The base
+caller still returns `Task<object>`. An explicit CLR interface
+reimplementation is independent of the class core and affects dispatch
+through that interface, including from Kotlin.
+
+This projection applies to virtual Kotlin slot families with a single
+CLR-expressible owner bound per non-reified method type parameter. A
+supported fixed bound after owner substitution stays in that family.
+Results must be concrete scalars;
+parameters can be material method type variables, unchanged scalar slots,
+or direct suspend callbacks with supported closed scalar inputs and
+results. It does not project callbacks that depend on a generic binder or
+promise the same API for other generic shapes. Compiler-generated projected
+entries and the number or order of their proof arguments are not a C#
+calling convention. See
+[owner-dependent suspend families](design-projected-generic-constraints.md#owner-dependent-suspend-families)
+for the representation split.
+
 ## Internal contract
 
 Kotlin-to-Kotlin suspend calls use a cold continuation-based entry point conceptually shaped as:
@@ -32,7 +100,12 @@ Kotlin-to-Kotlin suspend calls use a cold continuation-based entry point concept
 f$dotkt_suspend(args..., completion: Continuation<T>): Any?
 ```
 
-It returns the result directly when it completes synchronously or `COROUTINE_SUSPENDED` when it will resume the supplied continuation later. Kotlin calls do not route through the public `Task<T>` wrapper.
+It returns the result directly when it completes synchronously or
+`COROUTINE_SUSPENDED` when it will resume the supplied continuation later.
+Kotlin calls do not route through the public Task-returning caller. A selected
+Kotlin body keeps its continuation path; if virtual dispatch selects a CLR
+implementation of a suspend core, the continuation entry awaits that
+implementation's Task with the original Kotlin completion.
 
 At a CLR export boundary, DotKt creates a root continuation backed by `TaskCompletionSource<T>` and connects the cold entry point to the public task. This preserves Kotlin coroutine composition internally while presenting a conventional .NET API.
 
