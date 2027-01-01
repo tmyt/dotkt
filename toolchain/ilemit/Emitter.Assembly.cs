@@ -112,16 +112,21 @@ sealed partial class Emitter
         {
             var parameters = new[] { Bcl("System.String"), Bcl("System.String") };
             // member-lookup-residual: physical assembly metadata selected by the build driver or stdlib emission mode.
-            var ctor = Bcl("System.Reflection.AssemblyMetadataAttribute").GetConstructor(parameters);
+            var ctor = Bcl(AssemblyAbiProfile.AttributeName).GetConstructor(parameters);
             void Metadata(string key, string value) => SetAttribute(ab.SetCustomAttribute, ctor, parameters, key, value);
             if (_stdlibAssembly)
             {
-                Metadata("DotKt.Compiler", "metadata-v1");
+                Metadata(AssemblyAbiProfile.OriginKey, AssemblyAbiProfile.OriginValue);
+                Metadata(AssemblyAbiProfile.ProfileKey, AssemblyAbiProfile.V1);
                 Metadata("DotKt.LibraryKind", "stdlib");
             }
             if (_assemblyMetadata != null)
                 foreach (var (key, value) in _assemblyMetadata.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    if (key is AssemblyAbiProfile.OriginKey or AssemblyAbiProfile.ProfileKey)
+                        throw new InvalidOperationException($"Assembly metadata '{key}' is reserved for the compiler");
                     Metadata(key, value);
+                }
         }
         _mod = ab.DefineDynamicModule(_asmName);
         // #71 S2: DotKt.Runtime.CompilerServices.* carrier classes are ordinary CIR type declarations. Standard

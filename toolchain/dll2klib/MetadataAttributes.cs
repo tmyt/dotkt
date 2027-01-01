@@ -44,7 +44,7 @@ internal sealed partial class MetadataAttributes
         _companions = new(IndexCompanionAssociations);
         _richEnums = new(IndexRichEnums);
         _carrierAdmissions = new(CheckCarrierAdmissions);
-        _dotKtAssembly = HasAssemblyMarker();
+        _dotKtAssembly = AssemblyAbiProfile.IsDotKt(md);
         _standardLibrary = new(() => HasStandardLibraryMarker());
         _trusted = new(IndexTrustedCarriers);
     }
@@ -846,7 +846,7 @@ internal sealed partial class MetadataAttributes
         }
         if (name == NullableContext)
             return new(name, ByteValue: reader.ReadByte());
-        if (name == "System.Reflection.AssemblyMetadataAttribute")
+        if (name == AssemblyAbiProfile.AttributeName)
             return new(name, StringValue: reader.ReadSerializedString(), StringValue2: reader.ReadSerializedString());
         if (name == "kotlin.clr.ClrTypeAlias")
             return new(name, StringValue: reader.ReadSerializedString(), StringValue2: reader.ReadSerializedString());
@@ -873,34 +873,13 @@ internal sealed partial class MetadataAttributes
         return new(name);
     }
 
-    private bool HasAssemblyMarker() =>
-        HasAssemblyMetadata("DotKt.Compiler", "metadata-v1", type =>
-            type.Kind == HandleKind.TypeReference &&
-            _md.GetTypeReference((TypeReferenceHandle)type).ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
-            IsAssemblyMarkerScope(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName()));
-
-    // AssemblyMetadataAttribute may resolve through a reference facade or to
-    // CoreLib. A same-named assembly with a different identity defines a different attribute.
-    internal static bool IsAssemblyMarkerScope(AssemblyName assembly)
-    {
-        ReadOnlySpan<byte> token = assembly.GetPublicKeyToken();
-        return assembly.Name switch
-        {
-            "System.Runtime" => token is [0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a],
-            "System.Private.CoreLib" => token is [0x7c, 0xec, 0x85, 0xd7, 0xbe, 0xa7, 0x79, 0x8e],
-            "netstandard" => token is [0xcc, 0x7b, 0x13, 0xff, 0xcd, 0x2d, 0xdd, 0x51],
-            "mscorlib" => token is [0xb7, 0x7a, 0x5c, 0x56, 0x19, 0x34, 0xe0, 0x89],
-            _ => false,
-        };
-    }
-
     internal bool HasStandardLibraryMarker(Func<EntityHandle, bool>? markerType = null) =>
-        HasAssemblyMetadata("DotKt.LibraryKind", "stdlib", markerType);
+        _dotKtAssembly && HasAssemblyMetadata("DotKt.LibraryKind", "stdlib", markerType);
 
     private bool HasAssemblyMetadata(string key, string value, Func<EntityHandle, bool>? markerType = null)
     {
         if (!_md.IsAssembly) return false;
-        return All(_md.GetAssemblyDefinition().GetCustomAttributes(), "System.Reflection.AssemblyMetadataAttribute", markerType: markerType)
+        return All(_md.GetAssemblyDefinition().GetCustomAttributes(), AssemblyAbiProfile.AttributeName, markerType: markerType)
             .Any(a => a.StringValue == key && a.StringValue2 == value);
     }
 
@@ -1026,7 +1005,7 @@ internal sealed partial class MetadataAttributes
         var reference = _md.GetTypeReference((TypeReferenceHandle)handle);
         return _md.StringComparer.Equals(reference.Namespace, ns) && _md.StringComparer.Equals(reference.Name, name) &&
             reference.ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
-            IsAssemblyMarkerScope(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName());
+            AssemblyAbiProfile.IsFrameworkScope(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName());
     }
 
     private EntityHandle AttributeType(EntityHandle constructor)

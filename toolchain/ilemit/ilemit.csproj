@@ -24,6 +24,7 @@
     <Compile Include="../cir-common/DeclarationEmission.cs" Link="DeclarationEmission.cs" />
     <Compile Include="../cir-common/DefinitionRows.cs" Link="DefinitionRows.cs" />
     <Compile Include="../bir-common/NativeSignatureReader.cs" Link="NativeSignatureReader.cs" />
+    <Compile Include="../bir-common/AssemblyAbiProfile.cs" Link="AssemblyAbiProfile.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Reflection.MetadataLoadContext" Version="9.0.0" />

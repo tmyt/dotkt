@@ -1812,11 +1812,15 @@ sealed class Pipeline
         // Implementing obligations are module-wide: an external slot may be
         // reached through a Kotlin interface in another input file.
         ForeignNullableGenericCrossing.CheckImplementedSlots(physicalRoots, refs);
+        // The stdlib modes stamp their assembly contract as physical driver
+        // metadata. In app mode one Kotlin document carries the assembly contract.
+        if (_options.StdlibMode == BuildStdlibMode.App &&
+            physicalDocuments.FirstOrDefault(root => root.KotlinMetadata.HasValue) is { } assemblyMetadataOwner)
+            RoundtripMetadata.PublishAssemblyProfile(assemblyMetadataOwner);
         // Consume CLR attribute origin and select each external constructor from
         // its declaration, retaining the shared foreign-parameter validation.
         foreach (var (root, file) in physicalRoots)
         {
-            RoundtripMetadata.PublishAssemblyOrigin(root);
             TypedAttributeBinding.Apply(emittedLocalTypes, root, refs, file);
             EntryPointApartment.Bind(root, refs);
         }

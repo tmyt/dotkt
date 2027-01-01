@@ -44,6 +44,7 @@ sealed partial class ReferenceMetadataIndex
     {
         ScopedMethodImplRows();
         ScopedNativeDefaultAccessorRows();
+        AssemblyProfileAdmission();
         var semantic = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
         var content = SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return);
         void Scan(string codec, byte[] bytes, bool marked, bool generated, bool reject)
@@ -589,9 +590,7 @@ sealed partial class ReferenceMetadataIndex
             string Emit(string name, bool marked, bool missingInMethod = false)
             {
                 var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
-                if (marked) assembly.SetCustomAttribute(new CustomAttributeBuilder(
-                    typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!,
-                    [DotKtAssemblyMarkerKey, DotKtAssemblyMarkerValue]));
+                if (marked) StampAssemblyProfile(assembly);
                 var module = assembly.DefineDynamicModule(name);
                 var owner = module.DefineType("Unreadable.Derived", TypeAttributes.Public, missingInMethod ? typeof(object) : missing);
                 var path = Path.Combine(directory.FullName, name + ".dll");
@@ -668,9 +667,7 @@ sealed partial class ReferenceMetadataIndex
         {
             const string name = "CorruptTrustedTypeDef";
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
-            assembly.SetCustomAttribute(new CustomAttributeBuilder(
-                typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!,
-                [DotKtAssemblyMarkerKey, DotKtAssemblyMarkerValue]));
+            StampAssemblyProfile(assembly);
             assembly.DefineDynamicModule(name).DefineType("BadType", TypeAttributes.Public).CreateType();
             using var image = new MemoryStream();
             assembly.Save(image);
@@ -1433,6 +1430,51 @@ sealed partial class ReferenceMetadataIndex
         }
     }
 
+    static void StampAssemblyProfile(PersistedAssemblyBuilder assembly)
+    {
+        var ctor = typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!;
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(ctor, [AssemblyAbiProfile.OriginKey, AssemblyAbiProfile.OriginValue]));
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(ctor, [AssemblyAbiProfile.ProfileKey, AssemblyAbiProfile.V1]));
+    }
+
+    static void AssemblyProfileAdmission()
+    {
+        var fixture = Directory.CreateTempSubdirectory("dotkt-profile-");
+        try
+        {
+            var path = Path.Combine(fixture.FullName, "ProfileSubject.dll");
+            foreach (var (provenance, profiles, accepted) in new (bool, string[], bool?)[]
+            {
+                (false, ["1"], false), // An ABI key alone does not grant provenance.
+                (true, ["1"], true),
+                (true, [], null),
+                (true, ["2"], null),
+                (true, ["1", "1"], null),
+            })
+            {
+                File.WriteAllBytes(path, CarrierScanImage("ProfileSubject", BirCarrier.DotKtAbiV1,
+                    SlotMetadataCodec.Encode(new(Exact: new TypeNode.Fqn("kotlin.String")), SlotMetadataTarget.Return),
+                    marked: provenance, generated: true, profiles: profiles));
+                using (var pe = new PEReader(File.OpenRead(path)))
+                    Check(() => new MetadataAttributes(MetadataAttributes.ReadImage(pe)).IsDotKtAssembly);
+                Check(() =>
+                {
+                    using var index = Build([typeof(object).Assembly.Location, path]);
+                    return index.Assemblies.Single(assembly => assembly.Path == path).DotKt.MemberBindings
+                        .Single(method => method.Name == "Read").KotlinReturnType != null;
+                });
+
+                void Check(Func<bool> admit)
+                {
+                    try { if (admit() == accepted) return; }
+                    catch (InvalidDataException) when (accepted == null) { return; }
+                    throw new InvalidOperationException("Kotlin assembly provenance/profile admission mismatch");
+                }
+            }
+        }
+        finally { fixture.Delete(recursive: true); }
+    }
+
     static void AssemblyAndFacadeMarkerIdentity(TypeNode semantic)
     {
         var fixture = Directory.CreateTempSubdirectory("dotkt-provenance-");
@@ -1509,7 +1551,8 @@ sealed partial class ReferenceMetadataIndex
         (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
         string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null,
         string physicalParameterType = null, bool constructedSelfReturn = false,
-        GenericParameterAttributes? virtualInterfaceConstraint = null, bool physicalColdEntry = false, string linkedPath = null)
+        GenericParameterAttributes? virtualInterfaceConstraint = null, bool physicalColdEntry = false, string linkedPath = null,
+        string[] profiles = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1547,8 +1590,12 @@ sealed partial class ReferenceMetadataIndex
         }
         var generatedBody = AttributeBody(_ => { });
         if (marked) metadata.AddCustomAttribute(assembly, markerCtor, AttributeBody(blob => {
-            blob.WriteSerializedString(DotKtAssemblyMarkerKey); blob.WriteSerializedString(DotKtAssemblyMarkerValue);
+            blob.WriteSerializedString(AssemblyAbiProfile.OriginKey); blob.WriteSerializedString(AssemblyAbiProfile.OriginValue);
         }));
+        foreach (var profile in profiles ?? (marked ? [AssemblyAbiProfile.V1] : Array.Empty<string>()))
+            metadata.AddCustomAttribute(assembly, markerCtor, AttributeBody(blob => {
+                blob.WriteSerializedString(AssemblyAbiProfile.ProfileKey); blob.WriteSerializedString(profile);
+            }));
         if (marked && name is "DotKt.Private.Stdlib" or "DotKt.Stdlib")
             metadata.AddCustomAttribute(assembly, markerCtor, AttributeBody(blob => {
                 blob.WriteSerializedString("DotKt.LibraryKind"); blob.WriteSerializedString("stdlib");

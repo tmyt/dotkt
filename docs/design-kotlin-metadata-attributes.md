@@ -310,6 +310,12 @@ and cannot enable Kotlin-only reverse mappings. Artifacts without the current pr
 supported input set; there is no namespace-only compatibility fallback because it would recreate false-positive
 classification.
 
+The separate BCL `[assembly: AssemblyMetadata("DotKt.Abi", "1")]` descriptor selects the
+assembly's ABI profile. Both the reference and implementation images carry exactly one
+descriptor. Once provenance is established, the compiler readers require a supported
+profile before inspecting DotKt payloads; the descriptor alone does not make an
+unmarked CLR assembly a Kotlin producer.
+
 `bir2cir` emits only compiler attribute definitions reached by its final physical declarations, including
 assembly attributes, type-token operands and dependencies of retained attribute definitions. A file without
 a materialized CLR facade does not get facade attributes.

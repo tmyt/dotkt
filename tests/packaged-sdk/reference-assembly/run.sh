@@ -578,6 +578,10 @@ CheckImageKind(pe, args[0], executable: false);
 CheckImageKind(implementationPe, args[1], executable: false);
 CheckImageKind(executablePe, args[2], executable: true);
 CheckImageKind(executableReferencePe, args[3], executable: false);
+CheckDotKtAbiProfile(md, args[0]);
+CheckDotKtAbiProfile(implementationPe.GetMetadataReader(), args[1]);
+CheckDotKtAbiProfile(executablePe.GetMetadataReader(), args[2]);
+CheckDotKtAbiProfile(executableReferencePe.GetMetadataReader(), args[3]);
 CheckBoxConstructors(md, args[0]);
 CheckBoxConstructors(implementationPe.GetMetadataReader(), args[1]);
 if (SourceMetadata(pe) != SourceMetadata(implementationPe))
@@ -797,6 +801,26 @@ static void CheckImageKind(PEReader image, string path, bool executable)
     if ((characteristics & Characteristics.ExecutableImage) == 0 ||
         ((characteristics & Characteristics.Dll) == 0) != executable || (startup != 0) != executable)
         throw new Exception($"Unexpected PE image kind for {path}: {characteristics}, CLR entry point 0x{startup:x8}.");
+}
+
+static void CheckDotKtAbiProfile(MetadataReader reader, string path)
+{
+    var values = new List<string?>();
+    foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
+    {
+        var attribute = reader.GetCustomAttribute(handle);
+        if (attribute.Constructor.Kind != HandleKind.MemberReference) continue;
+        var ctor = reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor);
+        if (ctor.Parent.Kind != HandleKind.TypeReference) continue;
+        var type = reader.GetTypeReference((TypeReferenceHandle)ctor.Parent);
+        if (!reader.StringComparer.Equals(type.Namespace, "System.Reflection") ||
+            !reader.StringComparer.Equals(type.Name, "AssemblyMetadataAttribute")) continue;
+        var blob = reader.GetBlobReader(attribute.Value);
+        if (blob.ReadUInt16() == 1 && blob.ReadSerializedString() == "DotKt.Abi")
+            values.Add(blob.ReadSerializedString());
+    }
+    if (values is not ["1"])
+        throw new Exception($"Expected exactly one DotKt.Abi=1 descriptor in {path}.");
 }
 
 static string SourceMetadata(PEReader image)

@@ -70,9 +70,6 @@ static class ReferenceMetadataReader
         public MalformedTrustedStaticCarrierException(string message, Exception inner = null) : base(message, inner) { }
     }
 
-    const string DotKtAssemblyMarkerAttr = "System.Reflection.AssemblyMetadataAttribute";
-    internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
-    internal const string DotKtAssemblyMarkerValue = "metadata-v1";
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
 
     // ---- Call-substitution lookups (consumed by MemberCallSubstitution) ----
@@ -840,11 +837,11 @@ static class ReferenceMetadataReader
         try
         {
             return asm.GetCustomAttributesData().Any(c =>
-                c.AttributeType.FullName == DotKtAssemblyMarkerAttr
-                && MetadataAttributes.IsAssemblyMarkerScope(c.AttributeType.Assembly.GetName())
+                c.AttributeType.FullName == AssemblyAbiProfile.AttributeName
+                && AssemblyAbiProfile.IsFrameworkScope(c.AttributeType.Assembly.GetName())
                 && c.ConstructorArguments.Count == 2
-                && c.ConstructorArguments[0].Value as string == DotKtAssemblyMarkerKey
-                && c.ConstructorArguments[1].Value as string == DotKtAssemblyMarkerValue);
+                && c.ConstructorArguments[0].Value as string == AssemblyAbiProfile.OriginKey
+                && c.ConstructorArguments[1].Value as string == AssemblyAbiProfile.OriginValue);
         }
         catch
         {
