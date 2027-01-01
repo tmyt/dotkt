@@ -76,12 +76,12 @@ sealed partial class ProjectedCallableEntries
 
         foreach (var file in files)
         {
-            if (file.Methods.HasValue) file.Methods = Declare(file.Methods.Value, null, bodies);
+            if (file.Methods.HasValue) file.Methods = Declare(file, file.Methods.Value, null, bodies);
             foreach (var type in file.Types.OrEmpty())
                 // The reference contract publishes one slot and its exact invoker.
                 // A split entry belongs to the implementing declaration, not this interface.
                 if (type.Methods.HasValue && type is not BirInterfaceDefinition { ManagedReferenceContract.HasValue: true })
-                    type.Methods = Declare(type.Methods.Value, type, bodies);
+                    type.Methods = Declare(file, type.Methods.Value, type, bodies);
         }
         // Access stubs must describe the selected projected MethodDef exactly,
         // including its extra generic witnesses. Keep the target private.
@@ -560,10 +560,12 @@ sealed partial class ProjectedCallableEntries
             method.LocalBodyEntry?.CapturedOwnerStart);
     }
 
-    BirFunctionDeclaration[] Declare(BirFunctionDeclaration[] source, IBirTypeDeclaration owner, List<Body> bodies)
+    BirFunctionDeclaration[] Declare(BirFileDeclaration file, BirFunctionDeclaration[] source,
+        IBirTypeDeclaration owner, List<Body> bodies)
     {
         var result = new List<BirFunctionDeclaration>(source);
         var names = source.Select(m => m.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
+        List<BirFunctionDeclaration> exactCalls = null;
         foreach (var m in source)
         {
             var identity = m.RoundtripDeclarationIdentity.OrDefault();
@@ -667,6 +669,7 @@ sealed partial class ProjectedCallableEntries
                 {
                     exactFacades.Add(id);
                     MakeExactFacade(owner, m, copy, entry.Plan);
+                    (exactCalls ??= []).Add(m);
                     if (owner.Kind.OrDefault() == "interface" && m.TypeParams.Value.Any(p => p.Constraints.OrEmpty().Any(HasMethodVariable)))
                         result.Add(DeclareConstrainedSlot(owner, m, names, id));
                 }
@@ -684,6 +687,7 @@ sealed partial class ProjectedCallableEntries
             if (owner != null && !copy.Static.OrDefault())
                 localSlots.Add(id, (new(owner.Name.Value, copy, owner.Kind.OrDefault() == "interface"), m));
         }
+        if (exactCalls != null) ClrGenericScalarFacades.AppendSplitExactCalls(file, owner, result, exactCalls, references, referenceBuild);
         return result.ToArray();
     }
 

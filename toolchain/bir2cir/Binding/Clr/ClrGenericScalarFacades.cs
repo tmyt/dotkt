@@ -442,18 +442,60 @@ sealed partial class ClrGenericScalarFacades
             .Select(a => (BirAttribute)a.DeepClone()).ToArray();
     }
 
+    internal static void AppendSplitExactCalls(BirFileDeclaration file, IBirTypeDeclaration declaration,
+        List<BirFunctionDeclaration> methods, IReadOnlyList<BirFunctionDeclaration> exactEntries,
+        ReferenceMetadataIndex refs, bool referenceBuild)
+    {
+        // This publication belongs to the exact owner, not a storage sibling
+        // whose owner application would need a separate CLR proof.
+        if (TypeParameterFrame.Count(declaration) != 0) return;
+        var owner = new Owner(file, declaration);
+        var candidates = new List<BirFunctionDeclaration>();
+        foreach (var exact in exactEntries)
+        {
+            var visibility = exact.RoundtripCallableVisibility.OrDefault() ?? exact.Vis.OrDefault();
+            if (visibility != "public" && (visibility != null || declaration is not BirInterfaceDefinition)) continue;
+            if (exact.RoundtripDeclarationIdentity.OrDefault() is not { } identity
+                || identity.NullableRepresentationFrame.OrDefault() is not { } frame || !frame.Companions.Any()
+                || identity.DeclarationSemanticSignature.OrDefault() is not { } signature
+                || identity.SemanticReifiedIndices.OrEmpty().Length != 0) continue;
+            var slots = signature.Parameters.Append(signature.Return).ToArray();
+            if (!slots.All(Scalar) || !slots.OfType<TypeNode.Tv>().Any()) continue;
+            var source = new SourceSlots(frame.SourceArity, signature.Parameters.Select(VariableSlot).ToArray(),
+                VariableSlot(signature.Return), [], false);
+            if (Create(owner, exact, source, refs, referenceBuild, null, null, null, exactSplitCall: true) is { } draft)
+            {
+                draft.Method.Vis = "public";
+                draft.Method.Abstract = false;
+                draft.Method.Virtual = false;
+                candidates.Add(draft.Method);
+            }
+        }
+
+        // Keep the existing exact and projected entries and their names. Only
+        // a unique, unoccupied C# signature can add a one-way overload.
+        if (candidates.Count == 0) return;
+        var occupied = methods.Select(method => Key(owner, method, method.Name.OrDefault(), refs)).ToHashSet();
+        foreach (var group in candidates.GroupBy(method => Key(owner, method, method.Name.Value, refs)))
+            if (!occupied.Contains(group.Key) && group.Count() == 1) methods.Add(group.Single());
+    }
+
     static FacadeDraft Create(Owner owner, BirFunctionDeclaration target, SourceSlots source,
         ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
-        BirTypeLowering.PhysicalTypeContext surfaceTypes, Func<TypeNode, TypeNode, bool, TypeNode> projectNominal)
+        BirTypeLowering.PhysicalTypeContext surfaceTypes, Func<TypeNode, TypeNode, bool, TypeNode> projectNominal,
+        bool exactSplitCall = false)
     {
         var ownerProof = source.OwnerProof;
-        var frame = target.NullableRepresentationFrame.OrDefault() ??
+        var identity = exactSplitCall ? target.RoundtripDeclarationIdentity.Value : null;
+        var frame = (identity == null ? target.NullableRepresentationFrame : identity.NullableRepresentationFrame).OrDefault() ??
             (source.Reified.Length == 0 && ownerProof == null && source.NominalInputs == null
                 ? null : new NullableRepresentationFrame(source.Arity, []));
+        var witnesses = identity == null ? target.NullableWitnessIndices : identity.NullableWitnessIndices;
+        var sourceBounds = exactSplitCall ? target.RoundtripMethodBounds : target.MethodTypeParameterBoundsPre;
         var originalParameters = target.Params.OrEmpty();
         var targetRows = target.TypeParams.OrEmpty();
         if ((!source.Inherited && !Eligible(owner, target, ownerScalar: ownerProof != null))
-            || !target.NullableWitnessIndices.OrEmpty().SequenceEqual(source.Reified)
+            || !witnesses.OrEmpty().SequenceEqual(source.Reified)
             || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
             || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage)
             || originalParameters.Length != source.Parameters.Length + source.Reified.Length || !target.Ret.HasValue) return null;
@@ -494,7 +536,7 @@ sealed partial class ClrGenericScalarFacades
             if (constraints.Any(c => c == Variable(i))) return null;
             var special = ordinary.SpecialConstraints;
             var nonNullable = false;
-            foreach (var bound in target.MethodTypeParameterBoundsPre.OrDefault()?.Bounds.GetValueOrDefault(i) ?? [])
+            foreach (var bound in sourceBounds.OrDefault()?.Bounds.GetValueOrDefault(i) ?? [])
             {
                 if (bound is TypeNode.Fqn { Name: "kotlin.Any", Args: null } any && BirTypeLowering.UsesCompilerVocabulary(any))
                 {
@@ -552,7 +594,7 @@ sealed partial class ClrGenericScalarFacades
         // Virtual dispatch also calls the CLR slot from the Kotlin entry.
         // A bound valid only in the CLR-to-Kotlin direction (e.g. an enum
         // or IComparable<T> projection) cannot be imposed on that slot.
-        if (ownerProof == null && VirtualSlot(target))
+        if (ownerProof == null && !exactSplitCall && VirtualSlot(target))
             for (var i = 0; i < rows.Length; i++)
             {
                 var ordinary = targetRows[frame.SourcePosition(i)];
@@ -580,7 +622,7 @@ sealed partial class ClrGenericScalarFacades
                 && !Adaptable(slot, targetSignature[i], native?.Parameters[i])).Any()) return null;
         bool Adaptable(TypeNode.Tv slot, TypeNode physical, TypeNode logical) => slot != null
             ? SignatureValueTypes.Of(physical) is TypeNode.Fqn { Name: "object" or "System.Object" } erased
-                && (ownerProof == null || erased is { LocalDefinition: not true, ProducerRelative: not true }
+                && (ownerProof == null && !exactSplitCall || erased is { LocalDefinition: not true, ProducerRelative: not true }
                     && FBoundStarProjectionErasure.IsReferenceRoot(erased, refs, physicalTypes: true))
             : ConcreteScalar(SignatureValueTypes.Of(physical))
                 || ExactExternalConstruction(logical, physical, refs)
