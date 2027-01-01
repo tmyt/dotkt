@@ -189,7 +189,7 @@ static partial class CompanionExtensionBinding
             KotlinAccessors = members.Select(a => a.Role).ToArray(), Attrs = new[] { marker.Apply(markerName) },
         };
         PublishExtensionGroup(first.File, container, "<G>$" + key, markerName, InGroup(Physical(first.Receiver)), parameters,
-            implementations, signatures, [property], defaultMember: "Item");
+            implementations, signatures, [property], refs, defaultMember: "Item");
 
         // A reference-bound T? is a CLR variable with a nullable annotation,
         // not the erased object slot used for Kotlin's unconstrained T?.
