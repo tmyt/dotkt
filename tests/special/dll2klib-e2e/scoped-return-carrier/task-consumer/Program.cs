@@ -27,13 +27,26 @@ if (!Equals(await fromInterface, "interface") || !Equals(await fromClass, "class
 await CheckCompletion("interface", callback => throughInterface.complete<CompletionLeaf>(leaf, callback));
 await CheckCompletion("class", callback => throughClass.complete<CompletionLeaf>(leaf, callback));
 
+int sinkPauses = 0;
+var sink = (CompletionSink<CompletionRoot>)ConsumerKt.completionSink(leaf);
+Task fromSink = sink.accept<CompletionLeaf>(leaf, () =>
+{
+    Interlocked.Increment(ref sinkPauses);
+    return Task.CompletedTask;
+});
+await fromSink.WaitAsync(TimeSpan.FromSeconds(15));
+if (Volatile.Read(ref sinkPauses) != 1)
+    throw new InvalidOperationException("The Kotlin sink must invoke its callback exactly once");
+
 // Cross back into Kotlin so its selected cold class/interface call, not
 // the public Task entry above, must dispatch to the native core.
 var nativeClass = new NativeClass(leaf);
 var nativeInterface = new NativeInterface(leaf);
+var nativeSink = new NativeSink(leaf);
 await CheckCompletion("native class", callback => ConsumerKt.completeFromKotlin(nativeClass, leaf, callback));
 await CheckCompletion("native interface", callback => ConsumerKt.completeFromKotlin(nativeInterface, leaf, callback));
-if (nativeClass.Calls != 1 || nativeInterface.Calls != 1)
+await ConsumerKt.acceptFromKotlin(nativeSink, leaf).WaitAsync(TimeSpan.FromSeconds(15));
+if (nativeClass.Calls != 1 || nativeInterface.Calls != 1 || nativeSink.Calls != 1)
     throw new InvalidOperationException("Each selected native core must run exactly once");
 
 static async Task CheckCompletion(string expected, Func<Func<Task>, Task<object>> complete)
@@ -78,5 +91,19 @@ sealed class NativeInterface(CompletionLeaf expectedValue) : CompletionInterface
         Calls++;
         await pause();
         return "native interface";
+    }
+}
+
+sealed class NativeSink(CompletionLeaf expectedValue) : CompletionSink<CompletionRoot>
+{
+    public int Calls { get; private set; }
+
+    Task CompletionSink<CompletionRoot>.acceptCore<U>(
+        U value, Func<Task> pause, Func<U, Func<Task>, Task>? implementation)
+    {
+        if (!ReferenceEquals(value, expectedValue) || implementation is not null)
+            throw new InvalidOperationException("The native sink lost the input or got an unexpected default body");
+        Calls++;
+        return Task.CompletedTask;
     }
 }

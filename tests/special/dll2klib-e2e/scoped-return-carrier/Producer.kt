@@ -53,6 +53,10 @@ interface CompletionInterface<T> {
     suspend fun <U : T> complete(value: U, pause: suspend () -> Unit): Any
 }
 
+interface CompletionSink<T : CompletionRoot> {
+    suspend fun <U : T> accept(value: U, pause: suspend () -> Unit)
+}
+
 open class CompletionClass<T> {
     open suspend fun <U : T> complete(value: U, pause: suspend () -> Unit): Any {
         pause()

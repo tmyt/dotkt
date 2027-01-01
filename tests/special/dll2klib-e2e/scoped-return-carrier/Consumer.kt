@@ -42,6 +42,21 @@ private class OrdinaryImplementation : OrdinaryCompletion {
         NativeList<U>().apply { Add(value) }
 }
 
+private class KotlinSink(private val expected: CompletionLeaf) : CompletionSink<CompletionRoot> {
+    private var calls = 0
+
+    override suspend fun <U : CompletionRoot> accept(value: U, pause: suspend () -> Unit) {
+        check(value === expected && ++calls == 1)
+        pause()
+    }
+}
+
+fun completionSink(expected: CompletionLeaf): CompletionSink<CompletionRoot> = KotlinSink(expected)
+
+suspend fun acceptFromKotlin(receiver: CompletionSink<CompletionRoot>, value: CompletionLeaf) {
+    receiver.accept(value) { error("The native sink does not invoke the callback") }
+}
+
 fun completionPause(): Any = suspend { }
 
 suspend fun completeFromKotlin(
