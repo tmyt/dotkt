@@ -56,6 +56,15 @@ class EventPropertySlotTests {
         inheritedToken.close()
         assertEquals(50, total)
 
+        val external = mpp.app.InheritedEventSlot()
+        val externalContract: HasChanged<Int> = external
+        var delivered = 0
+        val externalToken = externalContract.Changed.subscribe { delivered += it }
+        external.fire(8)
+        externalToken.close()
+        external.fire(100)
+        assertEquals(8, delivered)
+
         // The class getter is a new declaration, but its event belongs to NativePublisher<T>.
         val native = InheritedNativePublisher()
         val nativeContract: HasChanged<String> = native

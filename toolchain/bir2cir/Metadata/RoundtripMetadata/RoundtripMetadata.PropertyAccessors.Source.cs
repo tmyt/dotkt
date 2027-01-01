@@ -1,13 +1,16 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using Signature = DotKt.Toolchain.RawSignatureTypeProvider<object>;
 
 static partial class RoundtripMetadata
 {
     static MemberPropertyAccessor AccessorMetadata(EventPropertySourceFacts facts) =>
         facts == null ? null : new(facts.Name.Value, facts.Kind.Value, facts.Association.Value,
             facts.SourceAssociation.OrDefault(), facts.EventAdderId.OrDefault(), facts.Inherited.OrDefault(),
-            facts.InheritedEventAdderKey.OrDefault());
+            facts.InheritedEventAdderKey.OrDefault() is { } key
+                ? new DefinitionOperand(Signature.IsDefinitionReference(key) ? Signature.SelectedDefinition(key) : key)
+                : null);
 
     // This index is over the final declarations to be emitted, after naming
     // and binding. It does not allocate another property or declaration ID.

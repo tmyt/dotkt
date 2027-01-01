@@ -3467,10 +3467,20 @@ internal sealed partial class AssemblyScanner : IDisposable
         var identity = KlibCallableIdentity(getter)
             ?? throw new InvalidDataException($"inherited event getter '{owner}.{name}' has no declaration identity");
         var selection = KotlinPropertyAccessorCarrier(getter)!;
-        if (selection.InheritedEventAdderKey is null && selection.EventAdderId is null)
+        if (selection.InheritedEventAdder is null && selection.EventAdderId is null)
         {
             if ((_md.GetMethodDefinition(getter).Attributes & MethodAttributes.Abstract) != 0) return null;
             throw new InvalidDataException($"concrete inherited event getter '{owner}.{name}' has no selected event");
+        }
+        // Ordinary CLR events supply their scoped signature directly. A
+        // selected external row has that signature on this image's MemberRef,
+        // independent of the row numbers of the dependency in this snapshot.
+        string? adderKey = selection.InheritedEventAdder?.Identity;
+        if (selection.InheritedEventAdder?.MemberReference is { } member)
+        {
+            var handle = (MemberReferenceHandle)MetadataTokens.EntityHandle(member.Token);
+            var parent = _md.GetMemberReference(handle).Parent;
+            adderKey = RawSignatureTypeProvider.MethodKey(_md, handle, RawSignatureTypeProvider.NominalLeaf(_md, parent));
         }
         bool MatchesNativeAdder(MetadataReader reader, MethodDefinitionHandle handle, string key) =>
             RawSignatureTypeProvider.SameDeclaration(RawSignatureTypeProvider.MethodKey(reader, handle), key,
@@ -3482,7 +3492,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 .Select(reader.GetEventDefinition)
                 .Where(declaration => {
                     var adder = declaration.GetAccessors().Adder;
-                    return !adder.IsNil && (selection.InheritedEventAdderKey is { } key
+                    return !adder.IsNil && (adderKey is { } key
                         ? MatchesNativeAdder(reader, adder, key)
                         : IsCurrentAssembly(reader) && PublishedEventAdderId(adder) == selection.EventAdderId);
                 }).ToArray();
@@ -3500,7 +3510,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
         // An exact interface event stays on its interface declaration. A missing
         // base-class event must not silently turn into an interface-only view.
-        if (selection.InheritedEventAdderKey is { } nativeKey)
+        if (adderKey is { } nativeKey)
         {
             var (scope, nameInScope) = RawSignatureTypeProvider.MethodKeyOwner(nativeKey);
             if (_publicTypeCatalog.ResolveScopedIdentity(scope, nameInScope) is { } provider &&
