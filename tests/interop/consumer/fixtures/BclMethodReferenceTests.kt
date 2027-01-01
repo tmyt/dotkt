@@ -13,6 +13,7 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 import NativeSuperDispatch.RelocatedSuperBase
+import NativeSuperDispatch.RelocatedMiddle
 import System.Text.StringBuilder
 import System.Random
 
@@ -34,6 +35,16 @@ class RelocatedSuperConsumer : RelocatedSuperBase<String>() {
     fun readSize(): () -> Int = { super.Size }
     fun writeSize(): (Int) -> Unit = { super.Size = it }
     fun sizeOf(): () -> Int = { super.SizeOf<String>("x") }
+}
+
+private class SuperResult<T>(val value: T)
+private class GenericSuperConsumer<E>(value: E) : RelocatedMiddle<E>(value) {
+    override fun Read(): E {
+        // The nullable local lifts the body. Both super entries still belong to this class.
+        val result = SuperResult<E?>(super.Read())
+        check(super.Size == 5)
+        return checkNotNull(result.value)
+    }
 }
 
 class BclMethodReferenceTests {
@@ -69,5 +80,6 @@ class BclMethodReferenceTests {
         d.writeSize()(7)
         assertEquals(7, d.readSize()())
         assertEquals(6, d.sizeOf()())
+        assertEquals("selected", GenericSuperConsumer("selected").Read())
     }
 }
