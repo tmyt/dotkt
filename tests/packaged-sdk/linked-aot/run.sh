@@ -32,7 +32,9 @@ EOF
 cat > global.json <<EOF
 {"sdk":{"version":"10.0.100","rollForward":"latestFeature"},"msbuild-sdks":{"DotKt.Sdk":"$version"}}
 EOF
-mkdir lib linked ordinary direct
+mkdir original replacement lib linked ordinary direct
+cp "$fixture"/producer/{Producer.ktproj,v1/Producer.kt} original/
+cp "$fixture"/producer/{Producer.ktproj,v2/Producer.kt} replacement/
 cp "$fixture"/lib/{Lib.ktproj,Lib.kt} lib/
 for host in linked ordinary; do
   cp "$fixture"/host/{Host.csproj,Program.cs} "$host/"
@@ -46,21 +48,34 @@ logged() {
     return 1
   fi
 }
+# The only compilation of the discovery consumer uses v1's stripped reference.
+# Both publishes reference that frozen file. The only project reference is v2,
+# whose transitive stdlib package supplies the linker hook.
+logged original.build.log dotnet build original/Producer.ktproj -c Release --nologo
+logged lib.build.log dotnet build lib/Lib.ktproj -c Release --nologo
+sha256sum lib/bin/Release/net10.0/Lib.dll > frozen-client.sha256
+
 publish() {
   local host="$1"; shift
   logged "$host.publish.log" dotnet publish "$host/Host.csproj" -c Release -r linux-x64 --nologo "$@"
   logged "$host.run.log" "$host/bin/Release/net10.0/linux-x64/publish/Host"
-  diff -u <(printf '2\n9\n') "$host.run.log"
+  diff -u <(printf '2\n9\nreplacement-path\nretained-companion\n') "$host.run.log"
 }
 publish linked -p:RunILLink=true
-# Verify the test exercised the linked input, not the ordinary NativeAOT path.
-grep -Fx 'obj/Release/net10.0/linux-x64/linked/Host.dll' linked/obj/Release/net10.0/linux-x64/native/Host.ilc.rsp
+# The sentinel must come from the linked producer via the linked frozen consumer.
+# ILC roots applied after ILLink cannot recover a dropped marker or singleton.
+cmp lib/bin/Release/net10.0/Lib.dll linked/bin/Release/net10.0/linux-x64/Lib.dll
+cmp replacement/bin/Release/net10.0/Producer.dll linked/bin/Release/net10.0/linux-x64/Producer.dll
+rsp=linked/obj/Release/net10.0/linux-x64/native/Host.ilc.rsp
+grep -Fx 'obj/Release/net10.0/linux-x64/linked/Host.dll' "$rsp"
+for assembly in Lib Producer; do
+  grep -Fx -- "-r:obj/Release/net10.0/linux-x64/linked/$assembly.dll" "$rsp"
+done
 publish ordinary
+sha256sum --check frozen-client.sha256
 
-# A direct package consumer uses the same hook. Exercise the SDK's actual
-# preparation target without another native build or a project reference.
-# Only this copy consumes the package directly. Pin the actual feed version in
-# the project itself so project discovery never resolves an unspecified version.
+# Exercise the hook with only the pinned stdlib package, without any fixture
+# references or another native build.
 logged direct.add.log dotnet add direct/Host.csproj package DotKt.Stdlib --version "$version" --no-restore
 args=(-p:DirectStdlib=true -p:RuntimeIdentifier=linux-x64
       -p:SelfContained=true -p:SuppressTrimAnalysisWarnings=true)
