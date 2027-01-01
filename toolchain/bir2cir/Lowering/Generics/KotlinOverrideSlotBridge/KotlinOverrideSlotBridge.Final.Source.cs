@@ -452,6 +452,7 @@ static partial class KotlinOverrideSlotBridge
                     return;
                 }
             }
+            var descriptorReturn = slot.SignatureReturn ?? slot.Return;
             var fit = AssessFit(implementation, ownArguments, slot.Parameters, slot.Return, slot.UnitValueReturn,
                 slot.Signature, slot.IsInterface, slot.Referenced, slot.DescriptorSpec, slot.PropertyAccessor,
                 Phase.PhysicalBridges, selectedBody != null, isValue, refs, context.LocalNames, mapping,
@@ -471,7 +472,19 @@ static partial class KotlinOverrideSlotBridge
             }
             ApplyDeclarationEdits(implementation, ownArguments, slot.Parameters, slot.Return, fit,
                 Phase.PhysicalBridges, isValue, context.Annotation, slot.DeclaredReturn);
-            var needsSignature = rejectNullQuery || fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
+            // A same-value fit does not prove that a body implements the selected
+            // CLI signature. In particular, an inherited source forwarder can
+            // have no discriminator of its own. Keep it as the callee and relay
+            // through an entry carrying the selected signature when needed.
+            bool NeedsExactEntry(TypeNode body, TypeNode target, bool returns) =>
+                target != SignatureValueTypes.Of(target) && !BirTypeLowering.SamePhysicalSlotType(
+                    SupertypeGraph.SubstOwnerTvs(body, ownArguments), target, context.SlotProjection,
+                    returnPosition: returns, leftReturnsValue: returns && implementation.ReturnsValue, compareSlotOwners: true);
+            var needsSignature = rejectNullQuery || fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge
+                || slot.SignatureReturn != null && NeedsExactEntry(implementation.Return, descriptorReturn, returns: true)
+                || slot.Signature != null && implementation.Parameters.Zip(slot.Signature).Any(pair =>
+                    NeedsExactEntry(FunctionSignatureIdentity.SignatureType(pair.First.Type, pair.First.Signature),
+                        pair.Second, returns: false));
             if (!needsSignature && selectedBody is { IsDefault: false, MethodDefinition: not null } && reimplements
                 && slot.Referenced && definition.Base is {} parent
                 && (parent.DeclarationAssembly != null || !defs.ContainsKey(parent.Name))
@@ -496,7 +509,7 @@ static partial class KotlinOverrideSlotBridge
             BirMethodImpl Descriptor(string local = null)
             {
                 var descriptor = SourceImplDescriptor(slot.DescriptorSpec,slot.DescriptorMember,implementation.Arity,
-                    slot.Signature ?? slot.Parameters,slot.Return,typeParameters,slot.UnitValueReturn,local);
+                    slot.Signature ?? slot.Parameters,descriptorReturn,typeParameters,slot.UnitValueReturn,local);
                 descriptor.SelectedReferenceMethod = slot.ReferenceMethod;
                 BindSelectedLocalSlot(descriptor, slot.SelectedLocal);
                 return descriptor;
@@ -582,7 +595,7 @@ static partial class KotlinOverrideSlotBridge
                 return candidateParameters.Length == parameters.Length
                     && candidateParameters.Select(FunctionSignatureIdentity.SignatureType).Zip(parameters)
                         .All(pair => SameType(pair.First, pair.Second, returns: false))
-                    && SameType(candidate.Ret.OrDefault(), slot.Return, returns: true)
+                    && SameType(candidate.Ret.OrDefault(), descriptorReturn, returns: true)
                     && SameMethodTypeParameterShape(candidateFrame, typeParameters, [], [], ConstraintType)
                     && SameMethodTypeParameterShape(candidateFrame, nativeMethodFrame ?? implementation.TypeParameters, [], [], ConstraintType);
             }
@@ -594,6 +607,8 @@ static partial class KotlinOverrideSlotBridge
                         unitValueReturn:slot.UnitValueReturn,physicalImplementation:true,nativeCursor:context.CursorDemand(declaration))
                     : BuildBridgeSource(declaration,selectedBody,slot.Signature ?? slot.Parameters,slot.Return,name,isValue,refs,
                         unitValueReturn:slot.UnitValueReturn,physicalImplementation:true,nativeCursor:context.CursorDemand(declaration));
+                if (slot.SignatureReturn is { } signatureReturn)
+                    bridge.Ret = BirGraphValue.CopyType(signatureReturn);
                 if (rejectNullQuery)
                 {
                     var guard = new BirBranch {
@@ -670,7 +685,8 @@ static partial class KotlinOverrideSlotBridge
                         context.SlotProjection,
                         returnPosition: false)
                     && SameSourceMethodTypeParameterShape(descriptor.TypeParams.OrDefault(),parameters,[],[])
-                    && SamePhysicalSignature(descriptor.Params.Value,descriptor.Ret.Value,slot.Signature ?? slot.Parameters,slot.Return,
+                    && SamePhysicalSignature(descriptor.Params.Value,descriptor.Ret.Value,slot.Signature ?? slot.Parameters,
+                        slot.SignatureReturn ?? slot.Return,
                         context.References,context.IsValue,context.HasClassifier)) return true;
         return false;
     }

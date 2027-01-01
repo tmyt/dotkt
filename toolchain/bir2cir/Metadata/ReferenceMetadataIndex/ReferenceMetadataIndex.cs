@@ -3654,7 +3654,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         int methodArity, TypeNode[] ownerTypeArguments, string selectedShape,
         out TypeNode declaredRet, out TypeNode[] declaredParams, out bool[] paramsRefused,
         out string physicalMember, out BirTypeParameter[] declarationTypeParams, out bool returnsValue,
-        out TypeNode[] signatureParameters, out MemberBinding selectedMethod,
+        out MemberBinding selectedMethod,
         bool semanticConstraints = false, string selectedPhysicalMember = null, string selectedDeclarationId = null,
         MethodInfo selectedNativeSlot = null)
     {
@@ -3664,7 +3664,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         physicalMember = null;
         declarationTypeParams = null;
         returnsValue = false;
-        signatureParameters = null;
         selectedMethod = null;
         if (owner == null) return false;
         if (selectedDeclarationId == null && selectedNativeSlot == null)
@@ -3697,7 +3696,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         physicalMember = declaration.PhysicalMember;
         returnsValue = declaration.ReturnsValue;
         declarationTypeParams = CloneReferencedTypeParameters(declaration.TypeParams);
-        signatureParameters = declaration.SignatureParameters;
         selectedMethod = declaration.Declaration;
         return declaredRet != null || parameters.Any(parameter => parameter.Node != null || parameter.Refused);
     }
@@ -3733,7 +3731,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 ? member.SemanticMethodTypeParams ?? member.MethodTypeParams : member.MethodTypeParams),
             member.ReturnTypeNode != null
                 && !SignatureValueTypes.IsVoid(member.ReturnTypeNode),
-            member.SignatureParameters, member);
+            member);
 
     static IEnumerable<TypeNode.Fqn> Supertypes(ReferenceTypeShape shape)
     {
@@ -4855,7 +4853,7 @@ readonly record struct SlotFact(TypeNode Node, bool Refused);
 // Exact MethodDef selected together with a nullable-generic slot. TypeParams are kept in the current referenced
 // owner's declaration frame and are mapped through each supertype edge in lockstep with the slot types.
 sealed record MethodSlotIdentity(string PhysicalMember, BirTypeParameter[] TypeParams, bool ReturnsValue,
-    TypeNode[] SignatureParameters, MemberBinding Declaration);
+    MemberBinding Declaration);
 
 // Scan contexts are disposable. Retain the selected MethodDef rows and the
 // exact containing module, not the reflection objects used to discover them.
