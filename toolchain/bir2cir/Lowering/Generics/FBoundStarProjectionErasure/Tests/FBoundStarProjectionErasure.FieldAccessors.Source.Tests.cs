@@ -13,7 +13,7 @@ static partial class FBoundStarProjectionErasure
         var text = new TypeNode.Fqn("kotlin.String");
         var defaultCarrier = DefaultBirCarrier.Create(0, new BirConstant {
             Type = text, Value = new BirLiteral.TextLiteral("preserved") });
-        var bytes = ((BirOpaqueBytes)defaultCarrier.Args.Value[2]).Bytes.Value;
+        var bytes = ExecutableBirCodec.Content(defaultCarrier).Bytes.Value;
         var originalBytes = bytes.ToArray();
         var originals = new[] {
             new BirFunctionDeclaration { Name = "x$field$get", DeclarationId = "collision-get", Params = new[] {
@@ -58,7 +58,7 @@ static partial class FBoundStarProjectionErasure
         Require(ReferenceEquals(definition.Fields.Value, fields)
             && fields.Select((field, index) => field.StructurallyEquals(fieldSnapshots[index])).All(value => value)
             && ReferenceEquals(definition.KotlinSupertypesPre.Value, facts)
-            && ReferenceEquals(((BirOpaqueBytes)defaultCarrier.Args.Value[2]).Bytes.Value, bytes)
+            && ReferenceEquals(ExecutableBirCodec.Content(defaultCarrier).Bytes.Value, bytes)
             && bytes.AsSpan().SequenceEqual(originalBytes), "field records, source facts or opaque default metadata changed");
         Require(bindings.SourceLocalDeclarations.Count == originals.Length
             && indexedMethods.All(pair => ReferenceEquals(bindings.SourceLocalDeclarations[pair.Key], pair.Value)),

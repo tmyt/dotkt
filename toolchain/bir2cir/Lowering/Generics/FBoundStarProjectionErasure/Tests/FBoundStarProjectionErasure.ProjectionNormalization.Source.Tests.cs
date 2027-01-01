@@ -25,8 +25,8 @@ static partial class FBoundStarProjectionErasure
         var invariantBefore = invariant.Type.Value;
         var frozen = new BirFunctionDeclaration { Name = "sourceFacts", Params = Array.Empty<BirParameter>(), Ret = projected,
             NullableGenericRet = projected, RetKotlinType = projected, CompanionReceiver = projected,
-            InlineBir = ExecutableBirCodec.EncodeInline(BirCarrier.JsonV1, new BirInlinePayload {
-                V = 1, Params = Array.Empty<BirParameter>(), Ret = projected, Body = Array.Empty<IBirStatement>(),
+            InlineBir = ExecutableBirCodec.EncodeInline(new BirInlinePayload {
+                Params = Array.Empty<BirParameter>(), Ret = projected, Body = Array.Empty<IBirStatement>(),
             }) };
         var bytes = frozen.InlineBir.Value;
         var reference = new BirMemberReference { DeclaringType = projected, ReturnType = projected,

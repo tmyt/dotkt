@@ -14,12 +14,8 @@
 #      appears in BIR only.
 #   5. The current rich-enum declaration carrier has its exact frozen shape and is consumed before CIR.
 #
-# The carrier (§0) — [KotlinInline]/[KotlinSuspendFunctionType] ride as CLR attributes on the
-# emitted assembly, not as document nodes; their version is guarded loudly at decode time by
-# bir-common BirCarrier.DecodeBody (an unknown version throws NotSupportedException) and is
-# exercised end-to-end by the ProjectReference roundtrip NUnit suite. This document validator scopes to document nodes;
-# the decoded carrier BODY is itself a node/type that also appears inline in the emitting
-# method's body (validated here). See spec §7.
+# DLL payload framing and the assembly profile belong to the PE roundtrip
+# checks. This validator covers the inter-stage document nodes (spec §7).
 import json, re, sys, glob, os
 from pathlib import Path
 from cir_operand_links import has_selected_operand
@@ -209,7 +205,6 @@ MEMBER_REF_CONDITIONAL_KEYS = {
 # strings (spec §2.2.1 — a type IDENTITY used as a resolution key, not a document value-type
 # slot). A bare string at any OTHER key = a type node that regressed to a string.
 STR_OK = {
-    "deflateCodec",                             # codec label for a linked metadata payload, not a type
     "definitionKey",                            # opaque build-time association between CIR declarations and PE rows
     "lateinitDeclarationId",                    # BIR-only exact property declaration identity for initialization queries.
     "awaitProtocol",                            # BIR-only opaque @ClrAwaitBridge protocol (base64 MessagePack of the
@@ -303,6 +298,7 @@ STR_OK = {
     "nativeMethodKey", "nativeFieldKey", "nativeKey",  # opaque imported declaration identities
     "iteratorProtocol",                          # opaque imported iteration-view identity on an override fact
     "constructorDeclarationId", "constructorNativeKey", "delegationDeclarationId", "delegationNativeKey",  # BIR selected constructor identities, not type slots.
+    "versionOverload",                           # original callable selected by a version wrapper (declaration ID)
     "declarationId", "declarationSourceName",    # #395: frontend declaration fingerprint + original Kotlin callable name;
                                                  # consumed by physical member allocation / round-trip metadata.
     "sourceFieldId",                             # Exact local source storage identity, consumed before CIR.

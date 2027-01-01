@@ -11,22 +11,17 @@ namespace DotKt.Bir;
 
 public static partial class BirCarrier
 {
-    public const string MessagePackV1 = "bir-msgpack/1";
-    public const string MessagePackDeflateV1 = "bir-msgpack+deflate/1";
-    public const string DotKtAbiV1 = "dotkt-abi/1";
-    public const string DotKtAbiDeflateV1 = "dotkt-abi+deflate/1";
     public delegate T MessagePackBodyReader<T>(ref MessagePackReader reader);
     public delegate void MessagePackBodyWriter<T>(ref MessagePackWriter writer, T value);
 
     // Embedded declaration records use the same uncompressed logical transport as
     // executable BIR; only the final attribute projection chooses compression.
-    public static byte[] EncodeMetadata<T>(T value, MessagePackBodyWriter<T> write) => Pack(value, write);
+    public static byte[] EncodeMetadata<T>(T value, MessagePackBodyWriter<T> write) => EncodeBody(value, write);
 
     // Importers that consume a declaration as a property map need its logical
     // fields, not an executable BIR decoder or a JSON text round trip.
-    public static JsonNode DecodeMetadata(string codec, byte[] content)
+    public static JsonNode DecodeMetadata(byte[] content)
     {
-        content = LogicalMessagePack(codec, content);
         var reader = new MessagePackReader(content);
         var value = ReadMetadataValue(ref reader, 0);
         if (!reader.End || value is not JsonObject) throw new FormatException("Expected one metadata record");
@@ -58,17 +53,7 @@ public static partial class BirCarrier
         }
     }
 
-    public static byte[] EncodeBody<T>(string codec, T body, Action<Utf8JsonWriter, T> json,
-        MessagePackBodyWriter<T> binary)
-    {
-        if (codec == JsonV1) return EncodeBody(codec, body, json);
-        if (codec is not (MessagePackV1 or MessagePackDeflateV1))
-            throw new NotSupportedException($"unknown carrier codec `{codec}`");
-        var content = Pack(body, binary);
-        return codec == MessagePackDeflateV1 ? IrMessagePack.Deflate(content) : content;
-    }
-
-    static byte[] Pack<T>(T body, MessagePackBodyWriter<T> binary)
+    public static byte[] EncodeBody<T>(T body, MessagePackBodyWriter<T> binary)
     {
         var output = new ArrayBufferWriter<byte>();
         var writer = new MessagePackWriter(output);
@@ -77,43 +62,22 @@ public static partial class BirCarrier
         return output.WrittenSpan.ToArray();
     }
 
-    public static T DecodeBody<T>(string codec, byte[] content, JsonBodyReader<T> json,
-        MessagePackBodyReader<T> binary)
+    public static T DecodeBody<T>(byte[] content, MessagePackBodyReader<T> binary)
     {
-        if (codec == JsonV1) return DecodeBody(codec, content, json);
-        content = LogicalMessagePack(codec, content);
         var reader = new MessagePackReader(content);
         var body = binary(ref reader);
         if (!reader.End) throw new FormatException();
         return body;
     }
 
-    // Select the transport once, at the outgoing attribute boundary. Debug and
-    // small bodies never pay for a compression attempt. The measured stdlib
-    // corpus retained all useful savings at 128 bytes; require 32 bytes and 10%
-    // net savings after accounting for the longer declared codec ID.
-    public static (string Codec, byte[] Content) SelectTransport(string codec, byte[] content, bool release)
-    {
-        return release && DeflateCodec(codec) is { } deflated &&
-            IrMessagePack.TryDeflate(content, deflated.Length - codec.Length) is { } compressed
-            ? (deflated, compressed) : (codec, content);
-    }
+    // The V1 profile and owning row determine the reader, not the bytes.
+    internal static byte[] Unframe(byte[] framed) => Unframe(framed[0], framed[1..]);
 
-    public static string? DeflateCodec(string codec) => codec switch {
-        MessagePackV1 => MessagePackDeflateV1,
-        DotKtAbiV1 => DotKtAbiDeflateV1,
-        _ => null,
+    internal static byte[] Unframe(byte flag, byte[] content) => flag switch {
+        0 => content,
+        1 => Inflate(content),
+        _ => throw new InvalidDataException("Unknown metadata compression flag"),
     };
-
-    public static byte[] LogicalMessagePack(string codec, byte[] content) =>
-        LogicalMessagePack(codec, content, MessagePackV1);
-
-    public static byte[] LogicalMessagePack(string codec, byte[] content, string expected)
-    {
-        if (codec == expected) return content;
-        if (codec == DeflateCodec(expected)) return Inflate(content);
-        throw new NotSupportedException($"unexpected carrier codec `{codec}` for `{expected}`");
-    }
 
     internal static byte[] Inflate(byte[] content)
     {

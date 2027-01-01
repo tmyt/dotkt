@@ -1974,7 +1974,6 @@ internal static class BirGraphDom
         foreach (var field in fields)
             switch (field.Key)
             {
-                case "v": break;
                 case "fqn": break;
                 case "owner": break;
                 case "fileClass": break;
@@ -1993,7 +1992,6 @@ internal static class BirGraphDom
             }
         return new BirInlinePayload
         {
-            V = Field<int>(fields, "v", value => value!.GetValue<int>()),
             Fqn = Field<string>(fields, "fqn", value => value!.GetValue<string>()),
             Owner = Field<string>(fields, "owner", value => value!.GetValue<string>()),
             FileClass = Field<string>(fields, "fileClass", value => value!.GetValue<string>()),

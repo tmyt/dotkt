@@ -1,8 +1,9 @@
 # BIR/CIR specification
 
-> This specification defines the BIR/CIR serialization contract for all producers and consumers,
-> including executable BIR carried across modules by `KotlinBody`.
-> This is a same-toolchain internal ABI, not a compatibility promise across compiler versions.
+> BIR and CIR files are same-toolchain internal transports. The executable subset
+> published in DLLs has its own [KotlinBody V1 contract](kotlin-body-v1.json);
+> see [carrier envelopes](#carrier-envelopes). The two contracts share semantics,
+> not a version number or a promise to preserve an entire compiler graph.
 > Keep it uniform, self-describing and codec-agnostic. **Types are nodes, not compound string tokens.**
 
 ## 0. Envelope & versioning
@@ -68,9 +69,8 @@ opaque embedded payload bytes are transported without decoding or rewriting them
 Semantic literals retain signed/unsigned integer values and tagged IEEE bit
 patterns, and use the shared UTF-16-preserving string codec. Optional fields keep
 absent, explicit null, and value distinct. File transport does not select a CLR
-representation or alter declaration identities and generic frames. Executable
-attribute carriers retain their own explicitly declared codec independently of
-the enclosing file format.
+representation or alter declaration identities and generic frames. The assembly ABI profile defines embedded
+payloads independently of the enclosing file format.
 
 #### Hosting bir2cir
 
@@ -282,7 +282,7 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
 - `KotlinStdlibCallableAttribute()` identifies Kotlin callable entries (including constructors)
   only in the reference stdlib. The ordinary module's FIR links and supplemental entry operands,
   the separate stdlib twin map and the ABI differences below do not serve as this marker.
-- `KotlinDotKtAbiAttribute(string codec, byte[] content)` records the TypeDef's residual ABI decisions
+- `KotlinDotKtAbiAttribute(byte[] content)` records the TypeDef's residual ABI decisions
   as an integer-key MessagePack map. Key `0` is the optional role (1 unlinked authored, 2 stdlib reference implementation,
   3 materialized file facade); key `1` is the optional flags mask (Object 2, Value 8,
   ConstructedDispatch 32, IndependentFrame 64); key `2` is the source visibility delta in Kotlin vocabulary;
@@ -332,33 +332,28 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   The logical suspend result may refer to
   the same MethodDef's original return fact only when its occurrence and binder are preserved; it is distinct
   from both the Task return and a slot whose value is itself a suspend function.
-- `KotlinDotKtAbiAttribute(string codec, byte[] content)` uses `dotkt-abi/1`
-  for ABI differences. `KotlinBodyAttribute(int index, string codec, byte[] content)`
-  uses `bir-msgpack/1` for executable BIR. Both use MessagePack. In an embedded graph, type snapshots, bounds and
+- `KotlinDotKtAbiAttribute(byte[] content)` records residual ABI facts.
+  `KotlinBodyAttribute(int index, byte[] content)` carries executable BIR.
+  The assembly's `DotKt.Abi=1` selects MessagePack for both. In an embedded graph, type snapshots, bounds and
   frames are MessagePack maps or arrays, not strings containing JSON. Kotlin string literals keep
   their original contents even when they look like JSON. This does not change the inter-stage BIR
   file codec. Scalar CLR markers and external attributes are not BIR.
   For class-backed enums, erased name and ordinal reads dispatch through compiler-generated
   interface methods to the selected fields. Only static `values` and `valueOf` use the exact
   method names in `KotlinEnumRuntimeApi`. Neither path loads a compiler codec.
-- `dotkt-abi+deflate/1` and `bir-msgpack+deflate/1` each carry one complete raw RFC 1951 DEFLATE stream of the same MessagePack bytes,
-  without a zlib/gzip wrapper, dictionary or shared assembly table. It is an explicitly registered codec;
-  readers require stream completion, no trailing compressed data and no trailing decoded MessagePack value.
-  Compression quality is an encoder policy, not a logical schema or codec version. Compressed JSON codecs
-  are comparison baselines only and are not registered production formats.
-- At final attribute projection, `bir2cir` selects compression for the **produced library's** Release
-  configuration (`--configuration Release`, forwarded from MSBuild). Default/non-Release builds retain
-  uncompressed MessagePack and skip compression attempts. Release skips payloads below 128 bytes and
-  uses DEFLATE Optimal only when it saves at least 32 bytes and 10%, including the extra codec-ID bytes.
-  The actual selected codec ID and bytes are emitted together. Captured bodies and nested opaque bytes
-  remain unchanged; `ilemit` does not interpret or decompress them. Inter-stage BIR/CIR files are unaffected.
-  Reader dispatch depends solely on the declared codec, so Debug consumers can use Release dependencies.
-- Readers dispatch on the declared codec. Source file formats and diagnostic JSON views are independent
-  of embedded transport; no reader guesses an attribute's format from its content.
+- The first byte of either payload (and of the FIR resource) is the transport
+  flag: `0` for uncompressed bytes, `1` for one complete raw RFC 1951 DEFLATE
+  stream. No zlib/gzip wrapper, dictionary, trailing data or per-row format
+  identifier. Each record has one logical MessagePack value.
+- `bir2cir` marks compiler payloads for framing, permitting compression only
+  for Release output. In CIR the bytes are logical: link offsets never count
+  the flag. `ilemit` links tokens, then frames the bytes. A Release writer
+  currently skips compression below 128 bytes and retains compressed output
+  only if it saves at least 32 bytes and 10%. That choice is not ABI.
+  Consumer configuration is irrelevant. User attribute byte arrays are unframed.
 - MessagePack scalar strings use UTF-8 unless the logical UTF-16 value contains a lone surrogate. Such strings
   use extension type `1`, whose payload is the complete sequence of little-endian 16-bit code units. Map keys
   retain their logical names; integer signedness/width and raw floating-point bits remain schema-owned facts.
-  Dispatch uses the declared codec, never content sniffing or a fallback from one codec to another.
 - `KotlinBodyAttribute` carries executable bodies, including inline functions and constructor adapters.
   `KotlinDotKtAbiAttribute` carries non-native slot facts on the corresponding Param
   (including sequence zero), or inside its FieldDef binding. A Property uses its selected
@@ -378,7 +373,7 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   `{parameters,signature,statements,arguments,terminalSignature}` in BIR vocabulary. `statements` is the ordered
   evaluation prefix authored by constructor delegation; a consumer substitutes its materialized source arguments
   and executes that prefix before evaluating the terminal physical constructor argument vector.
-  Constructor adapters use the owning `birConstructorAdapterPayload` profile, generated JSON/MessagePack codecs,
+  Constructor adapters use the owning `birConstructorAdapterPayload` profile, generated MessagePack readers and writers,
   and independent materializations. Their complete attribute applications are attached when the source snapshot
   is captured; executable bytes are opaque to subsequent representation passes. Producer source positions are
   hidden only in the outgoing snapshot, including defaults nested inside it.
@@ -398,18 +393,43 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   The canonical stdlib's unscoped scalar and array vocabulary remains unscoped, as it is in BIR.
   A projected method plan's facet bounds are physical constraints: there an application module marks
   every TypeDef it emits, synthesized star-projection carriers included, with the same flag.
-- For an inline method, the decoded `[KotlinBody]` content is
-  `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
-  payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.
-  `lifted` is the transitive closure of executable-body lifts (`payloadLift:true`) reached by selected,
+- Public inline and default bodies use the closed [KotlinBody V1](kotlin-body-v1.json)
+  vocabulary. The compiler captures selected operations after module-wide representation
+  and default preparation, before per-file expansion. It publishes that snapshot after
+  binding classifier scopes and definition operands to the output image. An importer
+  binds these operands to its selected references and materializes a fresh occurrence;
+  it does not replay the producer's lowering or inspect IL. File transport, in-memory
+  spools and private stdlib constructor adapters do not define the published vocabulary.
+- An inline envelope identifies its declaration and owner, receiver and type frame,
+  formals, result, ordered body and lifts. The assembly profile selects the schema;
+  the envelope carries no separate version. Formals bind by lexical identity and carry their source type;
+  `parameterStorage` and `dispatchType` distinguish producer-relative storage from that
+  source signature. An omitted argument refers to its original source index and expression
+  (`defaultBir`), not another encoded attribute. A top-level parameter's default still
+  uses its own attribute index. An inline body and its defaults retain evaluation order,
+  shared captures, control targets and non-local returns; local identities are scoped to
+  their owning graph. Evaluation-plan bindings and their reads use graph-relative
+  decimal ordinals on the wire, not the producer's allocation counter. Lift membership
+  is explicit; the producer's eligibility flag and closure placement are not published.
+  Retain the pre-erasure types, bounds and representation frame needed to instantiate
+  a generated declaration. In particular a generic application does not replace a suspend
+  lambda's declaration frame. Array reads and writes may carry an explicit element
+  type. In particular, passing an indexed location by reference preserves the
+  producer's selected storage type, not just the type of a value read from it.
+  `lifted` is the transitive closure of executable-body lifts reached by selected,
   producer-local delegate or static call edges from `body`. Every entry carries its declaration ID,
   `generated:true`, `static:true`, `params`, `ret`, and `body`. A separately owned compiler-generated
   assembly method is not an executable-body lift, regardless of visibility or spelling.
   At a cross-module splice, bir2cir re-hoists the complete `lifted` set into the consuming file class under
   fresh names and rewrites the delegate edges before normal lowering. Same-module splices use the original
   declarations. Carried edges keep their selected ID, method name and owner in step when relocated.
-  Readers consume the current `v:1` shape directly; compiler artifacts with another shape are outside
-  the supported input set, with no compatibility translation or dedicated rebuild guidance.
+  The schema names wire operations and field roles, not CLR opcodes. `definition` and
+  `native-key` bind selected operands; `birLocalBinding` is an occurrence-relative ordinal.
+  `type`, `frozen-type` and declaration type leaves carry structured types, including
+  nullability-oblivious signatures from native declarations. Literal leaves retain
+  UTF-16 code units and floating-point bits. The generator checks the shared layouts
+  against the published vocabulary; a changed internal representation needs an adapter,
+  not regeneration of V1 from the new compiler graph.
 
 ## 1. Type — the universal type representation (FULL structured, no exceptions)
 
@@ -1329,7 +1349,7 @@ Node and type tags, field names and modifier keys use lower camel case
 (`byRef`, `isInst`, `staticFieldSet`). Short tags such as `fqn`, `tv` and `fn`
 are part of the schema. The rule does not apply to symbol names:
 `kotlin.clr.byref` is a Kotlin name, and `KotlinBodyAttribute` is a CLR type.
-Carrier codec identifiers are defined in §0.
+Carrier framing is defined in §0.
 
 ### 2.7 Call-evaluation plan — `callEval` / `bindRef` / `delegationBindings` (BIR-only)
 
@@ -1483,7 +1503,8 @@ pass's terminal chokepoint with no way back to the producer that emitted it.
 
 **Id namespaces.** kotc mints `dotkt$bN`; bir2cir mints `cir$bN`, both from their own counters, and `$` is not
 writable in a plain Kotlin identifier, so neither can alias a user name or the other's. An id is unique only within
-its PRODUCER, which matters at the two points where a plan is CLONED into another document — an inline
+its producer. Publication rebinds these keys and their uses in lexical scope to
+payload-local ordinals. This matters at the two points where a plan is CLONED into another document — an inline
 `[KotlinBody]` body spliced at a call site, a `@KotlinBody` carrier materialised into a reserved binding. Both
 re-mint the ids they carry (`CallEvalLowering.FreshenPlanIds`), so a plan spliced twice into one frame, or a
 consumer's own `bindRef` substituted into a producer's carrier, cannot collide. If an evaluation needs a temporary,
@@ -1636,7 +1657,7 @@ the inert annotation, which has no emitter semantics. These facts do not narrow 
 public declaration signatures, which may legally carry other generic instantiations, including value-type elements.
 
 **`defaultCarrier.lifted` is unchanged.** A carrier's lifted method declarations remain a RAW TOKEN payload parsed out
-of the `KotlinBodyAttribute(index, codec, byte[] content)` payload, not plan vocabulary: they are declarations re-hoisted into the
+of the `KotlinBodyAttribute(index, byte[] content)` payload, not plan vocabulary: they are declarations re-hoisted into the
 consuming file class, and nothing about them is a call-site value. Only the carrier's `expr` is token-substituted, and
 its `{defaultArgReceiver kind}` / `{defaultArgParam n}` tokens resolve to the call's `bindRef`s. Receiver `kind`
 distinguishes `dispatch`, `extension` and an inner constructor's `enclosing` instance; an ordinary `{this}` nested

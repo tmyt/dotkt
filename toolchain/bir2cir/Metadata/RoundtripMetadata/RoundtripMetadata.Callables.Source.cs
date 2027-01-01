@@ -199,7 +199,7 @@ static partial class RoundtripMetadata
         bool reportDefinitionRows = false, Dictionary<string, string> definitions = null,
         IReadOnlySet<string> firLinks = null,
         IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames = null, bool stdlibReference = false,
-        StdlibDefinitionScope stdlibDefinitions = null)
+        DefinitionPublication linksToPublish = null)
     {
         if (file.RoundtripMetadataPending.OrDefault() && !runtimeMode)
             file.Attrs = Add(file.Attrs, TypeMetadataAttribute(new TypeMetadata(KotlinTypeRole.FileFacade)));
@@ -362,7 +362,7 @@ static partial class RoundtripMetadata
                 var slots = SlotIdentity(method, ownerFrame, record, firLinks as FirLinks);
                 var positional = ((MemberFlags)method.RoundtripMemberFlags.OrDefault() & MemberFlags.NonPositionalSlots) == 0;
                 FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role,
-                    definitions, firLinks, stdlibDefinitions);
+                    definitions, firLinks, linksToPublish);
                 FinalizeMethodSlotMetadata(method, ownerFrame, slots, fir, positional);
                 method.RoundtripDeclarationIdentity = default;
             }

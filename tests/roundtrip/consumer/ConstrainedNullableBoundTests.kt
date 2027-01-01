@@ -80,7 +80,9 @@ import GenericValueInterop.MarkedStreamReceiver
 import GenericValueInterop.NativeStreamBase
 import GenericValueInterop.SharedNativeStream
 import GenericValueInterop.TwoMarkedTags
+import GenericValueInterop.ForeignFirstChoice
 import GenericValueInterop.ForeignFirstSelector
+import GenericValueInterop.InheritedChoice
 import kotlin.clr.byref
 import kotlin.clr.ClrRef
 import GenericValueInterop.NativeBoxApi
@@ -710,6 +712,8 @@ class ConstrainedNullableBoundTests {
         check(tagged.fromBase(firstTag, lastTag) === firstTag)
         val foreign = ForeignFirstSelector()
         check(methods.fromInterface(foreign, text, number) === text)
+        check(methods.fromInterface(ForeignFirstChoice(), text, number) === text)
+        check(methods.fromInterface(InheritedChoice(), text, number) === number)
         val exactItem = ConcreteMarkedItem()
         check(ForeignFirstSelector.FromExact(foreign, exactItem, ConcreteMarkedItem()) === exactItem)
         slot.item = number

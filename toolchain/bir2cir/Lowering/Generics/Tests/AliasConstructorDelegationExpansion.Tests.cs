@@ -206,16 +206,13 @@ sealed partial class AliasConstructorDelegationExpansion
         if (fixedExpansion.SelectAdapter(new TypeNode.Fqn("FixedAlias"), "fixed",
                 new TypeNode[] { new TypeNode.Fqn("System.String") }).TerminalCollectionCopy.IsPresent)
             throw new InvalidOperationException("Coincidentally equal closed types invented an open copy-constructor contract");
-        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
-        {
-            var payload = Payload(Array.Empty<BirLocalBinding>(), Array.Empty<TypeNode>(), Array.Empty<IBirStatement>(),
-                new IBirExpression[] { copy }, new TypeNode[] { element });
-            if (((BirNew)ConstructorAdapterCarrier.Decode(codec, ConstructorAdapterCarrier.Encode(codec, payload)).Arguments.Value[0])
-                    .KotlinCollectionCopy.OrDefault() != true)
-                throw new InvalidOperationException("Selected collection-copy fact was lost in an executable carrier");
-            if (!ConstructorAdapterCarrier.Decode(codec, ConstructorAdapterCarrier.Encode(codec, selected)).TerminalCollectionCopy.OrDefault())
-                throw new InvalidOperationException("Open terminal copy contract was lost in a constructor adapter carrier");
-        }
+        var payload = Payload(Array.Empty<BirLocalBinding>(), Array.Empty<TypeNode>(), Array.Empty<IBirStatement>(),
+            new IBirExpression[] { copy }, new TypeNode[] { element });
+        if (((BirNew)ConstructorAdapterCarrier.Decode(ConstructorAdapterCarrier.Encode(payload)).Arguments.Value[0])
+                .KotlinCollectionCopy.OrDefault() != true)
+            throw new InvalidOperationException("Selected collection-copy fact was lost in an executable carrier");
+        if (!ConstructorAdapterCarrier.Decode(ConstructorAdapterCarrier.Encode(selected)).TerminalCollectionCopy.OrDefault())
+            throw new InvalidOperationException("Open terminal copy contract was lost in a constructor adapter carrier");
     }
 
     static void SelfTestStatementRegions()
@@ -361,19 +358,16 @@ sealed partial class AliasConstructorDelegationExpansion
         }, new IBirExpression[] { new BirConstant {
             Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral("a\ud800b\udfff"),
         } }, new TypeNode[] { new TypeNode.Fqn("System.String") });
-        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1, BirCarrier.MessagePackDeflateV1 })
-        {
-            var restored = ConstructorAdapterCarrier.Decode(codec, ConstructorAdapterCarrier.Encode(codec, source));
-            if (!ConstructorAdapterCarrier.Same(source, restored) || restored.Signature.Value[0] != frame)
-                throw new InvalidOperationException("Constructor adapter codec changed frames or scalar values");
-            var first = (BirConstructorAdapterPayload)restored.DeepClone();
-            var second = (BirConstructorAdapterPayload)restored.DeepClone();
-            ((TypeNode.Fqn)first.Signature.Value[0]).Args[0] = new TypeNode.Tv("type", 0);
-            if (second.Signature.Value[0] != frame || source.Signature.Value[0] != frame)
-                throw new InvalidOperationException("Constructor adapter snapshots share mutable type-argument vectors");
-        }
+        var restored = ConstructorAdapterCarrier.Decode(ConstructorAdapterCarrier.Encode(source));
+        if (!ConstructorAdapterCarrier.Same(source, restored) || restored.Signature.Value[0] != frame)
+            throw new InvalidOperationException("Constructor adapter codec changed frames or scalar values");
+        var first = (BirConstructorAdapterPayload)restored.DeepClone();
+        var second = (BirConstructorAdapterPayload)restored.DeepClone();
+        ((TypeNode.Fqn)first.Signature.Value[0]).Args[0] = new TypeNode.Tv("type", 0);
+        if (second.Signature.Value[0] != frame || source.Signature.Value[0] != frame)
+            throw new InvalidOperationException("Constructor adapter snapshots share mutable type-argument vectors");
         var attribute = ConstructorAdapterCarrier.Create(source);
-        var hidden = ConstructorAdapterCarrier.Decode(ConstructorAdapterCarrier.Codec, ((BirOpaqueBytes)attribute.Args.Value[2]).Bytes.Value);
+        var hidden = ConstructorAdapterCarrier.Decode(ExecutableBirCodec.Content(attribute).Bytes.Value);
         if (((BirSourcePoint)hidden.Statements.Value[0]).Span.IsPresent || !((BirSourcePoint)source.Statements.Value[0]).Span.HasValue)
             throw new InvalidOperationException("Outgoing constructor metadata leaked or rewrote producer source positions");
 
@@ -384,8 +378,8 @@ sealed partial class AliasConstructorDelegationExpansion
         var checkedAdapter = Payload([], [],
             [new BirExpressionStatement { Expr = call }], [call with { }], [frame]);
         var published = ConstructorAdapterCarrier.Create(checkedAdapter);
-        var imported = ConstructorAdapterCarrier.Import(ConstructorAdapterCarrier.Codec,
-            ((BirOpaqueBytes)published.Args.Value[2]).Bytes.Value, "Producer", "constructor adapter fixture");
+        var imported = ConstructorAdapterCarrier.Import(
+            ExecutableBirCodec.Content(published).Bytes.Value, "Producer", "constructor adapter fixture");
         if (imported.Arguments.Value[0] is not BirCallStatic {
             DeclarationId.Value: "selected-producer-call", Owner.Value: TypeNode.Fqn { KotlinAssembly: "Producer" },
         })
@@ -397,7 +391,7 @@ sealed partial class AliasConstructorDelegationExpansion
             var selected = inStatement ? ((BirExpressionStatement)invalid.Statements.Value[0]).Expr.Value : invalid.Arguments.Value[0];
             ((BirCallStatic)selected).Target = ((BirCallStatic)selected).Target.ConsumeDeclaration();
             Refuse(() => ConstructorAdapterCarrier.Create(invalid), "outgoing payload call 'Producer.Helper.value'");
-            try { ConstructorAdapterCarrier.Encode(ConstructorAdapterCarrier.Codec, invalid); }
+            try { ConstructorAdapterCarrier.Encode(invalid); }
             catch (FormatException) { continue; }
             throw new InvalidOperationException("Encoded a constructor adapter with an unselected static call");
         }

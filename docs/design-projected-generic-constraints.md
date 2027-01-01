@@ -39,6 +39,44 @@ modality in roundtrip metadata; the implementation's extra CLR arguments do
 not become Kotlin type parameters. `ilemit` emits the resolved entry without
 selecting witnesses.
 
+## CLR overrides of split virtual methods
+
+For a scalar method whose parameters and result are method type variables,
+the caller and the implementation need different contracts. For example,
+given `select<T>(left: T, right: T): T where T : Root, T : Mark`, a C#
+caller can use `select<Leaf<int>>(left, right)` with both constraints. The
+implementation must also accept a Kotlin call with `Leaf<*>` containing
+two different closed leaf types. The material type of both operands may
+implement `Mark` without deriving from `Root`.
+
+When each material row is a reference type and its constraints can be
+expressed in that frame, expose a protected virtual core. Its type variables
+describe the values actually passed to it, **not** the nominal Kotlin
+witness. A CLR subclass can, for example, reverse the operands:
+
+```csharp
+protected override T selectCore<T>(T left, T right, Func<T, T, T> implementation)
+    => base.selectCore(right, left, implementation);
+```
+
+Kotlin calls and the exact CLR caller both use the existing projected
+virtual slot. It keeps its full proof frame and its selected class and
+interface edges. For a concrete implementation, the projected slot creates
+the callback itself. A typed adapter connects it to the selected nonvirtual
+Kotlin body. The default core invokes the callback; an exact Kotlin `super`
+call instead invokes the selected body directly. Inherited interface
+defaults forward the core along the same selected implementation edge
+without re-entering projected dispatch.
+
+For an abstract source declaration, the projected slot is still concrete:
+it passes a null callback to the abstract core. The protected core is the
+only abstract CLR requirement. A C# class can override it, or implement it
+explicitly for an interface, without supplying any proof arguments.
+
+This customization does not yet cover owner-dependent bounds such as
+`A : K` or shapes that cannot express their operands, result, and
+constraints in the material reference-type frame.
+
 ## Independent proofs versus one native argument
 
 ```kotlin

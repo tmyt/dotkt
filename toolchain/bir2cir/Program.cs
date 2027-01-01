@@ -1485,7 +1485,7 @@ sealed class Pipeline
         for (var index = 0; index < captured.Length; index++)
             NullableGenericOverloadCollision.Check(captured[index], OutputNameFor(inputsWithSources[index].Path));
         var names = new DeclarationIdentityBinding.PhysicalNamePlan(declarationCollisionSources, refs);
-        var declarationSignatures = DeclarationSignatureIdentity.Plan(declarationCollisionSources, refs, names.PreferredNames);
+        var declarationSignatures = DeclarationSignatureIdentity.Plan(declarationCollisionSources, refs, names);
         DeclarationSignatureIdentity.ApplyAll(declarationCollisionSources, declarationSignatures, (_, _) => { });
         DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes);
         var collisionDisplacements = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1821,11 +1821,17 @@ sealed class Pipeline
         // Implementing obligations are module-wide: an external slot may be
         // reached through a Kotlin interface in another input file.
         ForeignNullableGenericCrossing.CheckImplementedSlots(physicalRoots, refs);
+        // The Kotlin producer owns the profile, independently of body stripping
+        // or how the resulting CIR is packaged. Stdlib also has no-FIR builds.
+        var assemblyMetadataOwner = _options.StdlibMode == BuildStdlibMode.App
+            ? physicalDocuments.FirstOrDefault(root => root.KotlinMetadata.HasValue)
+            : physicalDocuments.FirstOrDefault();
+        if (assemblyMetadataOwner != null)
+            RoundtripMetadata.PublishAssemblyProfile(assemblyMetadataOwner);
         // Consume CLR attribute origin and select each external constructor from
         // its declaration, retaining the shared foreign-parameter validation.
         foreach (var (root, file) in physicalRoots)
         {
-            RoundtripMetadata.PublishAssemblyOrigin(root);
             TypedAttributeBinding.Apply(emittedLocalTypes, root, refs, file);
             EntryPointApartment.Bind(root, refs);
         }
@@ -1890,6 +1896,7 @@ sealed class Pipeline
         PhysicalInterfaceIdentity.ApplyAll(physicalDocuments, refs);
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         var definitions = RoundtripMetadata.LocalDefinitions(physicalDocuments);
+        var linksToPublish = new DefinitionPublication(refs);
         if (_options.SubstituteStdlibBuild) StdlibLinkMap.AssignBridgeKeys(physicalDocuments);
         // MethodSemantics belongs to the emitted module, independent of
         // whether this image also carries its own FIR declarations.
@@ -1913,11 +1920,11 @@ sealed class Pipeline
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
                 publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions,
-                firLinks: linked, nativeNames: nativeNames, stdlibReference: _options.RefBuild, stdlibDefinitions: refs.StdlibDefinitions);
+                firLinks: linked, nativeNames: nativeNames, stdlibReference: _options.RefBuild, linksToPublish: linksToPublish);
         }
         var moduleResource = RoundtripMetadata.PublishSourceDeclarations(publication, _options.Release);
         if (!_options.SubstituteStdlibBuild)
-            foreach (var root in physicalDocuments) ExecutableBirCodec.LinkBodies(root, definitions, refs.StdlibDefinitions);
+            foreach (var root in physicalDocuments) ExecutableBirCodec.LinkBodies(root, definitions, linksToPublish);
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each
@@ -2043,6 +2050,8 @@ sealed class Pipeline
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;
+            if (index == 0 && linksToPublish.References.Count != 0)
+                declarations[index] = declarations[index] with { DefinitionReferences = linksToPublish.References.ToArray() };
             if (moduleResource != null && ReferenceEquals(source, publication.Modules.Single().File))
                 declarations[index] = declarations[index] with { LinkedResources = new[] { moduleResource } };
             // Dispatch delegates synthesized outside the source roots use the same physical projection.

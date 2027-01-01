@@ -283,6 +283,11 @@ interface Sink<in T> {
 interface Left
 interface Right
 open class Material
+fun <T : Material> nativeQueue(values: System.Collections.Generic.Queue<T>): System.Collections.Generic.Queue<T> = values
+inline fun <reified T : Material> reifiedNativeQueue(values: System.Collections.Generic.Queue<T>): System.Collections.Generic.Queue<T> {
+    check(T::class == values.Peek()::class)
+    return values
+}
 class Widget<V> : Material()
 interface Builder<K : Material> { fun <T : K> build(): Any }
 class FixedBuilder : Builder<Material> {
@@ -497,6 +502,7 @@ derivedIndex[1] = 41;
 MemberIndex baseIndex = derivedIndex;
 MemberRead interfaceIndex = derivedIndex;
 if (baseIndex[1] != 42 || derivedIndex[1] != 42 || baseIndex.ReadAt(1) != 42 || baseIndex[new[] { "x" }] != 1 ||
+    baseIndex.get((object)new List<string> { "x", "y" }) != 2 ||
     baseIndex["read"] != 4 || interfaceIndex["read"] != 4 || baseIndex.get(true) != 42 || baseIndex.get_Item(1) != 71)
     throw new Exception("Member bracket projection changed the selected methods or virtual dispatch");
 var memberIndexes = typeof(MemberIndex).GetDefaultMembers().OfType<System.Reflection.PropertyInfo>().ToArray();
@@ -580,6 +586,20 @@ if (relay(new FixedBuilder()).GetType() != typeof(Queue<NativeMaterial>) ||
 CheckOrdinaryEntry(relay, typeof(Material), typeof(Builder<Material>));
 CheckOrdinaryEntry(relayInterface, typeof(InterfaceMaterial), typeof(InterfaceBuilder<InterfaceMaterial>));
 CheckOrdinaryEntry(countMaterial, typeof(Material));
+
+var nativeQueue = new Queue<NativeMaterial>();
+nativeQueue.Enqueue(new NativeMaterial());
+CheckNativeQueue(ApiKt.nativeQueue, nativeQueue);
+CheckNativeQueue(ApiKt.reifiedNativeQueue, nativeQueue);
+
+static void CheckNativeQueue(Func<Queue<NativeMaterial>, Queue<NativeMaterial>> entry, Queue<NativeMaterial> values)
+{
+    var definition = entry.Method.GetGenericMethodDefinition();
+    var queue = typeof(Queue<>).MakeGenericType(definition.GetGenericArguments().Single());
+    CheckOrdinaryEntry(entry, typeof(Material), queue);
+    if (definition.ReturnType != queue || !ReferenceEquals(entry(values), values))
+        throw new Exception("The CLR facade changed the selected native construction.");
+}
 
 static void CheckOrdinaryEntry(Delegate entry, Type bound, params Type[] parameters)
 {
@@ -668,6 +688,10 @@ CheckImageKind(pe, args[0], executable: false);
 CheckImageKind(implementationPe, args[1], executable: false);
 CheckImageKind(executablePe, args[2], executable: true);
 CheckImageKind(executableReferencePe, args[3], executable: false);
+CheckDotKtAbiProfile(md, args[0]);
+CheckDotKtAbiProfile(implementationPe.GetMetadataReader(), args[1]);
+CheckDotKtAbiProfile(executablePe.GetMetadataReader(), args[2]);
+CheckDotKtAbiProfile(executableReferencePe.GetMetadataReader(), args[3]);
 CheckBoxConstructors(md, args[0]);
 CheckBoxConstructors(implementationPe.GetMetadataReader(), args[1]);
 if (SourceMetadata(pe) != SourceMetadata(implementationPe))
@@ -888,6 +912,28 @@ static void CheckImageKind(PEReader image, string path, bool executable)
         ((characteristics & Characteristics.Dll) == 0) != executable || (startup != 0) != executable)
         throw new Exception($"Unexpected PE image kind for {path}: {characteristics}, CLR entry point 0x{startup:x8}.");
 }
+
+#nullable enable
+static void CheckDotKtAbiProfile(MetadataReader reader, string path)
+{
+    var values = new List<string?>();
+    foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
+    {
+        var attribute = reader.GetCustomAttribute(handle);
+        if (attribute.Constructor.Kind != HandleKind.MemberReference) continue;
+        var ctor = reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor);
+        if (ctor.Parent.Kind != HandleKind.TypeReference) continue;
+        var type = reader.GetTypeReference((TypeReferenceHandle)ctor.Parent);
+        if (!reader.StringComparer.Equals(type.Namespace, "System.Reflection") ||
+            !reader.StringComparer.Equals(type.Name, "AssemblyMetadataAttribute")) continue;
+        var blob = reader.GetBlobReader(attribute.Value);
+        if (blob.ReadUInt16() == 1 && blob.ReadSerializedString() == "DotKt.Abi")
+            values.Add(blob.ReadSerializedString());
+    }
+    if (values is not ["1"])
+        throw new Exception($"Expected exactly one DotKt.Abi=1 descriptor in {path}.");
+}
+#nullable restore
 
 static string SourceMetadata(PEReader image)
 {

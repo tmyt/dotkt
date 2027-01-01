@@ -130,11 +130,21 @@ static partial class LexicalDeclarationIds
 
 static partial class CallEvalLowering
 {
-    internal static void FreshenPlanIds(BirGraphValue root)
+    internal static void FreshenPlanIds(BirGraphValue root) => RenamePlanIds(root, FreshBindingId);
+
+    // Detached defaults and lifts belong to the published graph too. Only an
+    // expansion into a live caller needs the compilation-wide allocator.
+    internal static void PublishPlanIds(BirGraphValue root)
+    {
+        var ordinal = 0;
+        RenamePlanIds(root, () => (ordinal++).ToString(System.Globalization.CultureInfo.InvariantCulture), publish: true);
+    }
+
+    static void RenamePlanIds(BirGraphValue root, Func<string> allocate, bool publish = false)
     {
         Walk(root, ImmutableDictionary<string, string>.Empty);
 
-        static ImmutableDictionary<string, string> Bind(BirCallBinding[] bindings,
+        ImmutableDictionary<string, string> Bind(BirCallBinding[] bindings,
             ImmutableDictionary<string, string> scope)
         {
             foreach (var binding in bindings)
@@ -143,16 +153,21 @@ static partial class CallEvalLowering
                 // this binding still sees the enclosing resolution.
                 Walk(binding, scope);
                 if (!binding.Id.HasValue) continue;
-                var fresh = FreshBindingId();
+                var fresh = allocate();
                 scope = scope.SetItem(binding.Id.Value, fresh);
                 binding.Id = fresh;
             }
             return scope;
         }
 
-        static void Walk(BirGraphValue node, ImmutableDictionary<string, string> scope)
+        void Walk(BirGraphValue node, ImmutableDictionary<string, string> scope)
         {
-            if (node is null or IBirExecutablePayload or BirDefaultCarrier or BirDefaultBody) return;
+            if (node == null) return;
+            if (node is IBirExecutablePayload or BirDefaultCarrier or BirDefaultBody)
+            {
+                if (!publish) return;
+                scope = ImmutableDictionary<string, string>.Empty;
+            }
             if (node is BirBindingReference { Id.HasValue: true } read && scope.TryGetValue(read.Id.Value, out var fresh))
                 read.Id = fresh;
             if (node is BirCallEvaluation plan)

@@ -193,14 +193,14 @@ static class InnerRepresentationFrameTests
         } } } });
         var suspendShape = new TypeNode.Fn(true, source, new TypeNode[] { source, outer });
         var inlineBody = new BirInlinePayload {
-            V = 1, Fqn = "Sample.File.inline", Owner = "Sample.File", FileClass = "Sample.File", Recv = "none", Static = true,
+            Fqn = "Sample.File.inline", Owner = "Sample.File", FileClass = "Sample.File", Recv = "none", Static = true,
             TypeParams = new[] { new BirTypeParameter { Name = "O" }, new BirTypeParameter { Name = "I" } },
             Params = new[] { new BirParameter { Name = "input", Type = source } }, Ret = source,
             Body = new IBirStatement[] { new BirVariable { Name = "inner", Type = source }, new BirVariable { Name = "outer", Type = outer } },
             Lifted = Array.Empty<BirFunctionDeclaration>(),
         };
         var carrierMethod = new BirFunctionDeclaration { Name = "inline",
-            InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, inlineBody), SuspendResult = suspendShape };
+            InlineBir = ExecutableBirCodec.EncodeInline(inlineBody), SuspendResult = suspendShape };
         root.Methods = new[] { carrierMethod };
         var defaultBody = new BirValueBlock {
             Type = source,
@@ -219,7 +219,7 @@ static class InnerRepresentationFrameTests
             throw new InvalidOperationException("Source carriers lost nested identity or changed source argument order");
         if (signature.Parameters[1] != outer)
             throw new InvalidOperationException("Source carriers unnecessarily changed a top-level classifier");
-        var inline = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, carrierMethod.InlineBir.Value);
+        var inline = ExecutableBirCodec.ReadInline(carrierMethod.InlineBir.Value);
         var suspendPayload = (TypeNode.Fn)carrierMethod.SuspendResult.Value;
         var scopedNested = expected with { ProducerRelative = true };
         var scopedOuter = outer with { Name = "Sample.Outer`1", ProducerRelative = true };

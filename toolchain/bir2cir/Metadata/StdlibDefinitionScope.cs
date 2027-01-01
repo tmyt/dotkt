@@ -10,10 +10,7 @@ internal sealed class StdlibDefinitionScope(string image, Guid module)
     readonly Lazy<StdlibLinkMap.DefinitionIndex> index = new(
         () => StdlibLinkMap.LoadDefinitions(image, module), LazyThreadSafetyMode.PublicationOnly);
 
-    internal static DefinitionOperands PublicationOperands(IReadOnlyDictionary<string, string> definitions, StdlibDefinitionScope scope) =>
-        new(definitions, scope == null ? null : scope.SelectedKey);
-
-    StdlibDefinitionKey? SelectedKey(string identity) => TryGetKey(identity, out var key) ? key : null;
+    internal StdlibDefinitionKey? SelectedKey(string identity) => TryGetKey(identity, out var key) ? key : null;
 
     internal bool TryGetKey(string selected, out StdlibDefinitionKey key)
     {
@@ -26,12 +23,7 @@ internal sealed class StdlibDefinitionScope(string image, Guid module)
         throw new InvalidDataException($"No stdlib definition key for selected private definition '{selected}'");
     }
 
-    internal static string Resolve(DefinitionOperand operand, StdlibDefinitionScope scope) =>
-        operand.StdlibKey is { } key
-            ? (scope ?? throw new InvalidDataException("No private stdlib selected for a portable operand")).Resolve(key)
-            : operand.Identity!;
-
-    string Resolve(StdlibDefinitionKey key) => index.Value.Tokens.TryGetValue(key, out var token)
+    internal string Resolve(StdlibDefinitionKey key) => index.Value.Tokens.TryGetValue(key, out var token)
         ? modulePrefix + token.ToString("X8", CultureInfo.InvariantCulture)
         : throw new InvalidDataException("Selected stdlib definition is not present in the consuming reference image");
 }

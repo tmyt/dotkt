@@ -254,6 +254,11 @@ Before reporting completion, confirm all of the following:
   GitHub Release, marked as a prerelease for a preview. Do not download
   repository-signed copies to replace the build outputs. Keep release notes
   specific to the version, including any public API breaks.
+- For stable releases starting with 0.10.0, confirm the separate
+  `DotKt-abi-<version>.zip` asset and submit the release job's printed
+  SHA-256 pin in a reviewed change following the
+  [baseline retention rules](design-binary-compatibility.md). Previews
+  do not create stable baselines.
 
 After a partial upload, rerun only failed jobs in the original run. That run
 reuses receipts for successful pushes. If a runner was lost before saving a

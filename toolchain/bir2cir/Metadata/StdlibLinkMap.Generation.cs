@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -32,6 +33,8 @@ internal sealed partial class StdlibLinkMap
         using var target = new PEReader(File.OpenRead(runtime), PEStreamOptions.PrefetchMetadata);
         var from = source.GetMetadataReader();
         var to = target.GetMetadataReader();
+        if (!AssemblyAbiProfile.IsDotKt(from) || !AssemblyAbiProfile.IsDotKt(to))
+            throw new InvalidDataException("The stdlib link map requires two DotKt assemblies");
         var shipped = DefinitionRows.Read(runtime, Mvid(to))
             .ToDictionary(pair => (MetadataTokens.EntityHandle(pair.Token).Kind, pair.Key), pair => pair.Token);
         var bridges = new Dictionary<int, int>();
@@ -45,9 +48,14 @@ internal sealed partial class StdlibLinkMap
             var slot = Slot(handle.Kind);
             if (rid == 0 || rid >= rows[slot].Length)
                 throw new InvalidDataException($"Invalid selected stdlib definition token 0x{token:X8}");
-            var key = StdlibDefinitionKey.FromCompilerKey(handle.Kind, declaration);
-            if (!definitions.TryAdd(token, key) || !distinctKeys.Add(key))
-                throw new InvalidDataException($"Ambiguous stdlib definition key for {declaration}");
+            // TypeDefs participate in the twin map below, not in external
+            // member operands. A compile-only member still needs a key.
+            if (handle.Kind is HandleKind.MethodDefinition or HandleKind.FieldDefinition)
+            {
+                var key = StdlibDefinitionKey.ForMember(handle.Kind, declaration);
+                if (!definitions.TryAdd(token, key) || !distinctKeys.Add(key))
+                    throw new InvalidDataException($"Ambiguous stdlib definition key for {declaration}");
+            }
             // A hoisted instance method is represented by its static helper on the shipped alias.
             var physical = shipped.GetValueOrDefault((handle.Kind, declaration));
             if (handle.Kind == HandleKind.MethodDefinition)
