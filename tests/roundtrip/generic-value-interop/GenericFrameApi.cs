@@ -6,8 +6,12 @@ public sealed class ObservedClassLookup : roundtrip.kclassvalues.ClassLookup
 {
     public override string typeName<T>(object key) => typeof(T).FullName!;
     public override string presentName<T>(object key) => typeof(T).FullName!;
-    public override Array emptyValues<T, N>(object key) => Array.Empty<N>();
-    public static bool SameRuntimeType(object left, object right) => left.GetType() == right.GetType();
+    private Array values = Array.Empty<object>();
+    public void UseValues(object array) => values = (Array)array;
+    public override Array emptyValues<T>(object key) => values;
+    public static bool NullableComponents(roundtrip.kclassvalues.ClassLookup lookup, object intKey, object stringKey) =>
+        lookup.emptyValues<int>(intKey) is object[] { Length: 1 } ints && ints.GetType() == typeof(object[]) && ints[0] is null
+        && lookup.emptyValues<string>(stringKey) is string[] { Length: 1 } strings && strings[0] is null;
     public static string RuntimeTypeName(object value) => value.GetType().FullName!;
 }
 

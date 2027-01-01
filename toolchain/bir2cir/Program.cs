@@ -1510,7 +1510,7 @@ sealed class Pipeline
         declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild, genericRepresentations,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
                 scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,
-            appBuild ? (source, physical, input) => ClrGenericScalarFacades.Nominal(source, physical, input, surfaceCarriers,
+            appBuild ? (source, physical) => ClrGenericScalarFacades.Nominal(source, physical, surfaceCarriers,
                 finalCarrierTypes, surfaceTypes) : null, delegateDeclarations, generatedTypeNames.AllocateTypeName,
             (file, adapter) => {
                 file.Types = file.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();

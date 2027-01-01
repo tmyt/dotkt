@@ -139,18 +139,16 @@ writable_ops = list(storage_accesses(writable_storage, objects))
 if {op for op, _, _ in writable_ops} != {"readProjectedArray", "writeProjectedArray"} or any(
         vector != array(producer_carrier) for _, vector, _ in writable_ops):
     raise SystemExit(f"projected array storage operations did not use Producer$star: {writable_ops!r}")
-generic_reads = [
-    node
-    for node in objects(writable_storage.get("body", []))
-    if node.get("method") in ("firstProjectedValue", "first") and node.get("typeArgs") is not None
-]
-if len(generic_reads) != 2 or any(
-    node.get("typeArgs") != [producer_carrier, producer_carrier]
-    or node.get("ret") != fqn("object")
-    or node.get("calleeRet") != fqn("object")
-    for node in generic_reads
-):
-    raise SystemExit(f"generic projected-array reads did not close over Producer$star: {generic_reads!r}")
+helper_read, = [slot for slot in type_def("ProjectedArrayHelper")["methods"] if slot.get("name") == "first"]
+for target in (method("firstProjectedValue"), helper_read):
+    call, = [node for node in objects(writable_storage["body"])
+             if node.get("method") == target["name"] and node.get("typeArgs") is not None]
+    # The logical, generic-value storage and array-component slots all close over the carrier.
+    frame = [producer_carrier] * 3
+    if (call.get("localMethodDefinitionSlot") != target["localMethodDefinitionSlot"]
+            or len(target["typeParams"]) != len(frame) or call["typeArgs"] != frame
+            or call.get("ret") != fqn("object") or call.get("calleeRet") != fqn("object")):
+        raise SystemExit(f"generic projected-array read did not bind the selected Producer$star slot: {call!r}")
 
 holders = [item for item in root.get("types", []) if item.get("name") == "ProjectedProducerArrayHolder"]
 if len(holders) != 1:

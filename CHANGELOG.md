@@ -19,6 +19,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   override the protected core rather than supplying compiler-specific type
   arguments. See [the override contract](docs/design-projected-generic-constraints.md#clr-overrides-of-split-virtual-methods).
 
+- **Breaking:** rebuild callers of ordinary methods that now expose closed,
+  invariant Kotlin types directly in place of erased interfaces. C# callers
+  can pass and receive these types without casts, including nullable values.
+  Kotlin calls keep their original dispatch targets.
+
 - Reimported Kotlin DLLs retain the producer's KLIB metadata version.
   Opt-in requirements and deprecations remain visible across DLLs even
   when the producer selects an earlier supported Kotlin language version.

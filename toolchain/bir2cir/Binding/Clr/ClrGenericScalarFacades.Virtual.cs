@@ -152,9 +152,11 @@ sealed partial class ClrGenericScalarFacades
                             Name = method.Params.Value[i].Name, Type = BirGraphValue.CopyType(type),
                         }).ToArray();
                         var signature = method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
-                        target = Forward(owner, method, refs, referenceBuild, view.Parameters, arguments,
+                        var draft = Forward(owner, method, refs, referenceBuild, view.Parameters, arguments,
                             signature, method.Ret.Value, parameters, slot.Ret.Value, [],
-                            slot.Params.Value.Select(type => type is TypeNode.Tv).ToArray(), slot.Ret.Value is TypeNode.Tv, []).Method;
+                            slot.Params.Value.Select(type => type is TypeNode.Tv).ToArray(), slot.Ret.Value is TypeNode.Tv, []);
+                        BindArrayArguments(selected, selected.Name, draft, view.Frame, refs, _ => Allocate());
+                        target = draft.Method;
                         target.Name = Allocate();
                         target.Vis = "private";
                         target.Virtual = true;
