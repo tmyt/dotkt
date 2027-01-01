@@ -61,7 +61,7 @@ static partial class CompanionExtensionBinding
             foreach (var (receiver, group) in groups)
             {
                 marker ??= new ExtensionMarker(refs.RuntimeCapabilities.ExtensionMarkerConstructor());
-                MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker, staticMethods, wrappers);
+                MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker, staticMethods, wrappers, witnesses);
             }
         }
         MaterializeExtensionIndexers(roots, localTypes, refs, signatures, witnesses, ref marker);
@@ -88,7 +88,7 @@ static partial class CompanionExtensionBinding
     static void MaterializeCSharp14Members(BirFileDeclaration root, string semanticOwner, string receiver,
         ExtensionGroup declarations, Dictionary<string, Binding> bindings,
         IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs, ExtensionMarker markerAttribute,
-        List<StaticMethodPair> staticMethods, List<WrapperMethodPair> wrappers)
+        List<StaticMethodPair> staticMethods, List<WrapperMethodPair> wrappers, NullableWitnessDemand witnesses)
     {
         var movedProperties = new Dictionary<string, BirPropertyDeclaration>(StringComparer.Ordinal);
         if (declarations.Accessors.Count != 0)
@@ -134,12 +134,18 @@ static partial class CompanionExtensionBinding
         var implementations = new List<BirFunctionDeclaration>();
         var signatures = new List<BirFunctionDeclaration>();
         var properties = new List<BirPropertyDeclaration>();
-        void AddWrapper(BirFunctionDeclaration core, BirFunctionDeclaration signature, string name, string coreName)
+        MethodDefinitionIdentity AddWrapper(BirFunctionDeclaration core, BirFunctionDeclaration signature, string name, string coreName,
+            bool deferWitnesses = false)
         {
-            if (arity == 0) return;
+            if (arity == 0) return null;
             var wrapper = WrapperImplementation(core, name, coreName, containerName, parameters, frame);
+            // This is a CLR entry, not a Kotlin evidence caller. Publish its
+            // executable forwarder after the selected core's witness ABI is ready.
+            if (deferWitnesses) wrapper.Body = ThrowStubBody(refs);
             implementations.Add(wrapper);
-            wrappers.Add(new(RuntimeMethodDefinitions.IdentityOf(signature), RuntimeMethodDefinitions.IdentityOf(wrapper), arity));
+            var selected = RuntimeMethodDefinitions.IdentityOf(wrapper);
+            wrappers.Add(new(RuntimeMethodDefinitions.IdentityOf(signature), selected, arity));
+            return selected;
         }
         foreach (var declaration in declarations.Functions)
         {
@@ -150,12 +156,13 @@ static partial class CompanionExtensionBinding
                 AddBinding(bindings, DeclarationKey(functionId), new Binding(coreName, new TypeNode.Fqn(containerName)), semanticOwner, name);
             var signature = Signature(refs, declaration, name, markerAttribute.Apply(markerSimple), specialName: false);
             signatures.Add(signature);
-            if (arity == 0 && declaration.DeclarationId.OrDefault() is { } implementationId)
-                staticMethods.Add(new(implementationId, RuntimeMethodDefinitions.IdentityOf(signature)));
             declaration.Name = coreName;
             RemoveCompanionFacts(declaration);
             implementations.Add(declaration);
-            AddWrapper(declaration, signature, name, coreName);
+            var wrapper = AddWrapper(declaration, signature, name, coreName,
+                deferWitnesses: declaration.DeclarationId.OrDefault() is { } id && witnesses.Indices(id).Length != 0);
+            if (declaration.DeclarationId.OrDefault() is { } implementationId)
+                staticMethods.Add(new(implementationId, RuntimeMethodDefinitions.IdentityOf(signature), wrapper, arity));
         }
         var partsByAssociation = new Dictionary<string, PropertyParts>(StringComparer.Ordinal);
         foreach (var accessor in declarations.Accessors)

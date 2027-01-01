@@ -12,9 +12,11 @@ sealed partial class ClrGenericScalarFacades
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder,
         SurfaceSlot[] WideAdapters = null);
-    sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker, bool OwnerScalar = false)
+    sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, CompanionMethods Companion, bool OwnerScalar = false,
+        BirFunctionDeclaration WrapperFacade = null)
     {
         internal bool Dispatch => !OwnerScalar && VirtualSlot(Kotlin.Method);
+        internal SelectedMethod Marker => Companion?.Marker;
     }
     sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade, bool PublicMethod = false);
     sealed record Owner(BirFileDeclaration File, IBirTypeDeclaration Type)
@@ -314,8 +316,11 @@ sealed partial class ClrGenericScalarFacades
         foreach (var selected in methods)
             if (selected.Method.NullableWitnessIndices.OrEmpty().Length != 0
                 && selected.Method.DeclarationId.OrDefault() is { } id
-                && companionSignatures.TryGetValue(id, out var marker))
-                ApplyCompanionSignature(marker.Method, selected.Method);
+                && companionSignatures.TryGetValue(id, out var witnessPair))
+            {
+                if (witnessPair.Wrapper == null) ApplyCompanionSignature(witnessPair.Marker.Method, selected.Method);
+                else BindCompanionWitnessForwarder(witnessPair, selected, refs, referenceBuild, runtimeKType);
+            }
         var usesMaterialSlot = MaterialSlots(methods, roots, refs, values);
         var hierarchy = new Lazy<IReadOnlyDictionary<string, SupertypeGraph.Def>>(() => SupertypeGraph.CollectSource(roots));
         bool Proves(TypeNode source, TypeNode target) => ProjectedConstructorPlan.Proves(source, target, hierarchy.Value, refs);
@@ -337,14 +342,16 @@ sealed partial class ClrGenericScalarFacades
             }
             if (source == null) continue;
             if (!ownerScalar && VirtualSlot(selected.Method) && usesMaterialSlot(id)) continue;
-            var marker = companionSignatures.GetValueOrDefault(id);
-            if (source.CompanionExtension && marker == null) continue;
-            var surfaceName = marker?.Name ?? selected.Name;
+            var companion = companionSignatures.GetValueOrDefault(id);
+            if (source.CompanionExtension && companion == null) continue;
+            if (companion?.Wrapper is { } wrapper && wrapper.Name != companion.Marker.Name) continue;
+            var surfaceName = companion?.Marker.Name ?? selected.Name;
             var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild, runtimeKType,
                 surfaceTypes, projectNominal, Proves);
             if (draft == null) continue;
             draft.Method.Name = surfaceName;
-            candidates.Add(new(selected, draft, marker, ownerScalar));
+            candidates.Add(new(selected, draft, companion, ownerScalar,
+                companion?.Wrapper == null ? null : RebaseCompanionWrapper(companion, selected, draft)));
         }
         if (candidates.Count == 0) return allocatedNames;
 
@@ -352,8 +359,8 @@ sealed partial class ClrGenericScalarFacades
         // in every destination. File facade pieces can share a CLR TypeDef.
         // An optional forwarding entry cannot displace a CLR override
         // obligation. Never break ties by declaration or enumeration order.
-        var proposed = candidates.SelectMany(candidate => Destinations(candidate).Select(owner =>
-            (Key: Key(owner, candidate.Facade.Method, candidate.Facade.Method.Name.Value, refs), Candidate: candidate)))
+        var proposed = candidates.SelectMany(candidate => Destinations(candidate).Select(destination =>
+            (Key: Key(destination.Owner, destination.Shape, destination.Shape.Name.Value, refs), Candidate: candidate)))
             .ToLookup(pair => pair.Key, pair => pair.Candidate);
         var destinationNames = proposed.Select(group => group.Key.Owner).ToHashSet(StringComparer.Ordinal);
         var occupied = methods.Where(row => destinationNames.Contains(row.Owner.Name))
@@ -363,21 +370,28 @@ sealed partial class ClrGenericScalarFacades
         // signatures so adding a distinguishable body never renames its sibling.
         var coreKeys = occupied.SelectMany(group => group)
             .Select(row => Key(row.Owner, row.Method, row.Name, refs, physical: true))
-            .Concat(candidates.SelectMany(candidate => Destinations(candidate).Select(owner =>
-                Key(owner, candidate.Facade.Method, candidate.Facade.Method.Name.Value, refs, physical: true))))
+            .Concat(candidates.SelectMany(candidate => Destinations(candidate).Select(destination =>
+                Key(destination.Owner, destination.Shape, destination.Shape.Name.Value, refs, physical: true))))
             .ToHashSet();
         foreach (var candidate in candidates)
         {
             var facade = candidate.Facade.Method;
-            if (Destinations(candidate).Any(owner => {
-                var signature = Key(owner, facade, facade.Name.Value, refs);
+            if (Destinations(candidate).Any(destination => {
+                var signature = Key(destination.Owner, destination.Shape, destination.Shape.Name.Value, refs);
                 var contenders = proposed[signature];
                 return contenders.Any(other => !ReferenceEquals(other, candidate) && (!candidate.Dispatch || other.Dispatch)
                         && !ConstraintOverloads(candidate, other, refs))
                     || occupied[signature].Any(row =>
-                        !ReferenceEquals(row, candidate.Kotlin) && !ReferenceEquals(row, candidate.Marker));
+                        !ReferenceEquals(row, candidate.Marker) && !ReferenceEquals(row, candidate.Companion?.Wrapper)
+                        && (candidate.WrapperFacade != null || !ReferenceEquals(row, candidate.Kotlin)));
             })) continue;
             var selected = candidate.Kotlin;
+            if (candidate.WrapperFacade is { } wrapper)
+            {
+                PublishCompanionWrapper(candidate.Companion, facade, wrapper);
+                PublishCallbacks(candidate);
+                continue;
+            }
             var stem = "dotkt$kotlin$" + selected.Name;
             var kotlinName = stem;
             for (var suffix = 1; !coreKeys.Add(Key(selected.Owner, selected.Method, kotlinName, refs, physical: true)); suffix++)
@@ -404,21 +418,27 @@ sealed partial class ClrGenericScalarFacades
                 ProjectVirtual(selected, candidate.Facade, kotlinName, bodyName, refs, referenceBuild);
             }
             if (candidate.Marker != null) ApplyCompanionSignature(candidate.Marker.Method, facade);
-            // Only a winning CLR signature publishes its delegate and conversion code.
-            foreach (var callback in candidate.Facade.WideAdapters ?? [])
-            {
-                declarations.PublishWide(selected.Owner.File, callback.Wide);
-                if (callback.Adapter?.Definition is { } adapter) publishAdapter(selected.Owner.File, adapter);
-            }
+            PublishCallbacks(candidate);
             publications.Add(new(selected, kotlinName, facade, PublicMethod: true));
         }
         return renamed;
+
+        void PublishCallbacks(Candidate candidate)
+        {
+            // Only a winning CLR signature publishes its delegate and conversion code.
+            foreach (var callback in candidate.Facade.WideAdapters ?? [])
+            {
+                declarations.PublishWide(candidate.Kotlin.Owner.File, callback.Wide);
+                if (callback.Adapter?.Definition is { } adapter) publishAdapter(candidate.Kotlin.Owner.File, adapter);
+            }
+        }
     }
 
-    static IEnumerable<Owner> Destinations(Candidate candidate)
+    static IEnumerable<(Owner Owner, BirFunctionDeclaration Shape)> Destinations(Candidate candidate)
     {
-        yield return candidate.Kotlin.Owner;
-        if (candidate.Marker != null) yield return candidate.Marker.Owner;
+        yield return candidate.WrapperFacade == null ? (candidate.Kotlin.Owner, candidate.Facade.Method)
+            : (candidate.Companion.Wrapper.Owner, candidate.WrapperFacade);
+        if (candidate.Marker != null) yield return (candidate.Marker.Owner, candidate.Facade.Method);
     }
 
     static (string Owner, string Name, string Signature) Key(Owner owner, BirFunctionDeclaration method, string name,

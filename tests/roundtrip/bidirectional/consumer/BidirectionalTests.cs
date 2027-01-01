@@ -253,8 +253,11 @@ public class BidirectionalTests
         BidirectionalGenericStatic<int>.genericCounter = 4;
         Assert.That(BidirectionalGenericStatic<string>.genericCounter, Is.EqualTo(4),
             "generic receiver closures must share the Kotlin declaration's one storage slot");
-        Assert.That(BidirectionalGenericStatic<object>.echoGeneric<object, int, int>(17), Is.EqualTo(17),
-            "a source method type parameter must not collide with the synthetic receiver block");
+        int inferred = BidirectionalGenericStatic<object>.echoGeneric(17);
+        string explicitResult = BidirectionalGenericStatic<object>.echoGeneric<object, string>("typed");
+        Assert.That(inferred, Is.EqualTo(17));
+        Assert.That(explicitResult, Is.EqualTo("typed"),
+            "C# supplies only the extension block and source method arguments");
         Assert.That(ReferenceConstrainedTarget<string>.referenceConstraint(), Is.EqualTo("reference"));
         Assert.That(StructConstrainedTarget<int>.structConstraint(), Is.EqualTo("struct"));
         Assert.That(RefLikeConstrainedTarget<Span<int>>.refLikeConstraint(), Is.EqualTo("ref-like"));

@@ -85,6 +85,7 @@ class CallbackOwner {
     enum class Phase { READY }
     fun roundtrip(block: (Phase?) -> Unit): (Phase?) -> Unit = block
 }
+class ExtensionHost<R>
 
 inline fun <reified T> matches(value: Any?): Boolean = value is T
 inline fun <reified T : System.IO.Stream> matchesStream(value: Any?): Boolean = value is T
@@ -436,6 +437,8 @@ import refprobe.Bound
 import refprobe.Box
 import refprobe.Cell
 import refprobe.Echo
+import refprobe.ExtensionHost
+import refprobe.inspectArgument
 import refprobe.InvariantBox
 import refprobe.MemberIndex
 import refprobe.OpenEcho
@@ -603,6 +606,7 @@ fun main() {
     indexed["callable"] = "callable"
     check(indexed[1] == 42 && indexed.get(1) == 42 && indexed["read"] == 4 && indexed.get(true) == 42)
     println("witness:" + via {})
+    println("extension:" + ExtensionHost.inspectArgument<Int?>(null))
 }
 EOF
 cat > "$ws/csharp/Program.cs" <<'EOF'
@@ -680,6 +684,9 @@ if (invocations != 1 || (args.Length == 0
 var description = DefaultsKt.describe<string, int?>();
 if (description != (args.Length == 0 ? "clr" : "unused"))
     throw new Exception("Unexpected reified result.");
+if (ExtensionHost<string>.inspectArgument(42) != (args.Length == 0 ? "int" : "unused") ||
+    ExtensionHost<string>.inspectArgument<string, int?>(null) != (args.Length == 0 ? "nullable" : "unused"))
+    throw new Exception("Static extension mixed the receiver and method type arguments.");
 var ints = new List<int> { 42 };
 if (!ApiKt.matches<int?>(null) || !ApiKt.matches<int?>((object)42) ||
     ApiKt.matches<int>(null) || ApiKt.matches<string>(null) ||
@@ -1232,6 +1239,11 @@ package refprobe
 import kotlin.reflect.typeOf
 
 inline fun <reified T> collectMaybe(t: T, run: () -> Unit): Any { run(); return "changed" }
+companion inline fun <reified T> ExtensionHost.inspectArgument(x: T): String = when {
+    typeOf<T>() == typeOf<Int?>() && x == null -> "nullable"
+    typeOf<T>() == typeOf<Int>() && x == 42 -> "int"
+    else -> "bad"
+}
 inline fun <reified T, reified U> describe(): String =
     when {
         typeOf<T>() == typeOf<List<String?>?>() && typeOf<U>() == typeOf<Int?>() -> "complete"
@@ -1296,6 +1308,7 @@ package refprobe
 
 inline fun <reified T> collectMaybe(t: T, run: () -> Unit): Any { run(); return arrayOf<T?>(t, null) }
 inline fun <reified T, reified U> describe(): String = "unused"
+companion inline fun <reified T> ExtensionHost.inspectArgument(x: T): String = "unused"
 
 fun <T> previous(first: T): T = first
 fun <T : Material> relay(factory: Builder<Material>): Any = factory.build<T>()
@@ -1342,6 +1355,7 @@ exe_ref="$consumer_obj/ref/KotlinConsumer.dll"
 dotnet "$exe" | tee "$ws/kotlin-original.log"
 grep -Fxq 'live:42' "$ws/kotlin-original.log"
 grep -Fxq 'witness:unused' "$ws/kotlin-original.log"
+grep -Fxq 'extension:unused' "$ws/kotlin-original.log"
 
 # Compile against both reference images, without rebuilding the already validated Kotlin projects.
 build csharp "$ws/csharp/Consumer.csproj" -p:UseSharedCompilation=false -p:BuildProjectReferences=false -p:WarningsAsErrors=nullable
@@ -1368,6 +1382,7 @@ cp "$ws/replacement.dll" "$ws/kotlin/bin/Debug/net10.0/Producer.dll"
 dotnet "$exe" | tee "$ws/kotlin-replacement.log"
 grep -Fxq 'live:changed' "$ws/kotlin-replacement.log"
 grep -Fxq 'witness:complete' "$ws/kotlin-replacement.log"
+grep -Fxq 'extension:nullable' "$ws/kotlin-replacement.log"
 cp "$ws/replacement.dll" "$ws/csharp/bin/Debug/net10.0/Producer.dll"
 dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll"
 dotnet clean "$lib/Producer.ktproj" --nologo > "$ws/clean.log" 2>&1
