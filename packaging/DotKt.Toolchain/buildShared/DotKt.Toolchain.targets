@@ -132,6 +132,14 @@
       <_DotKtDelegateCatalogReference Include="@(_DotKtCompileReference)"
                                       Condition="'%(Extension)' == '.dll' and ('%(Filename)' == 'DotKt.Private.Stdlib' or '%(Filename)' == 'DotKt.Stdlib')" />
     </ItemGroup>
+    <!-- The packaged SDK selects a single distribution. A tool root can
+         move as a unit; overriding one worker must not mix two releases. -->
+    <FindUnderPath Condition="'$(_DotKtSdkVersion)' != ''" Path="$(DotKtToolchainDir)"
+                   Files="$(DotKtCompiler);$(DotKtCompilerFingerprint);$(DotKtDll2Klib);$(DotKtBuildTasks);$(DotKtBackend);$(DotKtBir2Cir);$(DotKtIlEmit);$(_DotKtFrontendStdlibKlib);$(_DotKtStdlibRefAsm)">
+      <Output TaskParameter="OutOfPath" ItemName="_DotKtForeignTools" />
+    </FindUnderPath>
+    <Error Condition="'@(_DotKtForeignTools)' != ''" Code="DOTKTSDK004"
+           Text="DotKt.Sdk $(_DotKtSdkVersion) ($(TargetFramework)): remove individual tool overrides outside $(DotKtToolchainDir): @(_DotKtForeignTools)" />
     <DotKt.Build.ValidateSdkAssets Condition="'$(_DotKtSdkVersion)' != ''"
         SdkVersion="$(_DotKtSdkVersion)" TargetFramework="$(TargetFramework)"
         UseStdlib="$(KotlinClrStdlibRef)" PrivateImage="$(_DotKtStdlibRefAsm)"

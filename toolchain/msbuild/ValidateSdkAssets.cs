@@ -22,11 +22,13 @@ public sealed class ValidateSdkAssets : Microsoft.Build.Utilities.Task
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
         if (!Matches(version, SdkVersion)) return Fail($"resolved DotKt.Toolchain {version}");
         if (!UseStdlib) return true;
+        if (PrivateImage.Length == 0) return Fail("missing the SDK's private stdlib path");
         try
         {
-            using var reader = new BinaryReader(File.OpenRead(PrivateImage + ".links"));
-            var pair = StdlibImagePair.Read(reader);
-            return Check(CompileReferences, "compile", pair) && Check(RuntimeReferences, "runtime", pair);
+            var privatePath = Path.GetFullPath(PrivateImage);
+            var pair = ReadLinkPair(privatePath);
+            return Check(CompileReferences, compile: true, privatePath, pair)
+                && Check(RuntimeReferences, compile: false, privatePath, pair);
         }
         catch (Exception error) when (error is IOException or BadImageFormatException or UnauthorizedAccessException)
         {
@@ -36,8 +38,20 @@ public sealed class ValidateSdkAssets : Microsoft.Build.Utilities.Task
 
     static bool Matches(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    bool Check(ITaskItem[] winners, string role, StdlibImagePair pair)
+    static StdlibImagePair ReadLinkPair(string privatePath)
     {
+        var links = privatePath + ".links";
+        using var reader = new BinaryReader(File.OpenRead(links));
+        try { return StdlibImagePair.Read(reader); }
+        catch (ArgumentException error)
+        {
+            throw new EndOfStreamException($"Incomplete stdlib link header at {links}", error);
+        }
+    }
+
+    bool Check(ITaskItem[] winners, bool compile, string privatePath, StdlibImagePair pair)
+    {
+        var role = compile ? "compile" : "runtime";
         bool sawPrivate = false, sawRuntime = false;
         foreach (var winner in winners)
         {
@@ -54,19 +68,26 @@ public sealed class ValidateSdkAssets : Microsoft.Build.Utilities.Task
             var module = metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
             if (Matches(name, "DotKt.Private.Stdlib"))
             {
-                if (role != "compile" || module != pair.Reference) return Fail($"{role} selected {path}");
+                if (!compile || module != pair.Reference) return Fail($"{role} selected {path}");
+                var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if (!string.Equals(path, privatePath, pathComparison) && ReadLinkPair(path) != pair)
+                    return Fail($"{role} selected {path}, whose .links header differs from the SDK's private stdlib");
                 sawPrivate = true;
             }
             else if (Matches(name, "DotKt.Stdlib"))
             {
-                var package = winner.GetMetadata("NuGetPackageVersion");
+                var package = Matches(winner.GetMetadata("NuGetPackageId"), "DotKt.Stdlib")
+                    ? winner.GetMetadata("NuGetPackageVersion") : "";
                 if (module != pair.Runtime || (package.Length != 0 && !Matches(package, SdkVersion)))
                     return Fail($"{role} selected {name}{(package.Length == 0 ? "" : " " + package)} at {path}");
                 sawRuntime = true;
             }
+            else return Fail($"{role} selected {name} at {path} instead of {identity}");
         }
-        if (role == "compile" && !sawPrivate) return Fail("missing the private stdlib reference");
-        return sawRuntime || Fail($"missing DotKt.Stdlib in {role} assets");
+        // A plugin can deliberately leave deployment to its host. Compile still needs both images.
+        if (!compile) return true;
+        if (!sawPrivate) return Fail("missing the private stdlib reference");
+        return sawRuntime || Fail("missing DotKt.Stdlib in compile assets");
     }
 
     bool Fail(string detail)

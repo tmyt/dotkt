@@ -1568,6 +1568,12 @@ fun main() {
 EOF
 	local expected=$'Hello from the CLR actual (packaged MPP SDK)\n7' actual rc=0
 	actual="$(run_project "$d" "$d/run.err" "" "$WS/sdk10-cli")" || rc=$?
+	# Exercise the independent MPP pin without restoring a second SDK version.
+	if (( rc == 0 )) && { (cd "$WS/sdk10-cli" && dotnet msbuild "$d/App.ktproj" -nologo -t:DotKtResolveReferenceSets \
+		-p:_DotKtMppSdkVersion=0.0.0-mismatch >"$d/mismatched-sdk.log" 2>&1) ||
+		! grep -q 'DOTKTSDK003' "$d/mismatched-sdk.log"; }; then
+		fail mpp "expected an SDK pair mismatch" "$(tail -12 "$d/mismatched-sdk.log")"; return
+	fi
 	if (( rc != 0 )); then fail mpp "run exit $rc" "$(printf -- '--- expected ---\n%s\n--- stdout ---\n%s\n--- stderr ---\n%s' "$expected" "$actual" "$(tail -30 "$d/run.err" 2>/dev/null)")"
 	elif [[ "$actual" == "$expected" ]]; then pass mpp
 	else fail mpp "output mismatch" "$(printf -- '--- expected ---\n%s\n--- actual ---\n%s' "$expected" "$actual")"; fi
