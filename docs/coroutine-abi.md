@@ -24,7 +24,7 @@ var value = await ProducerKt.f(...);
 A call starts the computation immediately. Synchronous success returns an already-completed task.
 The exception and cancellation rules below apply to both synchronous and resumed completion.
 
-## Internal contract
+## Kotlin calling contract
 
 Kotlin-to-Kotlin suspend calls use a cold continuation-based entry point conceptually shaped as:
 
@@ -35,6 +35,10 @@ f$dotkt_suspend(args..., completion: Continuation<T>): Any?
 It returns the result directly when it completes synchronously or `COROUTINE_SUSPENDED` when it will resume the supplied continuation later. Kotlin calls do not route through the public `Task<T>` wrapper.
 
 At a CLR export boundary, DotKt creates a root continuation backed by `TaskCompletionSource<T>` and connects the cold entry point to the public task. This preserves Kotlin coroutine composition internally while presenting a conventional .NET API.
+
+When a separately compiled caller uses the cold entry, its callable signature
+and completion protocol are part of the [published ABI](design-binary-compatibility.md#the-promise)
+from 0.10.0 stable, even though a C# caller normally uses the task entry.
 
 ## Awaiting .NET awaitables from Kotlin
 
@@ -62,6 +66,6 @@ immediately. Otherwise it registers the continuation with `OnCompleted` and call
 
 ## Non-contractual details
 
-State-machine class names, generated helper names, `TaskCompletionSource` allocation strategy, and synchronous fast-path optimizations are implementation details. They may change without changing the ABI above.
+Private state-machine class names, private helper names, `TaskCompletionSource` allocation strategy, and synchronous fast-path optimizations are implementation details. They may change without changing the ABI above.
 
 Known bugs and unsupported shapes belong in [GitHub Issues](https://github.com/tmyt/dotkt/issues), not in this contract.

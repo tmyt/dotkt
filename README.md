@@ -21,9 +21,10 @@ Here, `ReadAllLinesAsync` is a .NET method, `await()` suspends the Kotlin corout
 until the task completes, and `count` comes from the Kotlin standard library.
 
 > [!WARNING]
-> DotKt is experimental. Compiler metadata and the internal ABI can change between
-> releases. When upgrading, rebuild your Kotlin libraries and their consumers with
-> the same SDK. See the [changelog](CHANGELOG.md) for public API changes.
+> DotKt is experimental. Rebuild libraries and their consumers together when
+> upgrading from 0.9.x or a 0.10.0 preview. The first planned
+> [binary compatibility baseline](docs/user/libraries.md#binary-compatibility)
+> is 0.10.0 **stable**. See the [changelog](CHANGELOG.md) for public API changes.
 
 ## Quick start
 
