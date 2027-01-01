@@ -12,14 +12,19 @@ sealed class MemberIndexerProjection
 
     sealed record Operator(bool Set, TypeNode[] Indexes, bool[] Varargs, TypeNode Value);
     sealed record Accessor(Operator Source, BirFunctionDeclaration Method, TypeNode[] Indexes, TypeNode Value);
+    sealed record AccessorChoices(Accessor Original, Accessor Surface, bool NominalView);
+    sealed record Indexer(Accessor Get, Accessor Set)
+    {
+        internal Accessor Contract => Get ?? Set;
+    }
     readonly Dictionary<string, Operator> operators = new(StringComparer.Ordinal);
-    readonly Dictionary<MethodDefinitionIdentity, MethodDefinitionIdentity> publicMethods = new();
+    readonly Dictionary<MethodDefinitionIdentity, (MethodDefinitionIdentity Surface, bool NominalView)> publicMethods = new();
 
-    internal void SelectPublicMethod(IBirTypeDeclaration owner, BirFunctionDeclaration source, BirFunctionDeclaration facade)
+    internal void SelectPublicMethod(IBirTypeDeclaration owner, BirFunctionDeclaration source, BirFunctionDeclaration facade, bool nominalView)
     {
         if (owner != null && facade.Vis.OrDefault() is null or "public" && source.DeclarationId.OrDefault() is { } id
             && operators.ContainsKey(id))
-            publicMethods.Add(RuntimeMethodDefinitions.IdentityOf(source), RuntimeMethodDefinitions.IdentityOf(facade));
+            publicMethods.Add(RuntimeMethodDefinitions.IdentityOf(source), (RuntimeMethodDefinitions.IdentityOf(facade), nominalView));
     }
 
     internal static MemberIndexerProjection Capture(IReadOnlyList<BirFileDeclaration> roots, SourceDeclarationSignatures signatures)
@@ -51,7 +56,7 @@ sealed class MemberIndexerProjection
     {
         if (operators.Count == 0) return;
         var owners = roots.SelectMany(file => file.Types.OrEmpty()).ToDictionary(owner => owner.Name.Value);
-        var candidates = new Dictionary<string, Accessor[]>(StringComparer.Ordinal);
+        var candidates = new Dictionary<string, AccessorChoices[]>(StringComparer.Ordinal);
         foreach (var (name, owner) in owners)
         {
             // Native value/enum projections do not necessarily retain an
@@ -59,7 +64,7 @@ sealed class MemberIndexerProjection
             if (owner.Kind.OrDefault() is not ("class" or "interface")) continue;
             var methods = owner.Methods.OrEmpty();
             var definitions = methods.Where(m => m.LocalMethodDefinition != null).ToDictionary(m => m.LocalMethodDefinition);
-            var accessors = methods.Select(m => Select(m, definitions)).OfType<Accessor>().ToArray();
+            var accessors = methods.Select(m => Select(m, definitions)).OfType<AccessorChoices>().ToArray();
             if (accessors.Length != 0) candidates.Add(name, accessors);
         }
         if (candidates.Count == 0) return;
@@ -115,9 +120,25 @@ sealed class MemberIndexerProjection
             var self = new TypeNode.Fqn(name, TypeParameterFrame.Count(owner) == 0 ? null :
                 Enumerable.Range(0, TypeParameterFrame.Count(owner)).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
 
+            // Pair the source operators before a facade can change a key and
+            // split the same source contract into two CLR properties.
+            var setters = candidates[name].Where(a => a.Surface.Source.Set).ToArray();
+            var paired = new HashSet<MethodDefinitionIdentity>();
+            var indexers = new List<Indexer>();
+            foreach (var getter in candidates[name].Where(a => !a.Surface.Source.Set))
+            {
+                var matching = setters.Where(a => SourceCompatible(getter.Surface.Source, a.Surface.Source)).ToArray();
+                foreach (var setter in matching) paired.Add(RuntimeMethodDefinitions.IdentityOf(setter.Surface.Method));
+                var writable = matching.Select(setter => SelectSetter(getter, setter)).OfType<Accessor>().Take(2).ToArray();
+                indexers.Add(new(getter.Surface, writable.Length == 1 ? writable[0] : null));
+            }
+            foreach (var setter in setters)
+                if (!paired.Contains(RuntimeMethodDefinitions.IdentityOf(setter.Surface.Method)))
+                    indexers.Add(new(null, setter.Surface));
+
             // C# cannot disambiguate a PropertyDef by return type or optional
             // modifiers. Keep ambiguous methods callable without adding a property.
-            foreach (var group in candidates[name].GroupBy(accessor => Key(accessor.Indexes)))
+            foreach (var group in indexers.GroupBy(indexer => Key(indexer.Contract.Indexes)))
             {
                 if (occupied.Contains((defaultMember, group.Key))) continue;
                 // An explicit Kotlin declaration on the join can resolve
@@ -125,15 +146,14 @@ sealed class MemberIndexerProjection
                 // paths to the same inherited declaration for competition.
                 if (inheritedIndexes.TryGetValue(group.Key, out var supers) &&
                     (owner is not BirInterfaceDefinition || !CompetingInterfaces(supers))) continue;
-                var gets = group.Where(a => !a.Source.Set).Take(2).ToArray();
-                if (gets.Length > 1) continue;
-                var get = gets.SingleOrDefault();
-                var sets = group.Where(a => a.Source.Set && (get == null || Compatible(get, a))).Take(2).ToArray();
-                var set = sets.Length == 1 ? sets[0] : null;
-                var selected = get ?? set;
-                if (selected == null) continue;
+                var readable = group.Where(p => p.Get != null).Take(2).ToArray();
+                var choices = readable.Length != 0 ? readable : group.Take(2).ToArray();
+                if (choices.Length != 1) continue;
+                var indexer = choices[0];
+                var (get, set) = indexer;
+                var selected = indexer.Contract;
                 var read = get == null ? null : Forward(get);
-                var write = set == null ? null : Forward(set);
+                var write = set == null ? null : Forward(set, get);
                 propertiesToAdd.Add(new() {
                     Name = defaultMember, Type = selected.Value, IndexParameters = selected.Indexes,
                     NullableFlags = get == null ? set.Method.Params.Value[^1].NullableFlags : get.Method.RetNullableFlags,
@@ -147,7 +167,7 @@ sealed class MemberIndexerProjection
             owner.Methods = owner.Methods.OrEmpty().Concat(declarations).ToArray();
             owner.Properties = owner.Properties.OrEmpty().Concat(propertiesToAdd).ToArray();
 
-            BirFunctionDeclaration Forward(Accessor accessor)
+            BirFunctionDeclaration Forward(Accessor accessor, Accessor getter = null)
             {
                 var target = accessor.Method;
                 // MethodSemantics does not require get_Item/set_Item. Reserve
@@ -157,12 +177,15 @@ sealed class MemberIndexerProjection
                 var stem = (accessor.Source.Set ? "set_" : "get_") + SyntheticDefault;
                 var methodName = stem;
                 var targetSignature = target.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+                TypeNode[] signature = accessor.Source.Set ? [.. accessor.Indexes, accessor.Value] : accessor.Indexes;
                 var result = RequiredModifiers(target.Ret.Value);
-                var key = DeclarationIdentityBinding.PhysicalSignature(0, targetSignature.Select(RequiredModifiers), result, refs);
+                var key = DeclarationIdentityBinding.PhysicalSignature(0, signature, result, refs);
                 for (var suffix = 1; !methodNames.Add((methodName, key)); suffix++) methodName = stem + "$" + suffix;
                 var parameters = target.Params.Value.Select((p, i) => new BirParameter {
-                    Name = p.Name, Type = RequiredModifiers(targetSignature[i]),
-                    NullableFlags = p.NullableFlags, RoundtripMetadataPending = true,
+                    Name = p.Name, Type = signature[i],
+                    NullableFlags = getter == null || SamePropertySlot(signature[i], targetSignature[i]) ? p.NullableFlags
+                        : i < getter.Indexes.Length ? getter.Method.Params.Value[i].NullableFlags : getter.Method.RetNullableFlags,
+                    RoundtripMetadataPending = true,
                     Attrs = ClrGenericScalarFacades.SurfaceAttributes(p.Attrs),
                     Default = p.Default.OrDefault() is BirConstant constant ? (BirConstant)constant.DeepClone() : default(OptionalField<IBirExpression>),
                     Mods = i < accessor.Source.Varargs.Length && accessor.Source.Varargs[i]
@@ -201,14 +224,24 @@ sealed class MemberIndexerProjection
                 SupertypeGraph.Reaches(other, candidate, hierarchy, refs, linkedDefinitions: true))) > 1;
         }
 
-        Accessor Select(BirFunctionDeclaration method, Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration> definitions)
+        AccessorChoices Select(BirFunctionDeclaration method, Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration> definitions)
         {
             var identity = method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
             if (identity == null || !operators.TryGetValue(identity, out var source)) return null;
-            if (method.LocalMethodDefinition is { } original && publicMethods.TryGetValue(original, out var surface))
-                method = definitions[surface];
-            if (method.Static.OrDefault() || method.Vis.OrDefault() is not (null or "public")
-                || method.TypeParams.OrEmpty().Length != 0
+            var selected = method;
+            var nominalView = false;
+            if (method.LocalMethodDefinition is { } original && publicMethods.TryGetValue(original, out var view))
+            {
+                selected = definitions[view.Surface];
+                nominalView = view.NominalView;
+            }
+            if (selected.Vis.OrDefault() is not (null or "public") || Shape(source, selected) is not { } published) return null;
+            return new(ReferenceEquals(method, selected) ? published : Shape(source, method), published, nominalView);
+        }
+
+        static Accessor Shape(Operator source, BirFunctionDeclaration method)
+        {
+            if (method.Static.OrDefault() || method.TypeParams.OrEmpty().Length != 0
                 || method.Params.OrEmpty().Length != source.Indexes.Length + (source.Set ? 1 : 0)
                 || SignatureValueTypes.IsVoid(method.Ret.Value) != source.Set) return null;
             var parameters = method.Params.Value.Select(p => RequiredModifiers(FunctionSignatureIdentity.SignatureType(p))).ToArray();
@@ -218,11 +251,26 @@ sealed class MemberIndexerProjection
             return new(source, method, indexes, source.Set ? parameters[^1] : RequiredModifiers(method.Ret.Value));
         }
 
-        bool Compatible(Accessor get, Accessor set) => get.Source.Varargs.SequenceEqual(set.Source.Varargs)
-            && get.Source.Indexes.Zip(set.Source.Indexes, TypeNodeDataEquality.Equal).All(equal => equal)
-            && TypeNodeDataEquality.Equal(get.Source.Value, set.Source.Value)
-            && get.Indexes.Zip(set.Indexes, SamePropertySlot).All(equal => equal)
+        static bool SourceCompatible(Operator get, Operator set) => get.Varargs.SequenceEqual(set.Varargs)
+            && get.Indexes.Zip(set.Indexes, TypeNodeDataEquality.Equal).All(equal => equal)
+            && TypeNodeDataEquality.Equal(get.Value, set.Value);
+
+        bool SameContract(Accessor get, Accessor set) => get.Indexes.Zip(set.Indexes, SamePropertySlot).All(equal => equal)
             && SamePropertySlot(get.Value, set.Value);
+
+        Accessor SelectSetter(AccessorChoices getter, AccessorChoices setter)
+        {
+            var surface = getter.Surface;
+            if (SameContract(surface, setter.Surface)) return setter.Surface;
+            var raw = setter.Original;
+            if (raw == null) return null;
+            if (SameContract(surface, raw)) return raw;
+            // The getter's contract is stable when a setter appears. A raw
+            // setter may accept it only by identity or a proven reference
+            // upcast, never by reversing a callback or user conversion.
+            if (!getter.NominalView || getter.Original == null || !SameContract(getter.Original, raw)) return null;
+            return raw with { Indexes = surface.Indexes, Value = surface.Value };
+        }
 
         // MethodDef optional modifiers can distinguish Kotlin overloads but
         // are not part of the common value contract required by MethodSemantics.
