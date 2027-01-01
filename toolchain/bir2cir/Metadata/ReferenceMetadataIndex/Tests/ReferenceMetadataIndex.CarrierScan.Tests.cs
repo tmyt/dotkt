@@ -988,7 +988,10 @@ sealed partial class ReferenceMetadataIndex
                 [("CarrierScanSubject", "different-type"), ("ReferenceOnly", "runtime-namesake")],
                 ("Original", 0x0d, "namesake-storage"), ("Shipped", 0x0e, identity));
             GenerateTestMap(reference, runtime);
-            using var index = Build([typeof(object).Assembly.Location, reference, runtime]);
+            var initial = Path.Combine(directory.FullName, "OrdinaryTarget.dll");
+            File.WriteAllBytes(initial, CarrierScanImage("OrdinaryTarget", BirCarrier.DotKtAbiV1, [],
+                marked: true, generated: true, subjectName: "OrdinarySubject", fields: []));
+            using var index = Build([typeof(object).Assembly.Location, reference, runtime, initial]);
             var owner = index.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
             var referenceOnly = index.ResolveRefTypeIn("ReferenceOnly", "DotKt.Private.Stdlib");
             PortableExecutableOperand(directory, index, owner.GetMethod("ContinueRead"), runtime);
@@ -1246,10 +1249,15 @@ sealed partial class ReferenceMetadataIndex
         CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.DotKtAbiV1, [], marked: true, generated: true,
             fields: [], physicalMethod: ("Read", "selected-callable|cold"), linkedPath: alternative);
         GenerateTestMap(alternative, runtime);
-        var ordinary = Path.Combine(directory.FullName, "OrdinaryTarget.dll");
+        var ordinary = Path.Combine(Path.GetDirectoryName(alternative), "OrdinaryTarget.dll");
         File.WriteAllBytes(ordinary, CarrierScanImage("OrdinaryTarget", BirCarrier.DotKtAbiV1, [],
-            marked: true, generated: true, subjectName: "OrdinarySubject", fields: []));
-        using var snapshot = BuildSnapshot([typeof(object).Assembly.Location, alternative, runtime, ordinary]);
+            marked: true, generated: true, subjectName: "OrdinarySubject", fields: [], insertDecoy: true));
+        var source = producer.ResolveRefTypeIn("OrdinarySubject", "OrdinaryTarget").GetMethod("Read");
+        var middle = new PersistedAssemblyBuilder(new AssemblyName("Middle"), source.ReturnType.Assembly);
+        var reference = middle.DefineDynamicModule("Middle").GetMethodMetadataToken(source);
+        var image = Path.Combine(directory.FullName, "Middle.dll");
+        middle.Save(image);
+        using var snapshot = BuildSnapshot([typeof(object).Assembly.Location, alternative, runtime, ordinary, image]);
         using var consumer = snapshot.OpenModule();
         var selected = consumer.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read");
         var before = ReadMethodDefinitionId(original);
@@ -1270,7 +1278,12 @@ sealed partial class ReferenceMetadataIndex
         BirCallStatic Call(string id, string owner = "CarrierScanSubject") => new() {
             Target = BirStaticTarget.Kotlin(id, new TypeNode.Fqn(owner)), Args = Array.Empty<IBirExpression>(),
         };
-        var foreign = ReadMethodDefinitionId(consumer.ResolveRefTypeIn("OrdinarySubject", "OrdinaryTarget").GetMethod("Read"));
+        var foreign = ReadMethodDefinitionId(source);
+        var moved = consumer.ResolveRefTypeIn("OrdinarySubject", "OrdinaryTarget");
+        var replacement = ReadMethodDefinitionId(moved.GetMethod("Read", Type.EmptyTypes));
+        if (source.MetadataToken != moved.GetMethods().Single(m => m.Name == "Read" && m.GetParameters().Length == 1).MetadataToken)
+            throw new InvalidOperationException("The old row must now refer to the wrong overload");
+        var publication = new DefinitionPublication(producer);
         var inline = new BirInlinePayload {
             Params = new[] { new BirParameter { Name = "value", Type = type,
                 Attrs = new[] { DefaultBirCarrier.Create(0, Call(before)) } } },
@@ -1292,36 +1305,67 @@ sealed partial class ReferenceMetadataIndex
             Types = new IBirTypeDeclaration[] { new BirClassDefinition {
                 Ctors = new[] { new BirConstructor { Attrs = new[] { adapterCarrier } } },
             } },
-        }, definitions, producer.StdlibDefinitions);
+        }, definitions, publication);
         var carrier = (BirOpaqueBytes)inlineCarrier.Args.Value[2];
         var content = carrier.Bytes.Value;
-        var module = Guid.NewGuid();
-        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(content.AsSpan(carrier.TokenOffsets.Value.Single()), 0x06000042);
-        var decoded = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, content, module, consumer.StdlibDefinitions);
-        OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, "OrdinaryProducer", module, consumer.StdlibDefinitions);
+        using var pe = new PEReader(File.OpenRead(image));
+        var reader = pe.GetMetadataReader();
+        var module = reader.GetGuid(reader.GetModuleDefinition().Mvid);
+        if (foreign == replacement || publication.References.Single().MemberRef is not { Assembly: "OrdinaryTarget", Name: "Read" })
+            throw new InvalidOperationException("An external declaration must publish a scoped member reference");
+        void Patch(byte[] blob, int offset, string id) =>
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(blob.AsSpan(offset), id == foreign ? reference : 0x06000042);
+        foreach (var (offset, id) in carrier.TokenOffsets.Value.Zip(carrier.TokenKeys.Value)) Patch(content, offset, id);
+        var decoded = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, content, module, consumer.DefinitionImports);
+        OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, "OrdinaryProducer", module, consumer.DefinitionImports);
         var @default = (BirCallStatic)DefaultBirCarrier.Decode(decoded.Params.Value[0].Attrs.Value[0]);
         var adapter = ConstructorAdapterCarrier.Import(ConstructorAdapterCarrier.Codec,
-            ((BirOpaqueBytes)adapterCarrier.Args.Value[2]).Bytes.Value, "OrdinaryProducer", "portable adapter", module, consumer.StdlibDefinitions);
+            ((BirOpaqueBytes)adapterCarrier.Args.Value[2]).Bytes.Value, "OrdinaryProducer", "portable adapter", module, consumer.DefinitionImports);
         if (@default.DeclarationId.Value != after || ((BirCallStatic)adapter.Arguments.Value[0]).DeclarationId.Value != after ||
             decoded.Body.Value[3] is not BirReturn {
                 Value.Value: BirConstant { Value.Value: BirLiteral.TextLiteral { Value: var literal } } } || literal != before ||
             !decoded.Body.Value.Take(3).Cast<BirReturn>().Select(node => ((BirCallStatic)node.Value.Value).DeclarationId.Value)
-                .SequenceEqual(new[] { after, $"{module:N}:06000042", foreign }))
-            throw new InvalidOperationException("Executable import rebased a literal/foreign/local operand or missed a portable definition");
+                .SequenceEqual(new[] { after, $"{module:N}:06000042", replacement }))
+            throw new InvalidOperationException("Executable import lost a local, foreign or portable definition or rebased a literal");
 
         foreach (var role in new[] { MethodRole.Inherited, MethodRole.InheritedProjection })
         {
-            var operands = StdlibDefinitionScope.PublicationOperands(definitions, producer.StdlibDefinitions);
+            var operands = DefinitionPublication.PublicationOperands(definitions, publication);
             var payload = MemberMetadataCodec.Encode(new(Link: new(role, [],
                 new[] { new DefinitionOperand(before), new DefinitionOperand("local-definition"), new DefinitionOperand(foreign) })),
                 MemberMetadataTarget.Method, operands: operands);
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(operands.Fixups.Single().Offset), 0x06000042);
+            foreach (var (offset, id) in operands.Fixups) Patch(payload, offset, id);
             var link = MemberMetadataCodec.Decode(BirCarrier.DotKtAbiV1, payload, MemberMetadataTarget.Method, module: module).Link!;
             if (link.Role != role || link.Sources![0].StdlibKey != key ||
-                !link.Sources.Select(value => StdlibDefinitionScope.Resolve(value, consumer.StdlibDefinitions))
-                    .SequenceEqual(new[] { after, $"{module:N}:06000042", foreign }) ||
-                StdlibDefinitionScope.Resolve(link.Sources[0], producer.StdlibDefinitions) != before)
+                !link.Sources.Select(value => DefinitionImports.Resolve(value, consumer.DefinitionImports))
+                    .SequenceEqual(new[] { after, $"{module:N}:06000042", replacement }) ||
+                DefinitionImports.Resolve(link.Sources[0], producer.DefinitionImports) != before)
                 throw new InvalidOperationException("Inherited lineage did not preserve independently resolvable definition operands");
+        }
+
+        // The same middle DLL must still expose its other method when the
+        // consumer selects an incompatible dependency without the linked row.
+        var lineage = DefinitionPublication.PublicationOperands(definitions, publication);
+        var linked = MemberMetadataCodec.Encode(new(Link: new(MethodRole.Inherited, [], [new(foreign)])),
+            MemberMetadataTarget.Method, operands: lineage);
+        var published = Path.Combine(directory.FullName, "Published.dll");
+        File.WriteAllBytes(published, CarrierScanImage("Published", BirCarrier.DotKtAbiV1, linked,
+            marked: true, generated: true, member: new(), insertDecoy: true, linkOffset: lineage.Fixups.Single().Offset));
+        var changed = Path.Combine(directory.CreateSubdirectory("changed").FullName, "OrdinaryTarget.dll");
+        File.WriteAllBytes(changed, CarrierScanImage("OrdinaryTarget", BirCarrier.DotKtAbiV1, [],
+            marked: true, generated: true, subjectName: "OrdinarySubject", fields: [], physicalMethod: ("Other", "other")));
+        foreach (var dependency in new[] { ordinary, changed })
+        {
+            using var index = Build([typeof(object).Assembly.Location, dependency, published]);
+            var methods = index.ResolveRefTypeIn("CarrierScanSubject", "Published").GetMethods().Where(m => m.Name == "Read");
+            if (index.BindingOfMethodDef(methods.Single(m => m.GetParameters().Length == 1)) == null)
+                throw new InvalidOperationException("An unrelated link failure removed a readable overload");
+            try
+            {
+                if (index.BindingOfMethodDef(methods.Single(m => m.GetParameters().Length == 0)) == null || dependency == changed)
+                    throw new InvalidOperationException("The selected method did not require its own published link");
+            }
+            catch (InvalidDataException error) when (dependency == changed && error.InnerException is UnavailablePublishedMemberException) { }
         }
     }
 
@@ -1509,7 +1553,8 @@ sealed partial class ReferenceMetadataIndex
         (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
         string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null,
         string physicalParameterType = null, bool constructedSelfReturn = false,
-        GenericParameterAttributes? virtualInterfaceConstraint = null, bool physicalColdEntry = false, string linkedPath = null)
+        GenericParameterAttributes? virtualInterfaceConstraint = null, bool physicalColdEntry = false, string linkedPath = null,
+        bool insertDecoy = false, int? linkOffset = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1619,6 +1664,11 @@ sealed partial class ReferenceMetadataIndex
             var coded = checked((byte)((MetadataTokens.GetRowNumber(subject) + 1 + position) << 2));
             return Signature(0, 1, 0x1c, 0x12, coded);
         }
+        if (insertDecoy)
+            metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static, MethodImplAttributes.IL,
+                Text("Read"), Signature(0, 1, 0x1c, 0x08), Body(encoder => {
+                    encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
+                }), MetadataTokens.ParameterHandle(3));
         if (physicalColdEntry && modifiedArrayReturn)
             metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static, MethodImplAttributes.IL,
                 Text("Read"), Signature(0, 0, 0x1c), Body(encoder => {
@@ -1693,6 +1743,13 @@ sealed partial class ReferenceMetadataIndex
                 if (index == 0) metadata.AddPropertyMap(subject, property);
                 metadata.AddMethodSemantics(property, MethodSemanticsAttributes.Getter, read);
             }
+        }
+        if (linkOffset is int offset)
+        {
+            var scope = metadata.AddAssemblyReference(Text("OrdinaryTarget"), new Version(1, 0), default, default, default, default);
+            var targetOwner = metadata.AddTypeReference(scope, default, Text("OrdinarySubject"));
+            var targetMember = metadata.AddMemberReference(targetOwner, Text("Read"), Signature(0, 0, 0x1c));
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(offset), MetadataTokens.GetToken(targetMember));
         }
         var carried = AttributeBody(blob => {
             blob.WriteSerializedString(codec); blob.WriteInt32(payload.Length); blob.WriteBytes(payload);

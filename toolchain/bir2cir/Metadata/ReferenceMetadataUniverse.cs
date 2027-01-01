@@ -145,21 +145,36 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         return platformTypes[metadataName] = matches.Values.SingleOrDefault();
     }
 
-    internal bool SameDefinition(string name, string left, string right)
+    internal bool SameDefinition(string name, string left, string right) =>
+        ExactDefinition(name, left) is { } type && type == ExactDefinition(name, right);
+
+    internal Type ExactDefinition(string name, string scope)
     {
         EnsureReferences();
-        Type Bound(string scope)
+        if (scope.StartsWith("module:", StringComparison.Ordinal)) return null;
+        var requested = new AssemblyName(scope);
+        Type selected = null;
+        HashSet<Assembly> visited = null;
+        while (catalog.TryGet(requested, out var entry))
         {
-            if (scope.StartsWith("module:", StringComparison.Ordinal)) return null;
-            var requested = new AssemblyName(scope);
-            if (!catalog.TryGet(requested, out var entry)) return null;
-            // The compile set selects the version. A simple-name hit alone must not
-            // impersonate the requested public key, culture or content type.
+            // The compile set can choose the version, but not a different
+            // key, culture or content type, including at intermediate hops.
             requested.Version = entry.Identity.Version;
-            return string.Equals(requested.FullName, entry.Identity.FullName, StringComparison.OrdinalIgnoreCase)
-                ? TryType(referencesContext.LoadFromAssemblyPath(entry.Path), name) : null;
+            if (!string.Equals(requested.FullName, entry.Identity.FullName, StringComparison.OrdinalIgnoreCase)) return null;
+            var assembly = referencesContext.LoadFromAssemblyPath(entry.Path);
+            selected ??= TryType(assembly, name);
+            if (selected == null || selected.Assembly == assembly) return selected;
+            if (!(visited ??= new()).Add(assembly)) return null;
+            var root = selected;
+            while (root.DeclaringType != null) root = root.DeclaringType;
+            var md = ModuleMetadata(assembly.ManifestModule);
+            var forwarders = md.ExportedTypes.Select(md.GetExportedType).Where(row =>
+                row.IsForwarder && md.StringComparer.Equals(row.Name, root.Name)
+                && md.StringComparer.Equals(row.Namespace, root.Namespace ?? "")).Take(2).ToArray();
+            if (forwarders is not [var forward] || forward.Implementation.Kind != HandleKind.AssemblyReference) return null;
+            requested = md.GetAssemblyReference((AssemblyReferenceHandle)forward.Implementation).GetAssemblyName();
         }
-        return Bound(left) is { } type && type == Bound(right);
+        return null;
     }
 
     internal Assembly PhysicalStdlib

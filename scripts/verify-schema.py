@@ -303,6 +303,7 @@ STR_OK = {
     "nativeMethodKey", "nativeFieldKey", "nativeKey",  # opaque imported declaration identities
     "iteratorProtocol",                          # opaque imported iteration-view identity on an override fact
     "constructorDeclarationId", "constructorNativeKey", "delegationDeclarationId", "delegationNativeKey",  # BIR selected constructor identities, not type slots.
+    "versionOverload",                           # original callable selected by a version wrapper (declaration ID)
     "declarationId", "declarationSourceName",    # #395: frontend declaration fingerprint + original Kotlin callable name;
                                                  # consumed by physical member allocation / round-trip metadata.
     "sourceFieldId",                             # Exact local source storage identity, consumed before CIR.
