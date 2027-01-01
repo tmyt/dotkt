@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../producer/AbiProducer.ktproj" />
-    <ProjectReference Include="../middle/AbiMiddle.ktproj" />
+    <PackageReference Include="AbiMiddle" Version="$(PackageVersion)" />
   </ItemGroup>
 </Project>
