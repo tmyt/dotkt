@@ -91,7 +91,9 @@ sealed class InlineBirIndex
         // private storage relay is not callable from the consuming assembly.
         var implementation = method.InlineImplementation ?? method;
         var parameters = implementation.Params.OrEmpty();
-        var extension = parameters.Length != 0 && parameters[0].Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true;
+        // The implementation supplies storage, but the selected declaration
+        // owns the extension receiver role, even when its body was lifted.
+        var extension = method.Params.OrEmpty().FirstOrDefault()?.Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true;
         var isStatic = method.Static.OrDefault();
         var role = InlinePayloadSelection.ReceiverRole(extension, isStatic);
         var name = method.Name.Value;
