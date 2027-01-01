@@ -133,11 +133,10 @@ static partial class CollectionHelperBinding
             if (!HasAlias(owner)) return operation;
             var member = protocolMember ?? context.SelectedMember(operation, owner, adapter);
             if (member == null) return operation;
-            if (owner.Name is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
+            if (MemberCallSubstitution.IsMapDefaultOwner(owner.Name, out var mutableMap))
             {
                 var helper = MemberCallSubstitution.MapDefaultHelper(member,
-                    operation.PropertyAccessor.OrDefault() ?? operation.Prop.OrDefault(), arguments.Length,
-                    owner.Name == "kotlin.collections.MutableMap");
+                    operation.PropertyAccessor.OrDefault() ?? operation.Prop.OrDefault(), arguments.Length, mutableMap);
                 if (helper == null || owner.Args is not { Length: 2 }) return operation;
                 var (key, value) = MemberCallSubstitution.MapTypeArguments(owner, context.Receiver(operation.Recv.OrDefault()),
                     context.Constraints, references);

@@ -1,9 +1,13 @@
+extern alias BirBackend;
+
 using System.Globalization;
 using System.IO.Compression;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
+using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
 // The frontend can select these definitions into a user's published code.
@@ -15,6 +19,9 @@ internal static class StdlibPortableRoots
     const string Equality = "dotkt.stdlibContractReference";
 
     sealed record Root(string Key, string Role, string Reason);
+    sealed record MemberSelection(string Owner, string? Name, string? Accessor, int Arity);
+    sealed record Selection(string Operand, string Role, string Reason, bool Constructor, bool Defaults,
+        MemberSelection? Member);
     static readonly JsonSerializerOptions Json = new() {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true,
     };
@@ -24,8 +31,9 @@ internal static class StdlibPortableRoots
         using var privatePe = new PEReader(File.OpenRead(reference));
         using var runtimePe = new PEReader(File.OpenRead(runtime));
         var metadata = privatePe.GetMetadataReader();
+        var shipped = runtimePe.GetMetadataReader();
         var module = metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
-        _ = StdlibLinkMap.Load(StdlibLinkMap.PathFor(reference), metadata, runtimePe.GetMetadataReader());
+        var links = StdlibLinkMap.Load(StdlibLinkMap.PathFor(reference), metadata, shipped);
         var definitions = StdlibLinkMap.LoadDefinitions(reference, module);
         static bool IsDefinition(int token, TableIndex table, int count)
         {
@@ -46,12 +54,12 @@ internal static class StdlibPortableRoots
                     !int.TryParse(operand[33..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var token) ||
                     !IsMethod(token) || !definitions.Keys.TryGetValue(token, out var key))
                     throw new InvalidDataException($"{frontend}: {selection.Reason} ({selection.Role}) has no selected stdlib definition: {selection.Operand}");
-                return (Token: token, selection.Constructor, selection.Defaults,
+                return (Token: token, selection.Constructor, selection.Defaults, selection.Member,
                     Root: new Root(key.TokenText(), selection.Role, selection.Reason));
             }).OrderBy(selection => selection.Root.Reason, StringComparer.Ordinal).ToArray();
         var cumulative = new Dictionary<(string Key, string Role), Root>();
-        foreach (var (_, _, _, root) in roots)
-            cumulative.TryAdd((root.Key, root.Role), root);
+        foreach (var selection in roots)
+            cumulative.TryAdd((selection.Root.Key, selection.Root.Role), selection.Root);
         if (cumulative.Count == 0)
             throw new InvalidDataException($"{frontend}: no exported portable stdlib selections");
         using (var executable = new StdlibExecutableOperations(metadata, reference, module))
@@ -90,6 +98,23 @@ internal static class StdlibPortableRoots
         }
         if (Environment.ExitCode != 0) return;
 
+        var attributes = new MetadataAttributes(metadata);
+        var sourceMembers = roots.Where(selection => selection.Member != null)
+            .ToLookup(selection => selection.Token, selection => selection.Member!);
+        foreach (var root in cumulative.Values)
+        {
+            if (root.Role == Equality) continue; // A callable-reference identity is not an invocation.
+            var token = candidate[root.Key];
+            // Load already checked each nonzero target against this runtime's
+            // corresponding ECMA table. A zero entry needs independent evidence.
+            if (links.Lookup(token) != 0) continue;
+            if (root.Role != StdlibExecutableOperations.Field && CompileOnly(metadata, attributes,
+                    (MethodDefinitionHandle)MetadataTokens.EntityHandle(token), sourceMembers[token])) continue;
+            Console.Error.WriteLine($"{reference} -> {runtime}: {root.Reason} ({root.Role}) has no current realization for portable stdlib definition {root.Key}");
+            Environment.ExitCode = 1;
+        }
+        if (Environment.ExitCode != 0) return;
+
         // Advancing the cumulative pin must not discard keys the current
         // frontend no longer emits but previous writers could publish.
         var ledger = cumulative.Values.OrderBy(root => root.Key, StringComparer.Ordinal)
@@ -98,14 +123,58 @@ internal static class StdlibPortableRoots
         Console.WriteLine($"{Path.GetFileName(frontend)}: {currentCount} current and {cumulative.Count - currentCount} retained portable stdlib roots");
     }
 
-    static IEnumerable<(string Operand, string Role, string Reason, bool Constructor, bool Defaults)> Selections(PackageFragment fragment)
+    static bool CompileOnly(MetadataReader metadata, MetadataAttributes attributes, MethodDefinitionHandle handle,
+        IEnumerable<MemberSelection> sourceMembers)
+    {
+        bool LocalMarker(EntityHandle declaration, string marker) =>
+            attributes.Applications(declaration, marker)
+                .Any(application => application.Type.Kind == HandleKind.TypeDefinition);
+
+        if (LocalMarker(handle, "kotlin.clr.ClrIntrinsic") || LocalMarker(handle, "kotlin.clr.ClrProperty")
+            || LocalMarker(handle, "kotlin.clr.ClrConv") || LocalMarker(handle, "kotlin.clr.ClrArrayFactory"))
+            return true;
+
+        var method = metadata.GetMethodDefinition(handle);
+        if ((method.Attributes & MethodAttributes.Static) != 0) return false;
+        var owner = method.GetDeclaringType();
+        if (LocalMarker(handle, BirBackend::ValueRepresentationLowering.MemberAttribute)
+            && LocalMarker(owner, BirBackend::ValueRepresentationLowering.TypeAttribute)) return true;
+        var alias = LocalMarker(owner, "kotlin.clr.ClrTypeAlias") &&
+            attributes.Find(owner, "kotlin.clr.ClrTypeAlias")?.StringValue is { Length: > 0 };
+        const MethodAttributes ctor = MethodAttributes.SpecialName | MethodAttributes.RTSpecialName;
+        if ((method.Attributes & ctor) == ctor && metadata.StringComparer.Equals(method.Name, ".ctor"))
+            return alias || sourceMembers.Distinct().ToArray() is [{ Name: null } constructor]
+                && BirBackend::AliasHelperHoist.IsNativeArrayOwner(constructor.Owner);
+        if (!alias) return false;
+
+        if ((metadata.GetTypeDefinition(owner).Attributes & TypeAttributes.Interface) != 0)
+        {
+            // An abstract aliased declaration is a dispatch obligation, not a body.
+            if ((method.Attributes & MethodAttributes.Abstract) != 0) return true;
+            // Aliasing alone does not realize a concrete default. The same compiler
+            // selector must recognize the exact source entry carried by the KLIB.
+            return sourceMembers.Distinct().ToArray() is [{ Name: not null } selected]
+                && BirBackend::MemberCallSubstitution.IsMapDefaultOwner(selected.Owner, out var mutable)
+                && BirBackend::MemberCallSubstitution.MapDefaultHelper(selected.Name, selected.Accessor, selected.Arity, mutable) != null;
+        }
+
+        if (attributes.TypeFacts(owner) is not { ValueStorage: { } storage } facts || !facts.HasFlag(KotlinTypeFlags.Value))
+            return false;
+        _ = attributes.SelectedValueField(owner, storage);
+        const MethodAttributes virtualSlot = MethodAttributes.Virtual | MethodAttributes.NewSlot | MethodAttributes.Abstract;
+        return storage.GetterToken == MetadataTokens.GetToken(handle)
+            || (method.Attributes & virtualSlot) == MethodAttributes.Virtual;
+    }
+
+    static IEnumerable<Selection> Selections(PackageFragment fragment)
     {
         var classes = fragment.Class.ToDictionary(klass => klass.FqName);
         string Name(int id) => fragment.Strings.String[id];
         QualifiedNameTable.Types.QualifiedName Part(int id) => fragment.QualifiedNames.QualifiedName[id];
 
         // The qualified-name table explicitly links enclosing source classes.
-        // Names decoded from it are used only to explain the obligation.
+        // A compiler selector may inspect the original source operation, but
+        // only the explicit KLIB link can identify the selected MethodDef.
         string Path(int id) => id < 0 ? "" : Qualify(Path(Part(id).ParentQualifiedName), Name(Part(id).ShortName));
         static string Qualify(string owner, string name) => owner.Length == 0 ? name : $"{owner}.{name}";
         bool Published(int flags, IEnumerable<Annotation> annotations) => FirCallableTypes.Visibility(flags) switch {
@@ -121,24 +190,27 @@ internal static class StdlibPortableRoots
                 || VisibleClass(classes[parent]);
         }
 
-        IEnumerable<(string Operand, string Role, string Reason, bool Constructor, bool Defaults)> Links(IEnumerable<CompilerPluginData> entries,
-            string reason, bool call, bool mutate = false, bool equality = false, bool constructor = false, bool defaults = false)
+        IEnumerable<Selection> Links(IEnumerable<CompilerPluginData> entries, string reason, bool call,
+            bool mutate = false, bool equality = false, bool constructor = false, bool defaults = false,
+            MemberSelection? member = null)
         {
             foreach (var entry in entries)
             {
                 var role = Name(entry.PluginId);
                 if (role == Call && call || role == Mutate && mutate || role == Equality && equality)
-                    yield return (entry.Data.ToStringUtf8(), role, reason, constructor, defaults);
+                    yield return new(entry.Data.ToStringUtf8(), role, reason, constructor, defaults,
+                        role == Call ? member : role == Mutate && member != null ? member with { Accessor = "set", Arity = 1 } : null);
             }
         }
 
-        IEnumerable<(string Operand, string Role, string Reason, bool Constructor, bool Defaults)> Members(string owner, IEnumerable<Function> functions,
+        IEnumerable<Selection> Members(string owner, IEnumerable<Function> functions,
             IEnumerable<Property> properties)
         {
             const int declaresDefault = 1 << 1;
             foreach (var fn in functions.Where(fn => Published(fn.Flags, fn.FunctionAnnotation)))
                 foreach (var link in Links(fn.CompilerPluginData, Qualify(owner, Name(fn.Name)), true,
-                             equality: true, defaults: fn.ValueParameter.Any(parameter => (parameter.Flags & declaresDefault) != 0)))
+                             equality: true, defaults: fn.ValueParameter.Any(parameter => (parameter.Flags & declaresDefault) != 0),
+                             member: new(owner, Name(fn.Name), null, fn.ValueParameter.Count)))
                     yield return link;
             foreach (var property in properties.Where(property => Published(property.Flags, property.PropertyAnnotation)))
             {
@@ -146,7 +218,8 @@ internal static class StdlibPortableRoots
                     property.PropertyAnnotation.Concat(property.PropertyGetterAnnotation));
                 bool Setter() => Published(property.HasSetterFlags ? property.SetterFlags : property.Flags,
                     property.PropertyAnnotation.Concat(property.PropertySetterAnnotation));
-                foreach (var link in Links(property.CompilerPluginData, Qualify(owner, Name(property.Name)), Getter(), Setter()))
+                foreach (var link in Links(property.CompilerPluginData, Qualify(owner, Name(property.Name)), Getter(), Setter(),
+                             member: new(owner, Name(property.Name), "get", 0)))
                     yield return link;
             }
         }
@@ -158,7 +231,8 @@ internal static class StdlibPortableRoots
             var owner = Path(klass.FqName);
             foreach (var link in Members(owner, klass.Function, klass.Property)) yield return link;
             foreach (var ctor in klass.Constructor.Where(ctor => Published(ctor.Flags, ctor.ConstructorAnnotation)))
-                foreach (var link in Links(ctor.CompilerPluginData, $"{owner} constructor", true, constructor: true)) yield return link;
+                foreach (var link in Links(ctor.CompilerPluginData, $"{owner} constructor", true, constructor: true,
+                             member: new(owner, null, null, ctor.ValueParameter.Count))) yield return link;
         }
     }
 }

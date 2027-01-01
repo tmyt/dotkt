@@ -1162,8 +1162,13 @@ deltas, runtime codes and required export links. Compare resolved contracts, not
 raw resources, tokens or method bodies. Resolve each side's own ref/impl
 relationship. Check higher-family assets against the lower-family clients they
 can replace. Include the private stdlib's *portable obligations*, not its
-private implementation. A change of role with identical parameter types is a
-failure. Keep a human-readable diff. No build-time lookup into old snapshots
+private implementation. For each current and retained stdlib use, check
+[the selected operation](../tests/roundtrip/metadata-inspector/StdlibPortableRoots.cs),
+not just the existence of its key. A callable identity suffices for equality,
+but access and invocation require a shipped target or an explicit compiler
+route. Only the obligation crosses versions; the means of satisfying it
+belongs to the candidate SDK. A change of role with identical parameter
+types is a failure. Keep a human-readable diff. No build-time lookup into old snapshots
 to choose a target. No automatic baseline refresh, wildcard suppression or
 regeneration of old clients to make CI green.
 

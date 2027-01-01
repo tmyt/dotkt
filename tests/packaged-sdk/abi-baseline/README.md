@@ -48,11 +48,23 @@ such as an alias constructor. Follow the writer's KLIB links in its own
 private module. Include selected operations that can be copied into a
 downstream body before publication (omitted arguments and constructor
 adapters), using the typed body codec, not the private IL call graph.
-Keep the portable key, operand role and a diagnostic origin. Check every retained key against the candidate's own bindings, also
-from .NET 8 to .NET 10. Removing a frontend entry does not retire a key, and
-changing a private row or adding a runtime realization is not a failure.
-Key resolution does not establish behavior; the frozen default above
-exercises materialization and execution separately. Before the first pin,
+Keep only the portable key, operand role and a diagnostic origin. Check the
+current and retained operations against the candidate's own bindings, also
+from .NET 8 to .NET 10. Removing a frontend entry does not retire a key.
+
+For a callable-reference equality operand the selected identity is sufficient.
+A field access needs a shipped field. A call or copied method operand needs
+a shipped method or a compiler route on that exact declaration. These include
+explicit conversion, intrinsic and adapter bindings, native construction,
+alias dispatch and value storage. An alias on the owner alone does not
+justify dropping a concrete member's helper. For a collection default the
+compiler's selector consumes the source operation linked to that MethodDef,
+never a name parsed from the diagnostic origin. Changing private rows or
+providing a shipped body for a former compiler operation is allowed.
+
+This is a linkage check, not proof of behavior at all type applications.
+The frozen default exercises materialization and execution separately.
+Before the first pin,
 a prior-use control checks that the ledger retains a still-bindable operand
 and rejects one with no binding, without modifying the candidate archive.
 
