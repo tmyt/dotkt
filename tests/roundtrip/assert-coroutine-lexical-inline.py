@@ -3,6 +3,7 @@ import json
 import sys
 from pathlib import Path
 
+from carrier_inspection import member_payloads
 from cir_operands import objects as walk
 
 
@@ -10,6 +11,12 @@ producer, source, consumer = [json.loads(Path(path).read_text()) for path in sys
 owner = "roundtrip.coroutinelexicalself.LexicalInlineOwner"
 methods = ("aliasValue", "closureValue")
 declaration, = [node for node in producer["types"] if node.get("name") == owner]
+projection, = [node for node in producer["types"] if node.get("name") == owner + "$star"]
+members = member_payloads(projection)
+# This fixture has one property. Its projected getter and inline wrappers
+# have allocated physical names; identify the slots on the producer.
+value_getter, = [node for node in projection["methods"]
+                 if members[id(node)].get("accessor") and not node.get("params")]
 for name in methods:
     method, = [node for node in declaration["methods"] if node.get("name") == name]
     assert any(attr.get("attr", {}).get("name", "").endswith(".KotlinBodyAttribute")
@@ -17,7 +24,9 @@ for name in methods:
     calls = [node for node in walk(source) if node.get("k") == "callInline"
              and node.get("callee") == f"{owner}.{name}"]
     assert len(calls) == 2, f"missing Result/Continuation source inline calls: {name}"
-    assert not any(node.get("method") == name or node.get("method", "").startswith(f"$star${name}$")
+    wrapper, = [node for node in projection["methods"]
+                if members[id(node)].get("projection") == method["definitionKey"]]
+    assert not any(node.get("method") in (name, wrapper["name"])
                    for node in walk(consumer)), f"ordinary wrapper call remains: {name}"
 
 carrier = {"t": "fqn", "name": owner + "$star", "assembly": "RoundtripProducer"}
@@ -29,7 +38,7 @@ captures = {declaration["name"]: (declaration, field) for declaration, field in 
 
 def carrier_getters(body):
     return [node for node in walk(body) if node.get("k") == "callInstance"
-            and node.get("method") == "get_value" and node.get("ownerType") == carrier]
+            and node.get("method") == value_getter["name"] and node.get("ownerType") == carrier]
 
 
 def read_carrier(value, slots):
@@ -66,7 +75,7 @@ for caller in ("inlineImportedContinuation", "importedContinuationValuesRetainCo
     closure_receiver = read_carrier(new["args"][capture_index], slots)
     assert read_carrier(closure_receiver["init"], slots) is source_receiver, caller
     assert len({node["slot"] for node in (alias, alias_receiver, closure_receiver, source_receiver)}) == 4, caller
-assert len(used_captures) == 2 and used_captures == captures.keys(), +    "Result and Continuation must each splice their own receiver capture"
+assert len(used_captures) == 2 and used_captures == captures.keys(), "Result and Continuation must each splice their own receiver capture"
 
 assert not any(node.get("t") == "fqn" and node.get("name") == owner for node in walk(consumer)), \
     "a constructed source owner leaked into an operational consumer slot"

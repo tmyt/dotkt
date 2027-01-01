@@ -99,9 +99,15 @@ for codec in json msgpack; do
                             and .declaringType.name == "kotlin.coroutines.Continuation`1"
                             and .declaringType.args[0].name == "System.Object")))
             ' "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
-            jq -es '
+            # Check the selected context slot, not the carrier's generated getter name.
+            jq -es --slurpfile suspension "$output/obj/Release/net10.0/cir/Suspension.cir.json" '
                 def context: .name == "kotlin.coroutines.CoroutineContext" and .assembly == "DotKt.Stdlib";
-                any(.[] | .. | objects | select(.memberRef.name? == "get_context"); .ret | context)
+                any($suspension[] | .. | objects;
+                    .k? == "callInstance" and .virtual == true and (.ret | context)
+                    and (.memberRef | .assembly == "DotKt.Stdlib"
+                        and .declaringType.name == "kotlin.coroutines.Continuation$star"
+                        and .callingConvention == "instance" and .genericArity == 0
+                        and .parameterTypes == [] and (.returnType | context)))
                 and any(.[] | .types[] | select(.name == "kotlin.coroutines.clr.internal.RootContinuation");
                     any(.interfaces[]; .name == "kotlin.coroutines.Continuation`1" and .assembly == "DotKt.Stdlib")
                     and any(.properties[] | select(.name == "context"); .type | context)

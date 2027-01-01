@@ -77,19 +77,26 @@ stored_getter, = stored_carrier["methods"]
 for suffix in (".StoredNativeBoundedValueEcho", ".GenericStoredNativeBoundedValueEcho",
                ".GenericStoredNativeBoundedValueEcho$star"):
     bounded = next(item for item in native["types"] if item["name"].endswith(suffix))
-    entry, = bounded["methods"]
     projected = suffix.endswith("$star")
+    entry, = (method for method in bounded["methods"] if method["vis"] == "public")
     assert native_echo in bounded["interfaces"]
-    assert entry["name"] == "Echo" and entry["vis"] == "public" and entry["virtual"] is True
+    assert entry["virtual"] is True
     assert entry["abstract"] is projected
     binder, = entry["typeParams"]
     assert binder["name"] == "T" and binder["constraints"] == [exact]
     assert [parameter["type"] for parameter in entry["params"]] == [tv] and entry["ret"] == tv
     if projected:
-        assert member_payloads(bounded)[id(entry)]["projection"] == generic_echo_id
+        assert member_payloads(bounded)[id(entry)]["projection"] == generic_echo["definitionKey"]
+        bridge, = (method for method in generic_owner["methods"]
+                   if any(slot.get("localMethodDefinitionSlot") == entry["localMethodDefinitionSlot"]
+                          for slot in method.get("clrInterfaceImpls", [])))
+        assert any(call.get("k") == "callInstance"
+                   and call.get("localMethodDefinitionSlot") == generic_echo["localMethodDefinitionSlot"]
+                   for call in nodes(bridge["body"]))
         continue
+    assert entry["name"] == "Echo"
     if suffix == ".GenericStoredNativeBoundedValueEcho":
-        generic_echo_id = entry["definitionKey"]
+        generic_owner, generic_echo = bounded, entry
     storage_get, = (item for item in nodes(entry["body"])
                     if item.get("k") == "callInstance"
                     and item.get("localMethodDefinitionSlot") == stored_getter["localMethodDefinitionSlot"])
@@ -102,14 +109,17 @@ for suffix in (".StoredNativeBoundedValueEcho", ".GenericStoredNativeBoundedValu
 proof = {"t": "fqn", "name": "roundtrip.dependentnative.ForeignBoundBase`1",
          "args": [{"t": "fqn", "name": "System.String"}], "assembly": "RoundtripProducer"}
 bridge_owner = next(item for item in native["types"] if item["name"].endswith(".GenericNativeProofBridge"))
-bridge_carrier = next(item for item in native["types"] if item["name"] == bridge_owner["name"] + "$star")
-members = member_payloads(bridge_carrier)
 checked = next(item for item in bridge_owner["methods"] if item["name"] == "checked")
+forwarder, = (item for item in bridge_owner["methods"] if item.get("clrInterfaceImpls")
+              and any(call.get("k") == "callInstance"
+                      and call.get("localMethodDefinitionSlot") == checked["localMethodDefinitionSlot"]
+                      for call in nodes(item["body"])))
+edge, = forwarder["clrInterfaceImpls"]
+bridge_carrier, = (item for item in native["types"] if item["name"] == edge["owner"]["name"])
+assert bridge_carrier["vis"] == "internal"
 slot, = (item for item in bridge_carrier["methods"]
-         if members.get(id(item), {}).get("projection") == checked["definitionKey"])
-forwarder = next(item for item in bridge_owner["methods"] if item.get("clrInterfaceImpls")
-                 and any(edge.get("owner", {}).get("name") == bridge_carrier["name"]
-                         and edge.get("member") == slot["name"] for edge in item["clrInterfaceImpls"]))
+         if item.get("localMethodDefinitionSlot") == edge["localMethodDefinitionSlot"])
+assert member_payloads(bridge_carrier)[id(slot)]["origin"]["sourceDeclaration"] == checked["definitionKey"]
 for declaration in (slot, forwarder, *forwarder["clrInterfaceImpls"]):
     assert proof in declaration["typeParams"][0]["constraints"]
 
