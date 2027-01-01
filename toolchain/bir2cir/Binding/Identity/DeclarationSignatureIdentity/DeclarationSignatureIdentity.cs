@@ -135,7 +135,7 @@ static partial class DeclarationSignatureIdentity
         return rootList;
     }
 
-    static string[] OverrideIds(BirOverride[] overrides) => overrides.Select(edge => edge.DeclarationId.OrDefault())
+    internal static string[] OverrideIds(IEnumerable<BirOverride> overrides) => overrides.Select(edge => edge.DeclarationId.OrDefault())
         .Where(id => id != null).Distinct(StringComparer.Ordinal).ToArray();
 
     // A single discriminator describes the whole method's bound vector.
