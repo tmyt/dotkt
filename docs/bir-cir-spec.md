@@ -402,8 +402,6 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   At a cross-module splice, bir2cir re-hoists the complete `lifted` set into the consuming file class under
   fresh names and rewrites the delegate edges before normal lowering. Same-module splices use the original
   declarations. Carried edges keep their selected ID, method name and owner in step when relocated.
-  Readers consume the current `v:1` shape directly; compiler artifacts with another shape are outside
-  the supported input set, with no compatibility translation or dedicated rebuild guidance.
 
 ## 1. Type — the universal type representation (FULL structured, no exceptions)
 
