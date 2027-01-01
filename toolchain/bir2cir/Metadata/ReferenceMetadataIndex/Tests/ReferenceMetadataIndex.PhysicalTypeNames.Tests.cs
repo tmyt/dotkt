@@ -104,14 +104,27 @@ sealed partial class ReferenceMetadataIndex
         var second = Publish(new ReferenceDotKtMetadata(), semantic, secondExact, 2);
         var argument = new TypeNode.Fqn("System.String");
         var application = new TypeNode.Fqn(semantic, [new TypeNode.Fqn("System.Object"), argument]);
-        var aliased = application with { KotlinAssembly = "first" };
+        // The declaration in the private mirror has two rows; its alias
+        // application has only the selected target's ordinary argument.
+        var aliased = application with { KotlinAssembly = "first", Args = [argument] };
         var ordinary = application with { KotlinAssembly = "second" };
+        // Reflection supplies an exact, full-width TypeSpec, including in a
+        // nested argument. The ordinary position here is deliberately last.
+        var reflected = application with { Name = firstExact, KotlinAssembly = "first" };
+        var enumerable = new TypeNode.Fqn(typeof(IEnumerable<>).FullName, [reflected]) { Assembly = contract };
+        second.TypeShapes[secondExact] = second.TypeShapes[secondExact] with {
+            Base = reflected, Interfaces = [enumerable],
+        };
         ReferenceAssembly[] sources = [new("first.dll", "first", "1", first), new("second.dll", "second", "1", second)];
         foreach (var order in new[] { sources, sources.Reverse().ToArray() })
         {
             using var producers = new ReferenceMetadataIndex(order.ToList(),
                 ManagedReferenceCatalog.Create([typeof(List<>).Assembly.Location], "bir2cir"));
             var selected = producers.SelectedTypeKey(aliased).Value;
+            var hierarchy = producers.SemanticShapeOf(producers.SelectedTypeKey(ordinary).Value);
+            var expectedEdge = reflected with { Args = [argument] };
+            if (hierarchy.Base != expectedEdge || hierarchy.Interfaces.Single() != (enumerable with { Args = [expectedEdge] }))
+                throw new InvalidOperationException("A reflected alias leaked its declaration frame into a hierarchy edge");
             if (producers.TypeArity(selected) != 2
                 || producers.ResolveAliasDefinition(selected)?.FullName != typeof(List<>).FullName)
                 throw new InvalidOperationException("Alias target selection used the producer's expanded physical arity");
@@ -124,6 +137,7 @@ sealed partial class ReferenceMetadataIndex
                 }
                 || Project(ordinary) != new TypeNode.Fqn(secondExact, application.Args) { Assembly = "second" }
                 || !ReferenceEquals(producers.OwnerRepresentationFrame(aliased), first.NullableFrames[firstExact])
+                || producers.ScopedApplicationFrame(aliased) != null
                 || producers.OwnerRepresentationFrame(ordinary) != null
                 || annotations == null || !annotations.SequenceEqual(new[] { argument }))
                 throw new InvalidOperationException("An imported Kotlin classifier borrowed a namesake's representation");

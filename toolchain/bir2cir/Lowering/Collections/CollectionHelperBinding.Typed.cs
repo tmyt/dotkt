@@ -139,21 +139,21 @@ static partial class CollectionHelperBinding
                     operation.PropertyAccessor.OrDefault() ?? operation.Prop.OrDefault(), arguments.Length,
                     owner.Name == "kotlin.collections.MutableMap");
                 if (helper == null || owner.Args is not { Length: 2 }) return operation;
-                var (key, value) = MemberCallSubstitution.MapTypeArguments(owner, context.Receiver(operation.Recv.OrDefault()),
-                    context.Constraints, references);
+                const MemberCallSubstitution.CollectionOperationPhase phase = MemberCallSubstitution.CollectionOperationPhase.Source;
+                var typeArguments = MemberCallSubstitution.MapTypeArguments(owner, context.Receiver(operation.Recv.OrDefault()),
+                    context.Constraints, references, phase);
                 var operands = new List<IBirExpression> { operation.Recv.OrDefault()
                     ?? throw new InvalidOperationException("Map member has no receiver") };
                 operands.AddRange(arguments);
-                operands.Add(MemberCallSubstitution.StaticMapPreferenceValue(new TypeNode.Fqn(owner.Name, new[] { key, value }), references,
-                    MemberCallSubstitution.CollectionOperationPhase.Source));
+                operands.Add(MemberCallSubstitution.StaticMapPreferenceValue(owner, references, phase, ordinaryArguments: typeArguments));
                 if (helper == "clrMapPutAll")
                 {
                     var source = MemberCallSubstitution.CollectionMapBound(context.Receiver(arguments[0]), context.Constraints);
                     operands.Add(source == null ? UnknownPreference()
-                        : MemberCallSubstitution.StaticMapPreferenceValue(source, references, MemberCallSubstitution.CollectionOperationPhase.Source));
+                        : MemberCallSubstitution.StaticMapPreferenceValue(source, references, phase));
                 }
                 request = new(HelperOwner, helper, MemberCallSubstitution.MapHelperTypes(helper),
-                    operands.ToArray(), null, [key, value]);
+                    operands.ToArray(), null, typeArguments);
             }
             else
             {

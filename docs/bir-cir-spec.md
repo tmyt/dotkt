@@ -402,6 +402,12 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   binds these operands to its selected references and materializes a fresh occurrence;
   it does not replay the producer's lowering or inspect IL. File transport, in-memory
   spools and private stdlib constructor adapters do not define the published vocabulary.
+- An imported CLR alias in a published body keeps its selected Kotlin classifier and
+  ordinary application arguments. Each argument already uses the representation
+  selected for that position (for example, a list's element). Additional parameters
+  of the SDK's private reference TypeDef are not application arguments. Only a reader
+  of that physical declaration or a call to its selected helper uses the declaration
+  frame. The producer's private frame order and width are not a consumer contract.
 - An inline envelope identifies its declaration and owner, receiver and type frame,
   formals, result, ordered body and lifts. The assembly profile selects the schema;
   the envelope carries no separate version. Formals bind by lexical identity and carry their source type;

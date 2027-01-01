@@ -95,21 +95,24 @@ static partial class MemberCallSubstitution
         return ObjType;
     }
 
-    internal static (TypeNode Key, TypeNode Value) MapTypeArguments(TypeNode.Fqn owner, TypeNode receiver,
-        IReadOnlyDictionary<string, List<TypeNode>> constraints, ReferenceMetadataIndex refs)
+    internal static TypeNode[] MapTypeArguments(TypeNode.Fqn owner, TypeNode receiver,
+        IReadOnlyDictionary<string, List<TypeNode>> constraints, ReferenceMetadataIndex refs, CollectionOperationPhase phase)
     {
-        var (key, value) = OwnerKvArgs(owner);
-        if ((!IsObjType(key) && !IsObjType(value)) || refs == null) return (key, value);
-        if (receiver is TypeNode.Tv variable && constraints?.TryGetValue(variable.Scope + ":" + variable.I, out var bounds) == true)
-            foreach (var bound in bounds)
-            {
-                if (bound is not TypeNode.Fqn { Args: { Length: >= 2 } arguments } named
-                    || !refs.TryResolveClrOwner(named, out _, out var kind) || kind != "interface") continue;
-                if (IsObjType(key) && arguments[0] != null) key = arguments[0];
-                if (IsObjType(value) && arguments[1] != null) value = arguments[1];
-                break;
-            }
-        return (key, value);
+        TypeNode[] OrdinaryArguments(TypeNode.Fqn map) =>
+            CollectionPreferenceArguments(map.Args,
+                phase == CollectionOperationPhase.Physical ? refs?.AliasOwnerFrame(map) : null, phase);
+        var (key, value) = OwnerKvArgs(OrdinaryArguments(owner));
+        // Only a selected map bound supplies erased positions. An unrelated
+        // interface with two type arguments says nothing about this map.
+        if ((IsObjType(key) || IsObjType(value)) && receiver is TypeNode.Tv
+            && CollectionMapBound(receiver, constraints) is { } bound
+            && refs?.TryResolveClrOwner(bound, out _, out var kind) == true && kind == "interface"
+            && OrdinaryArguments(bound) is [var boundKey, var boundValue])
+        {
+            if (IsObjType(key) && boundKey != null) key = boundKey;
+            if (IsObjType(value) && boundValue != null) value = boundValue;
+        }
+        return [key, value];
     }
 
     static bool ContainsCollectionProjection(TypeNode type) => type switch {
@@ -180,7 +183,7 @@ static partial class MemberCallSubstitution
     internal static TypeNode CollectionPreferenceType(TypeNode.Fqn owner, ReferenceMetadataIndex refs, string nativeOwner,
         CollectionOperationPhase phase)
     {
-        var frame = phase == CollectionOperationPhase.Physical ? refs.Vocabulary.NullableFrames.GetOwnerOrDefault(owner) : null;
+        var frame = phase == CollectionOperationPhase.Physical ? refs.AliasOwnerFrame(owner) : null;
         var arguments = CollectionPreferenceArguments(owner.Args, frame, phase);
         if (arguments is not [var element] || HasProjection(element)) return null;
         if (phase == CollectionOperationPhase.Physical)

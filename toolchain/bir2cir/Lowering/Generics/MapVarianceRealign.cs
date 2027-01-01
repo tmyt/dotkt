@@ -94,9 +94,10 @@ static partial class MapVarianceRealign
         return binding;
     }
     static Dictionary<NullableRepresentationFrame.Slot, TypeNode> ArgumentRoles(TypeNode.Fqn owner, TypeNode[] arguments,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> frames)
+        IReadOnlyDictionary<string, NullableRepresentationFrame> frames, ReferenceMetadataIndex refs = null)
     {
-        frames.TryGetOwner(owner, out var frame);
+        var frame = owner.DeclarationAssembly == null ? frames.GetOwnerOrDefault(owner)
+            : refs?.ScopedApplicationFrame(owner, retainPhysicalOrder: true);
         if (frame != null && frame.PhysicalArity != arguments.Length)
             throw new InvalidOperationException("Collection arguments disagree with their declaration-owned frame");
         return arguments.Select((argument, index) => (argument,
