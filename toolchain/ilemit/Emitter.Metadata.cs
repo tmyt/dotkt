@@ -59,13 +59,7 @@ sealed partial class Emitter
                 if (args[index] is not AttributeArgument.BytesValue { TokenKeys: { } keys, TokenOffsets: { } offsets } value)
                     continue;
                 var bytes = LinkTokens(value.Bytes, keys, offsets, rows);
-                if (value.DeflateCodec is { } label && args[index - 1] is AttributeArgument.TextValue codec &&
-                    IrMessagePack.TryDeflate(bytes, label.Length - codec.Value.Length) is { } compressed)
-                {
-                    args[index - 1] = new AttributeArgument.TextValue(label);
-                    bytes = compressed;
-                }
-                args[index] = new AttributeArgument.BytesValue(bytes);
+                args[index] = new AttributeArgument.BytesValue(bytes, FramedDeflate: value.FramedDeflate);
             }
             var resolved = attribute with { Args = args };
             var encoded = BuildAttribute(resolved) ?? throw new InvalidOperationException("Cannot encode a linked custom attribute");
@@ -396,6 +390,12 @@ sealed partial class Emitter
         else throw new ArgumentException("custom attribute string is too long");
     }
 
+    static byte[] FrameBytes(byte[] bytes, bool compress)
+    {
+        var (flag, content) = IrMessagePack.Frame(bytes, compress);
+        return [flag, ..content];
+    }
+
     object ConstArgValue(AttributeArgument value) => value switch
     {
         AttributeArgument.NullValue => null,
@@ -414,6 +414,7 @@ sealed partial class Emitter
         AttributeArgument.Float64Value v => BitConverter.Int64BitsToDouble(v.Bits),
         AttributeArgument.TextValue v => v.Value,
         AttributeArgument.Utf16Value v => new string(v.Units.Select(unit => (char)unit).ToArray()),
+        AttributeArgument.BytesValue { FramedDeflate: { } compress } v => FrameBytes(v.Bytes, compress),
         AttributeArgument.BytesValue v => v.Bytes,
         AttributeArgument.TypeValue v => MapTypeToken(v.Type),
         AttributeArgument.ArrayValue v => v.Elems.Select(ConstArgValue).ToArray(),

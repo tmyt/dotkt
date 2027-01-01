@@ -225,7 +225,7 @@ internal sealed partial class MetadataAttributes
             if (ReadStructuralPayload(owner, TypeMetadataCodec.AttributeName) is not { } payload) return null;
             var definition = _md.GetTypeDefinition(owner);
             var parameters = definition.GetGenericParameters();
-            var facts = TypeMetadataCodec.Decode(payload.Codec, payload.Content, parameters.Count);
+            var facts = TypeMetadataCodec.Decode(payload, parameters.Count);
             if (facts.ManagedReference is { } contract &&
                 ((definition.Attributes & TypeAttributes.Interface) == 0 ||
                  parameters.Any(handle => (_md.GetGenericParameter(handle).Attributes & GenericParameterAttributes.VarianceMask) != 0) ||
@@ -557,7 +557,7 @@ internal sealed partial class MetadataAttributes
                     Bounds: constraints, SuspendResult: logicalResult, Accessor: property);
             }
             if (owner.Kind == HandleKind.FieldDefinition)
-                return MemberMetadataCodec.Decode(payload.Codec, payload.Content, MemberMetadataTarget.Field,
+                return MemberMetadataCodec.Decode(payload, MemberMetadataTarget.Field,
                     firProperty: Module.Fields.GetValueOrDefault(MetadataTokens.GetToken(owner))?.Type,
                     physicalField: () => NativeSignatureReader.DeclarationSlot(_md, owner));
             if (owner.Kind != HandleKind.MethodDefinition)
@@ -569,7 +569,7 @@ internal sealed partial class MetadataAttributes
             if (physicalName == ".cctor") throw new BadImageFormatException("no Kotlin member facts on a type initializer");
             var arity = method.GetGenericParameters().Count;
             var target = physicalName == ".ctor" ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method;
-            var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity, PhysicalMemberFrame(handle),
+            var facts = MemberMetadataCodec.Decode(payload, target, arity, PhysicalMemberFrame(handle),
                 _md.GetGuid(_md.GetModuleDefinition().Mvid), MetadataTokens.GetToken(handle));
             if (facts.Flags.HasFlag(MemberFlags.TargetName))
             {
@@ -693,7 +693,7 @@ internal sealed partial class MetadataAttributes
             var sequence = _md.GetParameter(parameter).SequenceNumber;
             var method = _slotParameterOwners.Value[MetadataTokens.GetRowNumber(parameter)];
             var facts = ReadStructuralPayload(owner, name) is { } payload
-                ? SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataCodec.Target(owner.Kind, sequence),
+                ? SlotMetadataCodec.Decode(payload, SlotMetadataCodec.Target(owner.Kind, sequence),
                     occurrence => occurrence.InFir
                         ? occurrence.In(FirTypes(method)!)
                         : occurrence.In(Member(method)!.Callable!.Signature!),
@@ -730,14 +730,13 @@ internal sealed partial class MetadataAttributes
         return SlotMetadata.FromSource(facts, type, linked ? source?.ContextCount(sequence) ?? 0 : 0);
     }
 
-    private (string Codec, byte[] Content)? ReadStructuralPayload(EntityHandle owner, string name)
+    private byte[]? ReadStructuralPayload(EntityHandle owner, string name)
     {
         var rows = _md.GetCustomAttributes(owner).Select(_md.GetCustomAttribute)
             .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
         if (rows.Length == 0) return null;
         if (rows.Length != 1) throw new InvalidDataException($"duplicate trusted [{name}] carriers");
-        var payload = Decode(name, rows[0].Value);
-        return (payload.StringValue!, payload.BytesValue!);
+        return ReadEnvelope(name, rows[0].Value).Unframe();
     }
 
     private int SourceOwnerArity(TypeDefinitionHandle handle) => _sourceOwnerArities.GetOrAdd(handle, owner =>
@@ -762,28 +761,45 @@ internal sealed partial class MetadataAttributes
     internal TypeNode? KotlinSuspendResult(MethodDefinitionHandle method) =>
         (Member(method)?.SuspendResult as MemberSuspendResult.Literal)?.Type;
 
-    // Assembly alias metadata intentionally permits multiple applications: one exact carrier per declaration.
-    public IReadOnlyList<(string Codec, byte[] Content)> CarrierPayloads(EntityHandle owner, string name)
+    // Keep a Release body compressed in the module index. Only an importer
+    // that needs its logical content should allocate the expanded bytes.
+    internal sealed record CarrierEnvelope(int? ParameterIndex, byte Compression, byte[] Content)
     {
-        var result = new List<(string, byte[])>();
+        internal byte[] Unframe() => BirCarrier.Unframe(Compression, Content);
+    }
+
+    private CarrierEnvelope ReadEnvelope(string name, BlobHandle valueHandle)
+    {
+        var reader = _md.GetBlobReader(valueHandle);
+        if (reader.ReadUInt16() != 1) throw new BadImageFormatException("custom attribute prolog");
+        int? index = name == CompilerCarrierCatalog.Body ? reader.ReadInt32() : null;
+        var count = reader.ReadInt32();
+        if (count < 1 || count > reader.RemainingBytes - 2)
+            throw new BadImageFormatException("carrier");
+        var envelope = new CarrierEnvelope(index, reader.ReadByte(), reader.ReadBytes(count - 1));
+        if (reader.ReadUInt16() != 0 || reader.RemainingBytes != 0)
+            throw new BadImageFormatException("carrier named arguments");
+        return envelope;
+    }
+
+    public IReadOnlyList<byte[]> CarrierPayloads(EntityHandle owner, string name)
+    {
+        var result = new List<byte[]>();
         foreach (var handle in _md.GetCustomAttributes(owner))
         {
             var attribute = _md.GetCustomAttribute(handle);
             if (!IsExactTrustedCarrier(attribute, name)) continue;
-            var decoded = Decode(name, attribute.Value);
-            if (decoded.StringValue is not { } version || decoded.BytesValue is not { } bytes)
-                throw new InvalidDataException($"[{name}] requires (version, byte[]) arguments");
-            result.Add((version, bytes));
+            result.Add(ReadEnvelope(name, attribute.Value).Unframe());
         }
         return result;
     }
 
     // Copy only admitted carrier envelopes while the PE is open. The
     // executable payload is decoded at its existing consumption point.
-    internal IReadOnlyDictionary<(int Token, string Name), Attr> ReadExecutableCarrierTable()
+    internal IReadOnlyDictionary<int, CarrierEnvelope> ReadExecutableCarrierTable()
     {
         ValidateCompilerCarriers();
-        var result = new Dictionary<(int, string), Attr>();
+        var result = new Dictionary<int, CarrierEnvelope>();
         if (!DefinesTrustedCarrier(CompilerCarrierCatalog.Body)) return result;
         foreach (var handle in _md.CustomAttributes)
         {
@@ -791,7 +807,7 @@ internal sealed partial class MetadataAttributes
             var name = CarrierConstructor(row.Constructor)?.Name;
             if (name == CompilerCarrierCatalog.Body)
             {
-                try { result.Add((MetadataTokens.GetToken(row.Parent), name), Decode(name, row.Value)); }
+                try { result.Add(MetadataTokens.GetToken(row.Parent), ReadEnvelope(name, row.Value)); }
                 catch (BadImageFormatException ex)
                 { throw new InvalidDataException($"malformed [{name}] carrier: {ex.Message}", ex); }
             }
@@ -857,18 +873,6 @@ internal sealed partial class MetadataAttributes
             if (reader.ReadUInt16() != 0 || reader.RemainingBytes != 0)
                 throw new BadImageFormatException("ExtensionMarker named arguments");
             return new(name, StringValue: marker);
-        }
-        if (CompilerCarrierCatalog.Find(name) is { CodecSlot: >= 0 } carrier)
-        {
-            int? parameterIndex = carrier.CodecSlot == 1 ? reader.ReadInt32() : null;
-            var version = reader.ReadSerializedString();
-            var count = reader.ReadInt32();
-            if (version is null || count < 0 || count > reader.RemainingBytes - 2)
-                throw new BadImageFormatException("carrier");
-            var bytes = reader.ReadBytes(count);
-            if (reader.ReadUInt16() != 0 || reader.RemainingBytes != 0)
-                throw new BadImageFormatException("carrier named arguments");
-            return new(name, Int32Value: parameterIndex, StringValue: version, BytesValue: bytes);
         }
         return new(name);
     }
@@ -1045,7 +1049,6 @@ internal sealed partial class MetadataAttributes
     internal sealed record Attr(
         string Name,
         byte? ByteValue = null,
-        int? Int32Value = null,
         string? StringValue = null,
         string? StringValue2 = null,
         byte[]? BytesValue = null);

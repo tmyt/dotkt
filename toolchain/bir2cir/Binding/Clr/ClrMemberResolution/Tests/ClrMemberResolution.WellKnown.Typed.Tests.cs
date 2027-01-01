@@ -62,7 +62,7 @@ static partial class ClrMemberResolution
             if (!table.StructurallyEquals(isolated))
                 throw new InvalidOperationException("A physical role table retained its builder's mutable dictionary");
 
-            byte[] Json(BirFileDeclaration file) => BirCarrier.EncodeBody(BirCarrier.JsonV1, file, (writer, value) => value.WriteJson(writer));
+            byte[] Json(BirFileDeclaration file) => BirCarrier.WriteJsonBody(file, (writer, value) => value.WriteJson(writer));
             var json = BirGraphJson.ReadFile(Json(root));
             var binary = BirFileCodec.Decode(BirFileCodec.Encode(root));
             if (!root.StructurallyEquals(json) || !root.StructurallyEquals(binary)

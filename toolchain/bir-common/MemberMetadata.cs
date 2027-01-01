@@ -135,13 +135,13 @@ internal static class MemberMetadataCodec
         return operands.Output.WrittenSpan.ToArray();
     }
 
-    internal static MemberMetadata Decode(string codec, byte[] content, MemberMetadataTarget target, int sourceArity = 0,
+    internal static MemberMetadata Decode(byte[] content, MemberMetadataTarget target, int sourceArity = 0,
         MemberPhysicalFrame? physicalFrame = null, Guid module = default, int token = 0, TypeNode? firProperty = null,
         Func<TypeNode>? physicalField = null)
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.DotKtAbiV1));
+            var reader = new MessagePackReader(content);
             var count = reader.ReadMapHeader();
             if (count < 1 || count > Last + 1) throw new FormatException("invalid field count");
             var seen = 0;
@@ -177,12 +177,12 @@ internal static class MemberMetadataCodec
                     case CompanionExtension: companionExtension = ReadCompanionExtension(ref reader); break;
                     case InnerFactory: innerFactory = MemberInvocationCodec.ReadInner(ref reader, module); break;
                     case FieldSlot:
-                        fieldSlot = SlotMetadataCodec.Decode(BirCarrier.DotKtAbiV1, reader.ReadRaw().ToArray(),
+                        fieldSlot = SlotMetadataCodec.Decode(reader.ReadRaw().ToArray(),
                             SlotMetadataTarget.Field, firProperty == null ? null : _ => firProperty, physicalField);
                         break;
                     case InvocationPlan: invocationPlan = MemberInvocationCodec.ReadPlan(ref reader, module); break;
                     case Callable:
-                        callable = DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1, reader.ReadRaw().ToArray(),
+                        callable = DeclarationIdentityCodec.Decode(reader.ReadRaw().ToArray(),
                             physicalFrame?.MethodArity ?? sourceArity, target == MemberMetadataTarget.Constructor, $"{module:N}:{token:X8}");
                         sourceArity = callable.NullableFrame?.SourceArity ?? sourceArity;
                         break;

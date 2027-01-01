@@ -161,14 +161,7 @@ public static class TypeNodeSelfTest
             != "{\"t\":\"array\",\"elem\":{\"t\":\"fqn\",\"name\":\"System.Int32\"}}")
             throw new Exception("[C# TypeNode] SZ array must serialize without a rank key");
 
-        // Carrier round-trip (bir-json/1: UTF8 <-> JSON).
-        var body = TypeNode.Write(cases[1].node);
-        byte[] enc = BirCarrier.EncodeBody(BirCarrier.JsonV1, body);
-        var dec = BirCarrier.DecodeBody(BirCarrier.JsonV1, enc);
-        if (TypeNode.Read(JsonDocument.Parse(dec.ToJsonString()).RootElement) != cases[1].node)
-            throw new Exception("[C# TypeNode] carrier round-trip mismatch");
-
-        Console.WriteLine($"[C# TypeNode] self-test OK ({n} fixture cases incl. {cirOnly.Length} CIR-only + carrier)");
+        Console.WriteLine($"[C# TypeNode] self-test OK ({n} fixture cases incl. {cirOnly.Length} CIR-only)");
     }
 
     private static void CheckSchemaProperties(IEnumerable<JsonNode> samples)

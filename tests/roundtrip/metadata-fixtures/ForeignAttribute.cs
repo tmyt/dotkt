@@ -27,7 +27,7 @@ md.AddTypeDefinition(TypeAttributes.NotPublic, default, S("<Module>"), default, 
 var fileAttr = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
     S("DotKt.Runtime.CompilerServices"), S("KotlinDotKtAbiAttribute"),
     attributeType, firstField, firstMethod);
-var payloadSignature = Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05);
+var payloadSignature = Sig(0x20, 0x01, 0x01, 0x1d, 0x05);
 md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
     MethodImplAttributes.Runtime, S(".ctor"), payloadSignature, 0, MetadataTokens.ParameterHandle(1));
 // The foreign attribute has the same name and constructor signature as the local compiler carrier.
@@ -46,8 +46,7 @@ md.AddCustomAttribute(MetadataTokens.EntityHandle(TableIndex.Assembly, 1), assem
     Attr(blob => { SerString(blob, "DotKt.Abi"); SerString(blob, "1"); }));
 md.AddCustomAttribute(fileAttr, noArgCtor, Attr(_ => { }));
 md.AddCustomAttribute(interfaceImpl, carrierCtor, Attr(blob => {
-    SerString(blob, "dotkt-abi/1");
-    byte[] payload = [0x81, 7, 0x81, 0xa5, .."owner"u8, 0xb6, .."Fixture.Implementation"u8];
+    byte[] payload = [0, 0x81, 7, 0x81, 0xa5, .."owner"u8, 0xb6, .."Fixture.Implementation"u8];
     blob.WriteInt32(payload.Length);
     blob.WriteBytes(payload);
 }));

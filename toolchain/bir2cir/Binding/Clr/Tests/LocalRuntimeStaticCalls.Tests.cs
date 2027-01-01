@@ -33,19 +33,16 @@ static partial class LocalRuntimeStaticCalls
             throw new InvalidOperationException("Runtime ABI binding did not preserve the authored authority");
 
         var deferred = Call("Runtime", "convert", count, [value], null, new BirLocal { Binding = new BirLocalBinding() });
-        var payload = new BirInlinePayload { V = 1, Fqn = "Inline.call", Owner = "Inline", FileClass = "Inline",
+        var payload = new BirInlinePayload { Fqn = "Inline.call", Owner = "Inline", FileClass = "Inline",
             Recv = "static", Static = true, Ret = count, Params = Array.Empty<BirParameter>(), TypeParams = Array.Empty<BirTypeParameter>(),
             Body = new[] { new BirReturn { Value = deferred } } };
         var outgoing = (BirInlinePayload)payload.DeepClone();
         PublishReferences(outgoing);
-        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
-        {
-            var restored = ExecutableBirCodec.ReadInline(codec, ExecutableBirCodec.EncodeInline(codec, outgoing));
-            if (deferred.RuntimeStaticSlot == null || deferred.MemberRef.IsPresent ||
-                ((BirReturn)restored.Body.Value.Single()).Value.Value is not BirCallStatic {
-                    Target.Kind.Value: "bound", MemberRef.Value.Assembly.Value: "DotKt.Stdlib", LocalMethodDefinitionSlot.IsPresent: false })
-                throw new InvalidOperationException("Published runtime use lost its exact authority or changed the live payload");
-        }
+        var restored = ExecutableBirCodec.ReadInline(ExecutableBirCodec.EncodeInline(outgoing));
+        if (deferred.RuntimeStaticSlot == null || deferred.MemberRef.IsPresent ||
+            ((BirReturn)restored.Body.Value.Single()).Value.Value is not BirCallStatic {
+                Target.Kind.Value: "bound", MemberRef.Value.Assembly.Value: "DotKt.Stdlib", LocalMethodDefinitionSlot.IsPresent: false })
+            throw new InvalidOperationException("Published runtime use lost its exact authority or changed the live payload");
 
         caller.Body = new[] { new BirExpressionStatement { Expr = deferred } };
         using var app = ReferenceMetadataIndex.Build([]);
