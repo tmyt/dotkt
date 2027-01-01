@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Reimported Kotlin DLLs retain the producer's KLIB metadata version.
+  Opt-in requirements and deprecations remain visible across DLLs even
+  when the producer selects an earlier supported Kotlin language version.
+
 - C# can use ordinary bracket syntax for supported public Kotlin member
   `get` and `set` operators. Their original methods and override slots remain
   callable.

@@ -307,7 +307,11 @@ fixed by making the final emitter search harder.
    `2.2.0` through `2.5.0` dialects emitted under the compiler's supported
    stable language settings, before parsing those protobuf values. It emits
    the selected producer value as the projected KLIB's `metadata_version`;
-   experimental dialects are not part of V1. Native projections have no
+   experimental dialects are not part of V1. In every supported source
+   mode the producer writes annotations to the core protobuf fields,
+   where DLL projection also adds CLR binding annotations. Mixing the
+   legacy extension fields with the core fields would hide the former
+   from Kotlin readers. Native projections have no
    producer FIR dialect and use the current projection version. Preserve
    semantic-only declarations and dependencies such as access restrictions
    from non-public annotations. A supported plugin extension indexing producer
