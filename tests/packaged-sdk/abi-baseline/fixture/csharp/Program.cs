@@ -1,5 +1,12 @@
 using System;
+using System.Runtime.InteropServices;
 using abi.baseline;
+
+var record = new LayoutRecord { left = 4, right = 9 };
+if (record.checksum() != 493 ||
+    Marshal.OffsetOf<LayoutRecord>(nameof(LayoutRecord.left)).ToInt32() != 0 ||
+    Marshal.OffsetOf<LayoutRecord>(nameof(LayoutRecord.right)).ToInt32() != 4)
+    throw new InvalidOperationException("LayoutRecord storage contract changed");
 
 Console.WriteLine($"dispatch={MiddleKt.route(new ClrStep(), new ClrCombine(), 4)}");
 Console.WriteLine($"generic={ProducerKt.second<string, int>("discard", 19)}");

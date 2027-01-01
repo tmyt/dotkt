@@ -85,6 +85,14 @@ def check_packages(version, graph, previous):
                         f"-p:BaselineVersion={snapshot.name}"], check=True)
 
 
+def check_layouts(graph, previous, work):
+    project = HERE / "abi-baseline" / "layout" / "CheckLayouts.csproj"
+    output = work.resolve() / "layout-check"
+    subprocess.run(["dotnet", "build", project, "-c", "Release", "--nologo", "-v", "quiet",
+                    "--artifacts-path", work.resolve() / "layout-artifacts", "-o", output], check=True)
+    subprocess.run(["dotnet", output / "CheckLayouts.dll", "--ref", graph, *previous], check=True)
+
+
 def capture(feed, full_version, work):
     version = full_version.partition("+")[0]
     graph = work / "current"
@@ -129,6 +137,7 @@ def main():
         shutil.unpack_archive(capture(args.feed, args.version, args.work), snapshot)
         previous.append(snapshot)
     check_packages(version, graph, previous)
+    check_layouts(graph, previous, args.work)
     if args.release:
         archive = capture(args.feed, args.version, args.work)
         print(f"ABI baseline pin: {json.dumps({version: digest(archive)})}")
