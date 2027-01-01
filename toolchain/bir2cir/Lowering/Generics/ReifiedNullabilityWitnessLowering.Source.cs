@@ -17,7 +17,7 @@ static partial class ReifiedNullabilityWitnessLowering
 
     internal static void Apply(IReadOnlyList<BirFileDeclaration> files, NullableWitnessDemand demand,
         ReferenceMetadataIndex refs, ValueRepresentationLowering values,
-        Action<BirFunctionDeclaration> retireSourceDeclaration, SourceHelperBinder helpers = null,
+        Action<BirFunctionDeclaration> retireSourceDeclaration, Func<TypeNode> runtimeKType, SourceHelperBinder helpers = null,
         ReflectedDeclarationParameters declarationsOfParameters = null)
     {
         var frames = demand.AnalyzeGeneratedFrames(files);
@@ -33,7 +33,7 @@ static partial class ReifiedNullabilityWitnessLowering
 
         // Consumers in every file read the prepared declaration before its owner detaches it.
         for (var index = 0; index < files.Count; index++)
-            ApplyFile(files[index], index, plan, demand, refs, values, helpers, declarationsOfParameters);
+            ApplyFile(files[index], index, plan, demand, refs, values, runtimeKType, helpers, declarationsOfParameters);
 
         foreach (var group in targets.Values.GroupBy<SourceGeneratedTarget, BirGraphValue>(target => target.OwnerRecord, ReferenceEqualityComparer.Instance))
         {
@@ -51,7 +51,7 @@ static partial class ReifiedNullabilityWitnessLowering
     }
 
     static void ApplyFile(BirFileDeclaration file, int fileIndex, SourceGeneratedModule plan, NullableWitnessDemand demand,
-        ReferenceMetadataIndex refs, ValueRepresentationLowering values, SourceHelperBinder helpers,
+        ReferenceMetadataIndex refs, ValueRepresentationLowering values, Func<TypeNode> runtimeKType, SourceHelperBinder helpers,
         ReflectedDeclarationParameters declarationsOfParameters)
     {
         var frames = plan.Frames;
@@ -118,6 +118,11 @@ static partial class ReifiedNullabilityWitnessLowering
                 if (demand.Reflected?.Indices(identity) is { Length: > 0 } reflection)
                     method.ReflectedWitnessIndices = reflection;
             }
+            // A static extension wrapper binds its own CLR arguments. Keep
+            // the selected forwarding call visible to native proof propagation.
+            if (method.ExtensionWrapper.OrDefault() && semantic.Length != 0)
+                witnesses = semantic.ToDictionary(index => index, index => KotlinRuntimeTypeWitness.ClrArgument(
+                    new TypeNode.Tv("method", index), refs, runtimeKType()));
             Body(method.Body, new(witnesses, typeWitnesses, scope with {
                 Method = declarationsOfParameters?.Method(identity), MethodFrame = method.NullableRepresentationFrame.OrDefault() }));
         }

@@ -134,12 +134,14 @@ static partial class CompanionExtensionBinding
         var implementations = new List<BirFunctionDeclaration>();
         var signatures = new List<BirFunctionDeclaration>();
         var properties = new List<BirPropertyDeclaration>();
-        void AddWrapper(BirFunctionDeclaration core, BirFunctionDeclaration signature, string name, string coreName)
+        MethodDefinitionIdentity AddWrapper(BirFunctionDeclaration core, BirFunctionDeclaration signature, string name, string coreName)
         {
-            if (arity == 0) return;
+            if (arity == 0) return null;
             var wrapper = WrapperImplementation(core, name, coreName, containerName, parameters, frame);
             implementations.Add(wrapper);
-            wrappers.Add(new(RuntimeMethodDefinitions.IdentityOf(signature), RuntimeMethodDefinitions.IdentityOf(wrapper), arity));
+            var selected = RuntimeMethodDefinitions.IdentityOf(wrapper);
+            wrappers.Add(new(RuntimeMethodDefinitions.IdentityOf(signature), selected, arity));
+            return selected;
         }
         foreach (var declaration in declarations.Functions)
         {
@@ -150,12 +152,12 @@ static partial class CompanionExtensionBinding
                 AddBinding(bindings, DeclarationKey(functionId), new Binding(coreName, new TypeNode.Fqn(containerName)), semanticOwner, name);
             var signature = Signature(refs, declaration, name, markerAttribute.Apply(markerSimple), specialName: false);
             signatures.Add(signature);
-            if (arity == 0 && declaration.DeclarationId.OrDefault() is { } implementationId)
-                staticMethods.Add(new(implementationId, RuntimeMethodDefinitions.IdentityOf(signature)));
             declaration.Name = coreName;
             RemoveCompanionFacts(declaration);
             implementations.Add(declaration);
-            AddWrapper(declaration, signature, name, coreName);
+            var wrapper = AddWrapper(declaration, signature, name, coreName);
+            if (declaration.DeclarationId.OrDefault() is { } implementationId)
+                staticMethods.Add(new(implementationId, RuntimeMethodDefinitions.IdentityOf(signature), wrapper, arity));
         }
         var partsByAssociation = new Dictionary<string, PropertyParts>(StringComparer.Ordinal);
         foreach (var accessor in declarations.Accessors)

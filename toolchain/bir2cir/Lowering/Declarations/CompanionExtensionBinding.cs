@@ -9,7 +9,8 @@ static partial class CompanionExtensionBinding
 {
     internal sealed record Binding(string PhysicalName, TypeNode.Fqn PhysicalOwner, string ValueType = null,
         string AccessorDeclarationId = null);
-    internal sealed record StaticMethodPair(string ImplementationId, MethodDefinitionIdentity Signature);
+    internal sealed record StaticMethodPair(string ImplementationId, MethodDefinitionIdentity Signature,
+        MethodDefinitionIdentity Wrapper, int ReceiverArity);
     internal sealed record WrapperMethodPair(MethodDefinitionIdentity Signature, MethodDefinitionIdentity Wrapper, int ReceiverArity);
     public sealed class LocalIndex
     {
