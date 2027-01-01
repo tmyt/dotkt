@@ -10,7 +10,14 @@ reference_fields = {
     "lateinitDeclarationId", "sharedCellConstructorId", "unsafeSignatureTargetDeclarationId",
     "unsafeTargetDeclarationId", "classOverrideEventDeclarationId", "eventDeclarationId",
     "eventRaiseDeclarationId", "targetEventDeclarationId", "_capturedGenericTarget",
-    "sourceFieldId", "sharedCellStorageId",
+    "sourceFieldId", "sharedCellStorageId", "eventAdderId", "executableFieldId",
+}
+
+# Native keys are normally portable signatures. A projected Kotlin field or
+# event can instead carry an explicitly selected FieldDef / accessor row.
+native_keys = {
+    "nativeFieldKey", "nativeMethodKey", "addKey", "removeKey", "raiseKey",
+    "inheritedEventAdderKey", "methodKey", "pendingOverrideNativeKey",
 }
 
 
@@ -103,6 +110,8 @@ def outputs(root, definitions):
             lines += [f'                case "k": Seen(ref seen, {one} << {len(fields)}); if (IrMessagePack.ReadString(ref reader) != {json.dumps(tag)}) throw new FormatException(); break;']
         for index, (key, field) in enumerate(fields):
             operand = "ReadDefinition(ref reader)" if key in reference_fields and cs(field) == "string" else read(field)
+            if key in native_keys and cs(field) == "string":
+                operand = "ReadNativeKey(ref reader)"
             value = f"OptionalField<{cs(field)}>.Of({operand})"
             if refkey(field) != "literalValue": value = f"reader.TryReadNil() ? OptionalField<{cs(field)}>.Null : {value}"
             lines += [f"                case {json.dumps(key)}:", f"                    Seen(ref seen, {one} << {index});",
@@ -141,6 +150,8 @@ def outputs(root, definitions):
                       f"            if ({prop}.IsNull) writer.WriteNil();", "            else", "            {"]
             if key in reference_fields and cs(field) == "string":
                 lines += [f"                WriteDefinition(ref writer, {prop}.Value);"]
+            elif key in native_keys and cs(field) == "string":
+                lines += [f"                WriteNativeKey(ref writer, {prop}.Value);"]
             else:
                 lines += write(field, prop + ".Value", indent="                ")
             lines += ["            }", "        }"]

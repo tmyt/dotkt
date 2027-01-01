@@ -29,6 +29,9 @@ sealed partial class CirTypeReferences
         if (value.WellKnownRefs.HasValue)
             foreach (var item0 in value.WellKnownRefs.Value.Values)
                 Visit_memberRef(item0);
+        if (value.DefinitionReferences.HasValue)
+            foreach (var item0 in value.DefinitionReferences.Value)
+                Visit_cirDefinitionReference(item0);
     }
 
     void Visit_cirMethod(CirMethod value)
@@ -143,6 +146,11 @@ sealed partial class CirTypeReferences
         if (value.NamedArgs is { } namedArgs)
             foreach (var item0 in namedArgs)
                 Visit_cirNamedAttributeArgument(item0);
+    }
+
+    void Visit_cirDefinitionReference(CirDefinitionReference value)
+    {
+        Visit_memberRef(value.MemberRef);
     }
 
     void Visit_cirParameter(CirParameter value)
