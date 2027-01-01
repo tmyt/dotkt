@@ -3088,8 +3088,9 @@ untouched.
 
 What this is observable as, beyond the boxing already listed above:
 
-- **A .NET `int?[]` cannot be passed as a Kotlin array.** A call requiring this crossing is rejected:
-  neither `IntArray` nor `Array<Int?>` has the required element representation.
+- **A .NET `int?[]` cannot substitute for a concrete `IntArray`, `Array<Int>` or `Array<Int?>`.**
+  None of those Kotlin declarations has that CLR component. An open CLR entry closed by a C#
+  caller with `T = int?` is different: its `T[]` is exactly `int?[]`.
 - **`Array<Int?>` surfaces to C# as `object[]`, not `int?[]`.** A C# caller passes and receives `object[]`, and each
   element is a boxed `int` or a null.
 - **Elements box on the way in and unbox on the way out.** `a[0] = 5` boxes; `a[0]` reads the box back. This is the
@@ -3097,7 +3098,7 @@ What this is observable as, beyond the boxing already listed above:
 - **`is Array<Int?>` loses precision.** Every `Array<X?>` at a possibly-value `X` has the same runtime type, so a
   runtime test cannot tell `Array<Int?>` from `Array<Boolean?>` — the semantic element comes from the DotKt metadata,
   as it does for every other erased slot.
-- **A generic instantiated at a nullable value type is instantiated at `object`.** `listOf<Int?>(null, 2)` and
+- **Kotlin uses `object` for a nullable value type in these generic slots.** `listOf<Int?>(null, 2)` and
   `arrayOfNulls<Int>(3).copyOf(4)` alike bind their type argument to `object` — for the array because that is the
   only instantiation whose `T[]` parameter the receiver inhabits, and for the collection because that is what
   `List<Int?>` is. The two agree by construction, which is what lets an `Array<T>` extension over an `Array<Int?>`
