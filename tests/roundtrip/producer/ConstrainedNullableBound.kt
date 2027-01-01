@@ -162,6 +162,11 @@ fun <K, A> keepNativeOwner(box: RoundtripDependentNative.Owner<K, A>): Roundtrip
 fun <A, B : A> keepNativeRelation(repeated: RoundtripDependentNative.NullableListSink<A, A>,
                                    related: RoundtripDependentNative.NullableListSink<B, A>)
     where A : PendingItems.Item, A : ResultSource.Mark = related
+fun <A, B : A> relayNativeRelation(value: B): B where A : PendingItems.Item, A : ResultSource.Mark {
+    val related = RoundtripDependentNative.NullableListSink<B, A>()
+    check(keepNativeRelation<A, B>(RoundtripDependentNative.NullableListSink<A, A>(), related) === related)
+    return value
+}
 fun <A> keepMarked(value: A, items: ClrList<A?>?): A where A : PendingItems.Item, A : ResultSource.Mark {
     if (items != null) appendItem<A, A>(value, items)
     return value

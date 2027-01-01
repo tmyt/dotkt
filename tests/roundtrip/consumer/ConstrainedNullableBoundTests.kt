@@ -29,6 +29,7 @@ import roundtrip.constrainedbound.keepMarker
 import roundtrip.constrainedbound.appendMarked
 import roundtrip.constrainedbound.keepNativeOwner
 import roundtrip.constrainedbound.keepNativeRelation
+import roundtrip.constrainedbound.relayNativeRelation
 import RoundtripDependentNative.IMarker
 import GenericValueInterop.GenericFrameApi
 import roundtrip.constrainedbound.CapturedBoundOwner
@@ -81,6 +82,7 @@ import GenericValueInterop.NativeStreamBase
 import GenericValueInterop.SharedNativeStream
 import GenericValueInterop.TwoMarkedTags
 import GenericValueInterop.ForeignFirstChoice
+import GenericValueInterop.ReimplementedChoice
 import GenericValueInterop.ForeignFirstSelector
 import GenericValueInterop.InheritedChoice
 import kotlin.clr.byref
@@ -668,6 +670,12 @@ class ConstrainedNullableBoundTests {
         check(keepNativeOwner<String, NativeChoice<*>>(owner) === owner)
         val relation = RoundtripDependentNative.NullableListSink<ClientItem<*>, ClientItem<*>>()
         check(keepNativeRelation<ClientItem<*>, ClientItem<*>>(relation, relation) === relation)
+        val repeatedExact = RoundtripDependentNative.NullableListSink<Tagged<String>, Tagged<String>>()
+        val relatedExact = RoundtripDependentNative.NullableListSink<ResultItem<String>, Tagged<String>>()
+        check(keepNativeRelation<Tagged<String>, ResultItem<String>>(repeatedExact, relatedExact) === relatedExact)
+        val related = ResultItem("relay")
+        check(relayNativeRelation<Tagged<String>, ResultItem<String>>(related) === related)
+        check(relayNativeRelation<Tagged<*>, ResultItem<*>>(related) === related)
         val writer: MarkedWriter = object : MarkedWriter() {
             override fun <A> append(value: A, items: ClrList<A>): ClrList<A> where A : PendingItems.Item, A : Mark {
                 items.Clear()
@@ -713,6 +721,9 @@ class ConstrainedNullableBoundTests {
         val foreign = ForeignFirstSelector()
         check(methods.fromInterface(foreign, text, number) === text)
         check(methods.fromInterface(ForeignFirstChoice(), text, number) === text)
+        val reimplemented = ReimplementedChoice()
+        check(methods.pick(reimplemented, text, number) === number)
+        check(methods.fromInterface(reimplemented, text, number) === text)
         check(methods.fromInterface(InheritedChoice(), text, number) === number)
         val exactItem = ConcreteMarkedItem()
         check(ForeignFirstSelector.FromExact(foreign, exactItem, ConcreteMarkedItem()) === exactItem)

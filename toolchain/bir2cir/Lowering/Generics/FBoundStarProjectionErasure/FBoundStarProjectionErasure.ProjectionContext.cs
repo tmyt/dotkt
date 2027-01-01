@@ -489,7 +489,8 @@ static partial class FBoundStarProjectionErasure
             if (ConstraintParameters(owner) is not { Length: > 0 } parameters) return null;
             Preparation.Bindings.SourceDefinitions.TryGetValue(owner, out var declaration);
             var layout = ClassApplicationLayout(owner);
-            var frame = ProjectedClassStorageFrame.Plan(parameters, (index, bound) => {
+            (TypeNode.Fqn Type, string Kind) SelectedBound(int index, TypeNode.Fqn bound)
+            {
                 // The local source may say Base<T> even though its emitted constraint is
                 // the Kotlin value interface. Classify the actual physical bound.
                 var type = declaration == null ? bound :
@@ -498,7 +499,8 @@ static partial class FBoundStarProjectionErasure
                 if (IsCarrierOf(bound, type))
                     return (type, "interface");
                 return (type, BoundKind(type));
-            }, splitInterfaceConjunction: index =>
+            }
+            var frame = ProjectedClassStorageFrame.Plan(parameters, SelectedBound, splitInterfaceConjunction: index =>
                 (layout == null || layout.PhysicalSlot(index).Representation == NullableRepresentationFrame.Role.Ordinary) &&
                 parameters[index].Constraints.OrEmpty().All(b => b is TypeNode.Fqn f && BoundKind(f) == "interface"));
             if (frame == null) return null;
@@ -509,9 +511,19 @@ static partial class FBoundStarProjectionErasure
                     Preparation.SourceSupertypes, References);
             if (nativeArguments.Count != 0) frame = frame.WithNativeArguments(s => nativeArguments.Contains(s.OwnerIndex));
             frame = frame.WithDeclaredProofs(Values);
-            frame = frame.WithMaterialReferences(i => Values.NeedsVirtualStorageWitness(parameters[i].Constraints.OrEmpty().OfType<TypeNode.Fqn>())
-                && parameters[i].Constraints.OrEmpty().OfType<TypeNode.Fqn>().All(b =>
-                    References.PhysicalConstraintType(b) is not TypeNode.Fqn { Name: "System.ValueType" or "System.Enum" }));
+            // A method can require a single reference material witness even
+            // when the owner only declares one storage-safe interface. Reserve
+            // it from the owner's selected bounds, before binding any body.
+            var interfaceProofs = frame.Interfaces
+                .Where(slot => parameters[slot.OwnerIndex].Constraints.Value[slot.BoundIndex] is TypeNode.Fqn bound
+                    && Values.IsMethodProofBound(bound) && Values.StorageConstraint(bound) is TypeNode.Fqn storage
+                    && Values.HasOpenStorageInterfaceProof(storage))
+                .Select(slot => slot.OwnerIndex).ToHashSet();
+            frame = frame.WithMaterialReferences(layout, i => interfaceProofs.Contains(i)
+                && parameters[i].Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(bound =>
+                    SelectedBound(i, bound) is ({ } physical, "class")
+                    && References.PhysicalConstraintType(physical) is TypeNode.Fqn selected
+                    && !Values.AdmitsValueArgument(selected)));
             return required.Length == 0 ? frame : frame.ForBase(s => required.Where(r => Supports(s, r.Index, r.Bound))
                 .Select(r => PrimaryConstraint(s, r.Bound)).Distinct().ToArray(),
                 // A location already has an exact CLR pointee. Do not invent a

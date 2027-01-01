@@ -10,10 +10,12 @@ static partial class FBoundStarProjectionErasure
         var definition = context.Definition(owner);
         if (!root.Types.HasValue || root.Types.Value.Any(type => type.Name.OrDefault() == owner.ErasedName)) return;
         var inherited = new List<TypeNode>();
-        AddErasedAncestorSource(definition.Base.OrDefault(), inherited, context, false);
-        foreach (var type in definition.Interfaces.OrEmpty()) AddErasedAncestorSource(type, inherited, context, true);
-        foreach (var (type, isInterface) in context.Demand.BaseContracts[owner.Name])
-            AddErasedAncestorSource(type, inherited, context, isInterface, copiedReferenceInterface: isInterface && type.DeclarationAssembly != null);
+        foreach (var (type, isInterface, copiedReferenceInterface) in CarrierAncestorCandidates(
+            definition.Base.OrDefault(), definition.Interfaces.OrEmpty(), context.Demand.BaseContracts[owner.Name]))
+            if (SelectCarrierAncestor(type, isInterface, copiedReferenceInterface, context.Values,
+                candidate => context.Projection.TryExistentialCarrier(candidate, out var carrier) ? carrier : null)
+                is { } selected && !inherited.Contains(selected.Type))
+                inherited.Add(BirGraphValue.CopyType(selected.Type));
         var locals = context.SourceDefinitions.Keys.ToHashSet(StringComparer.Ordinal);
         string PhysicalKey(TypeNode type) => TypeNode.ToJson(BirTypeLowering.CanonicalPhysicalSlotType(
             BirTypeLowering.LowerPhysicalType(type,
@@ -199,19 +201,28 @@ static partial class FBoundStarProjectionErasure
             definition.Interfaces = definition.Interfaces.OrEmpty().Append(new TypeNode.Fqn(owner.ErasedName)).ToArray();
     }
 
-    static void AddErasedAncestorSource(TypeNode type, List<TypeNode> target, CarrierRealizationContext context, bool concrete,
-        bool copiedReferenceInterface = false)
+    internal static IEnumerable<(TypeNode.Fqn Type, bool IsInterface, bool CopiedReferenceInterface)> CarrierAncestorCandidates(
+        TypeNode baseType, IEnumerable<TypeNode> interfaces,
+        IEnumerable<(TypeNode.Fqn Type, bool IsInterface)> inheritedBaseContracts)
     {
-        if (type is not TypeNode.Fqn named) return;
-        TypeNode.Fqn inherited;
-        if (concrete && !ContainsStarOrTypeVariable(named)) inherited = named;
-        else if (!context.Projection.TryExistentialCarrier(named, out inherited)
-            && !(named.Assembly != null && context.References.TryReferenceExistentialCarrier(named, out inherited))) return;
+        if (baseType is TypeNode.Fqn parent) yield return (parent, false, false);
+        foreach (var face in interfaces.OfType<TypeNode.Fqn>()) yield return (face, true, false);
+        foreach (var (type, isInterface) in inheritedBaseContracts)
+            yield return (type, isInterface, isInterface && type.DeclarationAssembly != null);
+    }
+
+    internal static (TypeNode.Fqn Type, bool Existential)? SelectCarrierAncestor(
+        TypeNode.Fqn type, bool isInterface, bool copiedReferenceInterface, GenericRepresentationPolicy values,
+        Func<TypeNode.Fqn, TypeNode.Fqn> selectCarrier)
+    {
+        var closedInterface = isInterface && !ContainsStarOrTypeVariable(type);
+        var inherited = closedInterface ? type : selectCarrier(type);
+        if (inherited == null) return null;
         // A referenced class already supplies its inaccessible implementation
         // interfaces. The new carrier publishes only the visible contracts, not
         // a copy of those private InterfaceImpl obligations.
-        if (copiedReferenceInterface && !context.Values.CanReferenceStorageProof(inherited)) return;
-        if (!target.Contains(inherited)) target.Add(BirGraphValue.CopyType(inherited));
+        if (copiedReferenceInterface && !values.CanReferenceStorageProof(inherited)) return null;
+        return (inherited, !closedInterface);
     }
 
     static string SourceMethodKey(BirFunctionDeclaration method) => method.Name.OrDefault() is not string name ? null

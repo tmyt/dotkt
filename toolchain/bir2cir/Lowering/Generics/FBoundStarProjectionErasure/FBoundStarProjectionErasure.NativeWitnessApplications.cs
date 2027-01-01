@@ -34,6 +34,37 @@ static partial class FBoundStarProjectionErasure
         return (TypeNode.Fqn)plan.Project(tv => facet(tv));
     }
 
+    // A directly transported dependent native construction can provide
+    // evidence for its own CLR constraint without restricting other uses of
+    // the same Kotlin binders. Read the relation from the selected TypeDef.
+    internal static BirTypeParameter[] SelectedDependentNativeFormals(TypeNode.Fqn application, ReferenceMetadataIndex refs,
+        bool requireDistinct = true)
+    {
+        if (application.DeclarationAssembly == null ||
+            refs.ResolveForeignProjectionType(application) is not { IsGenericTypeDefinition: true } definition) return null;
+        var rows = definition.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray();
+        // This group transports sibling witnesses, not additional nominal,
+        // special or nested CLR constraints.
+        if (rows.Any(row => row.SpecialConstraints.OrEmpty().Length != 0 ||
+            row.Constraints.OrEmpty().Any(bound => bound is not TypeNode.Tv { Scope: "type" }))) return null;
+        if (requireDistinct ? RelatedNativeBinders(application, rows).Count == 0 :
+            !rows.Any(row => row.Constraints.OrEmpty().Length != 0)) return null;
+        return rows;
+    }
+
+    internal static HashSet<int> RelatedNativeBinders(TypeNode.Fqn application, BirTypeParameter[] rows)
+    {
+        var result = new HashSet<int>();
+        for (var i = 0; i < rows.Length; i++)
+        {
+            if (application.Args[i] is not TypeNode.Tv { Scope: "method" } lower) continue;
+            foreach (var bound in rows[i].Constraints.OrEmpty().OfType<TypeNode.Tv>())
+                if (application.Args[bound.I] is TypeNode.Tv { Scope: "method" } upper && lower.I != upper.I)
+                { result.Add(lower.I); result.Add(upper.I); }
+        }
+        return result;
+    }
+
     // One native use can couple occurrences of a source variable while a
     // different argument or interface still uses its independent witness.
     sealed class NativeWitnessApplication

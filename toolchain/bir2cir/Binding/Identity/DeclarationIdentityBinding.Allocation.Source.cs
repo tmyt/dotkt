@@ -317,6 +317,30 @@ static partial class DeclarationIdentityBinding
                 if (inherited != null && inherited != NameOf(d)) Displace(d.Id, inherited);
             }
             var occupied = rows.Select(d => (Name: NameOf(d), d.Sig)).ToHashSet();
+            // The projected entry and its CLR customization point are born
+            // after physical binding. Reserve their stems here, while a
+            // private declaration and all its uses can still move by ID.
+            var roles = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var row in rows.Where(d => !d.Private && d.MethodArity > 0))
+            {
+                roles.Add(ProjectedCallableEntries.ProjectedName(NameOf(row)));
+                if (row.Method.SourceCallableVirtual) roles.Add(ProjectedCallableEntries.MaterialCoreName(NameOf(row)));
+            }
+            void Move(NameAllocationRow move)
+            {
+                var source = SourceOf(move);
+                var stem = source.Accessor != null
+                    ? "prop_" + source.Accessor + "<" + source.Property + ">"
+                    : "fun<" + move.Name + ">" + StableSuffix(AllocationIdentity(move.Id));
+                var name = stem;
+                for (var n = 1; !occupied.Add((name, move.Sig)); n++) name = stem + "$" + n;
+                Displace(move.Id, name);
+                carrierIds.Add(move.Id);
+            }
+            foreach (var row in rows)
+                if (row.Private && row.Id != null && !row.Generated && row.ExplicitName == null &&
+                    !row.HasBaseSlot && !row.HasInterfaceSlot && !baseBound.Contains(row.Id) &&
+                    roles.Contains(NameOf(row))) Move(row);
             foreach (var group in rows.GroupBy(d => (Name: NameOf(d), d.Sig)).Where(g => g.Skip(1).Any())
                          .OrderBy(g => g.Key.Name, StringComparer.Ordinal).ThenBy(g => g.Key.Sig, StringComparer.Ordinal))
             {
@@ -332,14 +356,7 @@ static partial class DeclarationIdentityBinding
                 foreach (var move in ordered.Skip(1))
                 {
                     if (Priority(move) == 2) continue;
-                    var source = SourceOf(move);
-                    var stem = source.Accessor != null
-                        ? "prop_" + source.Accessor + "<" + source.Property + ">"
-                        : "fun<" + move.Name + ">" + StableSuffix(AllocationIdentity(move.Id));
-                    var name = stem;
-                    for (var n = 1; !occupied.Add((name, move.Sig)); n++) name = stem + "$" + n;
-                    Displace(move.Id, name);
-                    carrierIds.Add(move.Id);
+                    Move(move);
                 }
             }
             visiting.Remove(owner);

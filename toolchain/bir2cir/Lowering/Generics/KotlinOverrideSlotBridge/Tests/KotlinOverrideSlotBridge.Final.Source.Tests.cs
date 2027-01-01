@@ -263,6 +263,37 @@ static partial class KotlinOverrideSlotBridge
                 "owning nominal-signature repair lost selected MethodImpl or exact retirement");
         }
 
+        foreach (var (baseParameter, faceParameter, inheritsClassSlot) in new[] {
+            (obj, text, false), (obj, obj, false), (text, obj, true),
+        })
+        {
+            var baseMethod = Method("accept", "class-slot", boolean, baseParameter);
+            var faceMethod = Method("accept", "face-slot", boolean, faceParameter);
+            baseMethod.Abstract = faceMethod.Abstract = true;
+            baseMethod.Body = faceMethod.Body = default;
+            var parent = new BirClassDefinition { Name = "Parent", Kind = "class", Abstract = true, Methods = new[] { baseMethod } };
+            var face = new BirInterfaceDefinition { Name = "Face", Kind = "interface", Methods = new[] { faceMethod } };
+            var body = Method("accept", "continuing-body", boolean, text);
+            body.Override = true;
+            var edges = new[] { Edge("Parent", "accept", "class-slot"), Edge("Face", "accept", "face-slot") };
+            body.Overrides = edges;
+            var owner = new BirClassDefinition { Name = "Child", Kind = "class", Base = new TypeNode.Fqn("Parent"),
+                Interfaces = new TypeNode[] { new TypeNode.Fqn("Face") }, Methods = new[] { body } };
+            Apply([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { parent, face, owner } }]);
+            Require(body.Virtual.Value && body.Override.OrDefault() == inheritsClassSlot
+                && body.Overrides.OrEmpty().SequenceEqual(edges) && body.ClrBaseImpls.OrEmpty().Length == 0,
+                "implicit class reuse followed the source override or an interface slot instead of physical class ownership");
+            if (!inheritsClassSlot)
+                Require(owner.Methods.OrEmpty().Where(method => !ReferenceEquals(method, body))
+                    .SelectMany(method => method.ClrBaseImpls.OrEmpty()).Single().LocalOverrideTarget == "class-slot",
+                    "adapted body lost its separate selected class implementation");
+            else
+                Require(body.LocalMethodDefinition?.ImplicitDispatchSlots?.Any(edge => !edge.IsInterface) == true
+                    && owner.Methods.OrEmpty().Where(method => !ReferenceEquals(method, body))
+                        .SelectMany(method => method.ClrInterfaceImpls.OrEmpty()).Single().LocalOverrideTarget == "face-slot",
+                    "interface adaptation displaced a still-exact implicit class override");
+        }
+
         {
             var owner = references.PlatformTypeNode("System.Exception");
             var method = references.ResolveNetType(owner).GetProperty("Message")!.GetMethod!;

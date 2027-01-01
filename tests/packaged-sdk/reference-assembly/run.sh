@@ -282,7 +282,29 @@ interface Sink<in T> {
 }
 interface Left
 interface Right
-open class Material
+interface MaterialMarker
+open class Material : MaterialMarker
+interface MaterialCounter {
+    fun <T : Material> count(): Int
+    fun <T : Material> handle(value: T)
+    fun <T : Material> mix(value: T, increment: Int): T
+}
+fun applyCounter(counter: MaterialCounter) = counter.count<Material>()
+fun applyMaterialSlots(counter: MaterialCounter, value: Material): Boolean {
+    counter.handle(value)
+    return counter.mix(value, 3) === value
+}
+abstract class AbstractCounter { abstract fun <T : Material> count(): Int }
+open class OpenCounter : MaterialCounter {
+    var visits = 0
+        private set
+    override fun <T : Material> count(): Int = 41
+    override fun <T : Material> handle(value: T) { visits++ }
+    override fun <T : Material> mix(value: T, increment: Int): T {
+        visits += increment
+        return value
+    }
+}
 fun <T : Material> nativeQueue(values: System.Collections.Generic.Queue<T>): System.Collections.Generic.Queue<T> = values
 inline fun <reified T : Material> reifiedNativeQueue(values: System.Collections.Generic.Queue<T>): System.Collections.Generic.Queue<T> {
     check(T::class == values.Peek()::class)
@@ -294,6 +316,12 @@ class FixedBuilder : Builder<Material> {
     override fun <T : Material> build(): Any = System.Collections.Generic.Queue<T>()
 }
 interface InterfaceMaterial
+interface InterfaceCounter {
+    fun <T : InterfaceMaterial> count(): Int
+    fun <T : InterfaceMaterial> echo(value: T): T
+}
+fun applyInterfaceCounter(counter: InterfaceCounter) = counter.count<InterfaceMaterial>()
+fun applyInterfaceEcho(counter: InterfaceCounter, value: InterfaceMaterial): InterfaceMaterial = counter.echo(value)
 open class InterfaceBase : InterfaceMaterial
 class InterfaceWidget<V> : InterfaceBase()
 interface InterfaceBuilder<K : InterfaceMaterial> { fun <T : K> build(): Any }
@@ -415,6 +443,20 @@ class KotlinDirectEcho<X> : Echo {
     }
 }
 
+class KotlinAbstractCounter<X> : refprobe.AbstractCounter() {
+    override fun <T : refprobe.Material> count(): Int = 47
+}
+
+class KotlinOpenCounter<X> : refprobe.OpenCounter() {
+    override fun <T : refprobe.Material> count(): Int = 48
+    override fun <T : refprobe.Material> mix(value: T, increment: Int): T = super.mix(value, increment + 5)
+}
+
+class KotlinInterfaceCounter : refprobe.InterfaceCounter {
+    override fun <T : refprobe.InterfaceMaterial> count(): Int = 49
+    override fun <T : refprobe.InterfaceMaterial> echo(value: T): T = value
+}
+
 @Suppress("UNCHECKED_CAST")
 private fun <E> checkErasedBox(values: Array<Any?>) {
     // E=String does not turn the original Object[] into a String[].
@@ -455,8 +497,10 @@ fun main() {
     check(factory.make<Joint>() == "fixed")
     // A relay with no value operand keeps its exact invariant material type
     // when the implementation changes from forwarding to construction.
-    val builder: refprobe.Builder<refprobe.Material> = refprobe.FixedBuilder()
+    val fixedBuilder = refprobe.FixedBuilder()
+    val builder: refprobe.Builder<refprobe.Material> = fixedBuilder
     val direct = builder.build<refprobe.Widget<*>>() as System.Object
+    check((fixedBuilder.build<refprobe.Widget<*>>() as System.Object).GetType() == direct.GetType())
     val through = refprobe.relay<refprobe.Widget<*>>(builder) as System.Object
     check(through.GetType() == direct.GetType())
     val interfaceBuilder: refprobe.InterfaceBuilder<refprobe.InterfaceMaterial> = refprobe.FixedInterfaceBuilder()
@@ -464,6 +508,11 @@ fun main() {
     val interfaceThrough = refprobe.relayInterface<refprobe.InterfaceWidget<*>>(interfaceBuilder) as System.Object
     val expected = System.Collections.Generic.Queue<refprobe.InterfaceWidget<*>>() as System.Object
     check(interfaceThrough.GetType() == interfaceDirect.GetType() && interfaceDirect.GetType() == expected.GetType())
+    val abstractCounter: refprobe.AbstractCounter = KotlinAbstractCounter<String>()
+    val openCounter: refprobe.OpenCounter = KotlinOpenCounter<String>()
+    check(abstractCounter.count<refprobe.Material>() == 47 && openCounter.count<refprobe.Material>() == 48)
+    check(refprobe.applyMaterialSlots(openCounter, refprobe.Material()) && openCounter.visits == 9)
+    check(refprobe.applyInterfaceCounter(KotlinInterfaceCounter()) == 49)
     check(result() == 42)
     val tagged: Tagged = Direct()
     val cell = Cell<String>(7)
@@ -581,11 +630,32 @@ Func<InterfaceBuilder<InterfaceMaterial>, object> relayInterface = DefaultsKt.re
 Func<int> countMaterial = DefaultsKt.countMaterial<NativeMaterial>;
 if (relay(new FixedBuilder()).GetType() != typeof(Queue<NativeMaterial>) ||
     relayInterface(new FixedInterfaceBuilder()).GetType() != typeof(Queue<NativeMaterial>) ||
-    countMaterial() != 42)
+    countMaterial() != 42 || ApiKt.applyCounter(new ExternalCounter()) != 43)
     throw new Exception("An ordinary CLR generic call lost its type argument or exact nominal input.");
 CheckOrdinaryEntry(relay, typeof(Material), typeof(Builder<Material>));
 CheckOrdinaryEntry(relayInterface, typeof(InterfaceMaterial), typeof(InterfaceBuilder<InterfaceMaterial>));
 CheckOrdinaryEntry(countMaterial, typeof(Material));
+var externalInterfaceCounter = new ExternalInterfaceCounter();
+InterfaceCounter kotlinInterfaceCounter = new KotlinInterfaceCounter();
+if (ApiKt.applyInterfaceCounter(externalInterfaceCounter) != 44 || ((InterfaceCounter)externalInterfaceCounter).count<ValueMaterial>() != 45 ||
+    ApiKt.applyInterfaceCounter(kotlinInterfaceCounter) != 49 || kotlinInterfaceCounter.count<ValueMaterial>() != 49)
+    throw new Exception("An interface-bound virtual method must accept an ordinary CLR implementation and dispatch both ways.");
+var valueMaterial = new ValueMaterial(42);
+if (((InterfaceCounter)externalInterfaceCounter).echo(valueMaterial) != valueMaterial ||
+    !Equals(ApiKt.applyInterfaceEcho(externalInterfaceCounter, valueMaterial), valueMaterial) || externalInterfaceCounter.Echoes != 3 ||
+    kotlinInterfaceCounter.echo(valueMaterial) != valueMaterial)
+    throw new Exception("An interface-bound ordinary override must receive and return the CLR value argument.");
+AbstractCounter abstractCounter = new KotlinAbstractCounter<string>();
+OpenCounter openCounter = new KotlinOpenCounter<string>();
+if (abstractCounter.count<Material>() != 47 || openCounter.count<Material>() != 48)
+    throw new Exception("A generic owner must implement inherited ordinary CLR virtual slots.");
+var externalCounter = new ExternalCounter();
+var material = new Material();
+MaterialCounter viaInterface = openCounter;
+viaInterface.handle(material);
+if (!ReferenceEquals(openCounter.mix(material, 2), material) || openCounter.visits != 8 ||
+    !ApiKt.applyMaterialSlots(externalCounter, material) || externalCounter.Visits != 4)
+    throw new Exception("The material virtual must preserve void and mixed scalar signatures across CLR and Kotlin slots.");
 
 var nativeQueue = new Queue<NativeMaterial>();
 nativeQueue.Enqueue(new NativeMaterial());
@@ -975,6 +1045,31 @@ static (string Type, string Attribute, string Blob)[] Placement(MetadataReader r
 }
 
 sealed class NativeMaterial : Material, InterfaceMaterial { }
+#nullable enable
+sealed class ExternalCounter : MaterialCounter
+{
+    public int count<T>() where T : Material => typeof(T) == typeof(Material) ? 43 : 0;
+    public int Visits { get; private set; }
+    public void handleCore<T>(T value, Action<T>? implementation) where T : class => Visits++;
+    public T mixCore<T>(T value, int increment, Func<T, int, T>? implementation) where T : class
+    {
+        Visits += increment;
+        return value;
+    }
+}
+
+readonly record struct ValueMaterial(int Value) : InterfaceMaterial;
+sealed class ExternalInterfaceCounter : InterfaceCounter
+{
+    public int count<T>() where T : InterfaceMaterial => typeof(T) == typeof(ValueMaterial) ? 45 : 44;
+    public int Echoes { get; private set; }
+    public T echo<T>(T value) where T : InterfaceMaterial
+    {
+        Echoes += typeof(T).IsValueType ? 2 : 1;
+        return value;
+    }
+}
+#nullable restore
 
 sealed class ClrEcho : Echo {
     public int Calls { get; private set; }
@@ -1039,6 +1134,9 @@ EOF
 # ordinary private members named Item and get_Item with an indexer's signature.
 sed -i '/^open class MemberIndex : MemberRead {$/a\    private val Item = 1\n    private fun get_Item(key: String): Int = key.length * Item\n    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70' "$lib/Api.kt"
 sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key: String): Int = get_Item(key)/' "$lib/Api.kt"
+# A private sibling with a different signature must not rename the projected
+# virtual entry selected by the old Kotlin client's FixedBuilder call.
+sed -i '/^class FixedBuilder : Builder<Material> {$/a\    private fun <A, B, C> buildProjected(): Any = 73' "$lib/Api.kt"
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
@@ -1062,6 +1160,7 @@ sed -i '/Comparable<String>> label/{h;d;}; /Comparable<Int>> label/G' "$lib/Api.
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; /^    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"
+sed -i '/^    private fun <A, B, C> buildProjected(): Any = 73$/d' "$lib/Api.kt"
 # Let the same C# client distinguish the two wide callback bodies after the swap.
 sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
@@ -1090,6 +1189,14 @@ dotnet msbuild "$fixture/CheckCompatibility.proj" -nologo -t:CheckCompatibility 
     "-p:ProducerReferencesFile=$obj/backend-compile-refs.txt" \
     "-p:ProducerReferenceAssembly=$ref" "-p:ProducerImplementationAssembly=$impl" \
     "-p:ProducerReplacementAssembly=$ws/replacement.dll" 2>&1 | tee "$ws/api-compat.log"
+# The inspector is a build-time tool, not a consumer of the isolated SDK feed.
+inspector="${METADATA_INSPECTOR_DLL:-}"
+if [[ -z "$inspector" ]]; then
+    build metadata-inspector "$fixture/../../roundtrip/metadata-inspector/CompanionMetadataInspector.csproj" \
+        --artifacts-path "$ws/inspector-build" -o "$ws/inspector-bin" "-p:RestorePackagesPath=$ws/inspector-packages"
+    inspector="$ws/inspector-bin/CompanionMetadataInspector.dll"
+fi
+dotnet "$inspector" --compare-invocation-plans "$impl" "$ws/replacement.dll" 2>&1 | tee "$ws/invocation-plans.log"
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/dotkt-reference-klibs.rsp"
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/backend-compile-refs.txt"
 consumer_obj="$ws/kotlin/obj/Debug/net10.0"
