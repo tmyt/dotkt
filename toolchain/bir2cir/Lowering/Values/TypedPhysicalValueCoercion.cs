@@ -373,11 +373,28 @@ static partial class TypedPhysicalValueCoercion
         if (target is TypeNode.ByRef or TypeNode.Mod && SignatureValueTypes.Of(target) is TypeNode.ByRef to)
         {
             var location = value is BirByRefOf address ? address.Inner.OrDefault() : value;
+            var physical = ExprType(Graph(location), scope, index);
             if (location is BirLocal or BirFieldGet or BirStaticFieldGet or BirByRefLoad
-                && ExprType(Graph(location), scope, index) is { } storage)
-                CheckNullableLocation(storage is TypeNode.ByRef pointer ? pointer.Of : storage, to.Of);
-            if (scope.ProjectedCallable && ManagedAddress(location, scope, index) is { Of: TypeNode.Tv } from && from.Of != to.Of)
+                && physical != null)
+                CheckNullableLocation(physical is TypeNode.ByRef pointer ? pointer.Of : physical, to.Of);
+            var managed = ManagedAddress(location, scope, index);
+            if (scope.ProjectedCallable && managed is { Of: TypeNode.Tv } from && from.Of != to.Of)
                 return CheckedAddressView(value, from, to, index);
+            if (managed == null && physical != null && physical is not TypeNode.ByRef
+                && !CallEvalLowering.IsLvalueFormer(Graph(location)) && !TransfersControl(Graph(location)))
+            {
+                // A computation has no location to preserve. Convert its
+                // value before taking the address of the exact physical slot.
+                var pointee = SignatureValueTypes.Of(to.Of);
+                var temporary = new BirVariable { Type = pointee, Init = Field(CoerceExpression(location,
+                    pointee, scope, index, nativeExport: nativeExport, preserveFunctionCarrier: preserveFunctionCarrier)) };
+                // The block yields an already computed managed address, not
+                // an address-of instruction for the consuming location.
+                var addressSlot = new BirVariable { Type = to,
+                    Init = new BirByRefOf { Inner = new BirLocal { Binding = temporary.Binding, Sty = pointee } } };
+                return new BirValueBlock { Type = to, Stmts = new IBirStatement[] { temporary, addressSlot },
+                    Result = new BirLocal { Binding = addressSlot.Binding, Sty = to } };
+            }
         }
         // A nominal function's ordinary callable view and the selected CLR
         // parameter can be different constructed delegates, not merely different names.
@@ -935,9 +952,9 @@ static partial class TypedPhysicalValueCoercion
                 if (constrained.Recv.HasValue) constrained.Recv = Field(CoerceExpression(constrained.Recv.Value, referenceOwner, scope, index));
             }
         }
-        if (!index.ReferenceBuild && node is BirVariable variable && variable._callEvalTemporary.IsPresent)
+        if (!index.ReferenceBuild && node is BirVariable variable && variable.BoundValue.IsPresent)
         {
-            variable._callEvalTemporary = default;
+            variable.BoundValue = default;
             if (!index.ReferenceBuild && variable.Type.OrDefault() is TypeNode.Fqn { Args: null, Name: "object" or "System.Object" })
             {
                 var constructed = variable.Binding.HasValue && scope.TemporaryLocals.TryGetValue(variable.Binding.Value, out var known)
@@ -1127,7 +1144,8 @@ static partial class TypedPhysicalValueCoercion
             return new BirLocal { Binding = slot.Binding, Sty = type };
         }
         BirLocal Address(IBirExpression value, TypeNode.ByRef pointer) =>
-            Retain(value is BirByRefOf ? value : new BirByRefOf { Inner = Field(value) }, pointer);
+            Retain(value is BirByRefOf || ExprType(Graph(value), scope, index) is TypeNode.ByRef
+                ? value : new BirByRefOf { Inner = Field(value) }, pointer);
         // Only reference instantiations can hold an array. Read their reference
         // slot without a box instruction: even unreachable box !T is invalid
         // for a ref-like T under the unoptimized CLR JIT.
@@ -1383,11 +1401,11 @@ static partial class TypedPhysicalValueCoercion
     {
         if (node == null || node is BirFunctionDeclaration or BirConstructor or BirClosureDefinition) return false;
         var changed = false;
-        if (node is BirSetField { _callEvalTemporary.HasValue: true } field && field._callEvalTemporary.Value
+        if (node is BirSetField { BoundValue.HasValue: true } field && field.BoundValue.Value
             && TemporaryFieldKey(field) is { } key && !fields.ContainsKey(key)
             && ConstructedReferenceType(Graph(field.Value.OrDefault()), fields, locals) is { } type)
         { fields[key] = type; changed = true; }
-        if (node is BirVariable { _callEvalTemporary.HasValue: true, Binding.HasValue: true } variable && variable._callEvalTemporary.Value
+        if (node is BirVariable { BoundValue.HasValue: true, Binding.HasValue: true } variable && variable.BoundValue.Value
             && !locals.ContainsKey(variable.Binding.Value)
             && ConstructedReferenceType(Graph(variable.Init.OrDefault()), fields, locals) is { } localType)
         { locals[variable.Binding.Value] = localType; changed = true; }

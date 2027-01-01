@@ -792,7 +792,8 @@ forwards to the selected Kotlin definition and supplies evidence for **all**
 of its reified parameters, including those ignored by the current body.
 The wrapper is not a second Kotlin overload. An unchanged constructed or
 delegate parameter can also pass through the wrapper when no representation
-slots need rebasing. This does not itself make an erased delegate typed.
+slots need rebasing. Concrete callbacks on a reified entry use the same
+typed delegate adapters as ordinary callback parameters and results.
 An extension group's signature tracks the selected executable entry,
 including its actual constraints; the group has no body from which to
 derive witness demand.
@@ -805,6 +806,10 @@ are invariant. Do not infer Kotlin collection mutability, projections or
 compiler-owned type arguments from a CLR construction. Kotlin calls continue
 to use the original evidence even when a CLR entry also exists.
 
+The CLR reified convention
+keeps the supplied CLR type argument even at a definitely-not-null use.
+The use constrains the value; it does not introduce a second CLR type parameter.
+
 ### Inline calls across modules
 
 The Kotlin `inline` modifier belongs to the linked FIR declaration. It allows
@@ -812,12 +817,29 @@ the consumer frontend to check the call, including whether a lambda may return
 from its enclosing function. It does not supply executable code.
 
 When a call needs a splice, `kotc` projects the call and its lambda to BIR.
-The producer's `bir2cir` has preserved the pre-lowering body and the selected
+The producer's `bir2cir` has preserved the expanded Kotlin body and the selected
 transitive lifts it depends on in the method's `KotlinBody` payload (index
 `-1`). The consumer's `bir2cir` reads that payload from the selected method,
 instantiates fresh local and control-flow identities, and binds parameters
 to the call's evaluated arguments. A non-local return in the spliced lambda
 targets the caller. `ilemit` only emits the resulting CIR.
+
+A separately callable entry and an expansion have different lifetimes.
+The entry reserves the non-null argument and selected array component for
+each published reified parameter independently of body demand. It can
+dispatch to a private implementation with extra storage arguments. The
+inline payload stays on the selected entry and contains the implementation
+body itself, never a call into that private dispatch chain. When the body
+uses a separate generic frame, its `expansionFrame` binds operands for the
+splice only. Replacing the body may change that frame without changing any
+existing MethodSpec or redirecting an already inlined call.
+
+The local index used for splicing snapshots definitions before expansion.
+Publication snapshots the result **after** nested splices, including their
+transitive lifts. If B inlines A, a later consumer of B expands the version
+of A that B compiled against. It never applies the argument positions of
+that version to a replacement A's private expansion frame. Ordinary calls
+that remain in the body still refer to their selected public entries.
 
 See [carrier envelopes](bir-cir-spec.md#carrier-envelopes) for the payload
 and [inline calls](dotkt-semantics.md#3-inline-calls-and-non-local-returns)

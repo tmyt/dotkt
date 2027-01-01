@@ -213,7 +213,7 @@ static partial class MemberCallSubstitution
             var propertyResult = TransformCall(property, refs, context);
             Require(propertyResult is BirValueBlock block
                 && block.Stmts.Value.Single() is BirVariable {
-                    Init.Value: BirCallStatic { Method.Value: "CompanionOnce" } saved, _callEvalTemporary.Value: true }
+                    Init.Value: BirCallStatic { Method.Value: "CompanionOnce" } saved, BoundValue.Value: true }
                 && !ReferenceEquals(saved, receiver)
                 && block.Result.Value is BirPropertyGet { Name.Value: "PI", Static.Value: true, Ret.Value: TypeNode.Fqn { Name: "kotlin.Double" } },
                 "mapping a companion must preserve its unread receiver before the native property read");

@@ -2380,7 +2380,7 @@ private fun BirEmitter.addressExpression(arg: IrExpression, pointee: IrType?): B
 		if (!incompatibleNullability && (declared == requested || irBuiltIns?.let(::IrTypeSystemContextImpl)?.let { context ->
 				declared.isSubtypeOf(requested, context) && requested.isSubtypeOf(declared, context)
 			} == true)) {
-			val location = if (storage is IrGetValue) localAddress(storage) else expr(storage)
+			val location = if (storage is IrGetValue) localAddress(storage) else expression(storage, address = true)
 			return if (checkLayout) BirByRefLoad(elem = birType(pointee), ptr = BirByRefOf(inner = location))
 				else location
 		}
@@ -2392,7 +2392,7 @@ private fun BirEmitter.addressExpression(arg: IrExpression, pointee: IrType?): B
 				"request its declared type or use a separate local of the required type", locationOf(arg))
 		return kotc.bir.BirUnsupportedExpression("incompatible byref location")
 	}
-	return byrefBackingField(arg) ?: expr(arg)
+	return byrefBackingField(arg) ?: expression(arg, address = true)
 }
 
 /** A stdlib byref parameter marked `@kotlin.clr.ClrRefArgument`: its argument is passed BY REFERENCE to the bound

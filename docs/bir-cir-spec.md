@@ -394,8 +394,10 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   A projected method plan's facet bounds are physical constraints: there an application module marks
   every TypeDef it emits, synthesized star-projection carriers included, with the same flag.
 - Public inline and default bodies use the closed [KotlinBody V1](kotlin-body-v1.json)
-  vocabulary. The compiler captures selected operations after module-wide representation
-  and default preparation, before per-file expansion. It publishes that snapshot after
+  vocabulary. The compiler captures local definitions after module-wide representation
+  and default preparation. The exported inline body includes nested splices performed
+  in the producer, not positional arguments into another version's expansion frame.
+  It publishes that snapshot after
   binding classifier scopes and definition operands to the output image. An importer
   binds these operands to its selected references and materializes a fresh occurrence;
   it does not replay the producer's lowering or inspect IL. File transport, in-memory
@@ -414,7 +416,11 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   (`defaultBir`), not another encoded attribute. A top-level parameter's default still
   uses its own attribute index. An inline body and its defaults retain evaluation order,
   shared captures, control targets and non-local returns; local identities are scoped to
-  their owning graph. Evaluation-plan bindings and their reads use graph-relative
+  their owning graph. A variable with `boundValue` binds its initializer once: it
+  retains the identity of that value and cannot later be assigned a wider value.
+  An expanded array initializer can use a structured `while` with a condition and
+  body; CLR loop numbers and transfer instructions do not belong to this contract.
+  Evaluation-plan bindings and their reads use graph-relative
   decimal ordinals on the wire, not the producer's allocation counter. Lift membership
   is explicit; the producer's eligibility flag and closure placement are not published.
   Retain the pre-erasure types, bounds and representation frame needed to instantiate

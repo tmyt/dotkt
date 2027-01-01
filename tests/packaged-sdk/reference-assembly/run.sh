@@ -87,6 +87,8 @@ class CallbackOwner {
 }
 
 inline fun <reified T> matches(value: Any?): Boolean = value is T
+inline fun <reified T : System.IO.Stream> matchesStream(value: Any?): Boolean = value is T
+inline fun <reified T : System.IO.Stream> deferredStreamTest(value: Any?): () -> Boolean = { matchesStream<T>(value) }
 inline fun <reified T : Number> numeric(value: T): T = value
 inline fun <reified E : Enum<E>> parse(name: String): E = enumValueOf<E>(name)
 class ReifiedHost {
@@ -354,7 +356,38 @@ fun replaceCell(cell: kotlin.clr.ClrRef<Cell<*>>, replacement: Cell<*>): Cell<*>
 interface Slot<T> { var <R> Cell<R>.item: T }
 interface IntSlot : Slot<Int> { abstract override var <R> Cell<R>.item: Int }
 interface Tagged : IntSlot
+// A nested Kotlin application carries an element argument inside a
+// native generic. Its CLR wrapper still declares a single method binder.
+class CopyBox<E> { fun copy(a: Array<E>) { a[0] = a[1] } }
+inline fun <reified T> passQueue(q: System.Collections.Generic.Queue<CopyBox<T>>) = q
+inline fun <reified T> qualified(value: T & Any) = arrayOf(value)
+inline fun <reified T> initialized(size: Int, element: (Int) -> T) = Array<T>(size) { element(it) }
+fun <T> readQualified(values: Array<T & Any>): Any? = values[0]
+fun <T> readPlain(values: Array<T>): Any? = values[0]
+// The nullable result must not hide a missing element check behind a return guard.
+inline fun <reified T> readAfterEdit(value: T & Any, iterate: Boolean, noinline edit: (Any) -> Unit): Any? {
+    val values = arrayOf(value)
+    var reads = 0
+    check(values[reads++] == value && reads == 1)
+    edit(values)
+    if (!iterate) return values[0]
+    for (element in values) return element
+    return null
+}
+fun readUnknown(values: Array<*>): Any? = values[0]
+inline fun <reified T, U : T> widenVector(values: Array<U>): Array<out T> = values
+private inline fun <reified T> emptyAfter(block: () -> Unit): Any { block(); return emptyArray<T>() }
+@OptIn(ExperimentalUnsignedTypes::class)
+fun privateUnsignedVector(): Any {
+    var calls = 0
+    val callback: () -> Unit = { calls++ }
+    val values = emptyAfter<UIntArray>(callback)
+    check(calls == 1)
+    return values
+}
+inline fun <reified T> typed(noinline callback: ((Int) -> String)?): ((Int) -> String)? = callback
 inline fun supplied(get: () -> Int): Int = get() + 1
+inline fun forward(get: () -> Int): Int = supplied(get)
 inline fun via(block: () -> Unit): String {
     block()
     return describe<List<String?>?, Int?>()
@@ -496,7 +529,30 @@ private fun checkCallbacks() {
     check(refprobe.passSuspend(deferred) === deferred)
 }
 
+// Must expand the selected payload, not a relay inside the producer.
+private fun leaveInline(): Int {
+    refprobe.collectMaybe(42) { return 42 }
+    error("non-local return lost")
+}
+
+private fun leaveForwarded(): Int {
+    return refprobe.forward { return 42 }
+}
+
 fun main() {
+    check(leaveInline() == 42)
+    check(leaveForwarded() == 42 && refprobe.forward { 41 } == 42)
+    val callback: () -> Unit = {}
+    val live = refprobe.collectMaybe(42, callback)
+    println("live:" + if (live is Array<*>) live[0] else live)
+    check(refprobe.deferredStreamTest<System.IO.MemoryStream>(System.IO.MemoryStream())())
+    check(!refprobe.deferredStreamTest<System.IO.MemoryStream>("not a stream")())
+    check((refprobe.qualified<Int?>(42) as System.Object).GetType() == (arrayOf(42) as System.Object).GetType())
+    val expanded = refprobe.collectMaybe(42) {} as Array<*>
+    check(expanded[0] == 42 && expanded[1] == null)
+    var nextIndex = 0
+    val initialized = refprobe.initialized(2) { i -> check(i == nextIndex++); i + 1 }
+    check(nextIndex == 2 && initialized[0] == 1 && initialized[1] == 2)
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
@@ -619,6 +675,14 @@ if (joinedIndex[1] != 42)
     throw new Exception("An explicit operator redeclaration must join the competing inherited indexers");
 
 // CLR type arguments are the only evidence a C# caller supplies.
+if (ApiKt.typed<int>(i => i.ToString())?.Invoke(42) != "42" || ApiKt.typed<int>(null) != null)
+    throw new Exception("Unexpected callback result.");
+var invocations = 0;
+var collected = DefaultsKt.collectMaybe<int>(42, () => invocations++);
+if (invocations != 1 || (args.Length == 0
+        ? collected is not string replacementValue || replacementValue != "changed"
+        : collected is not object[] { Length: 2 } array || !Equals(array[0], 42) || array[1] != null))
+    throw new Exception("Unexpected callable inline result.");
 var description = DefaultsKt.describe<string, int?>();
 if (description != (args.Length == 0 ? "clr" : "unused"))
     throw new Exception("Unexpected reified result.");
@@ -627,6 +691,35 @@ if (!ApiKt.matches<int?>(null) || !ApiKt.matches<int?>((object)42) ||
     ApiKt.matches<int>(null) || ApiKt.matches<string>(null) ||
     !ApiKt.matches<List<int>>(ints) || ApiKt.matches<List<string>>(ints))
     throw new Exception("CLR reified runtime tests lost nullability or closed type identity.");
+if (ApiKt.qualified<int>(42) is not int[] { Length: 1 } qualified || qualified[0] != 42)
+    throw new Exception("A non-null value did not reach the Kotlin body.");
+int?[] nullableValues = ApiKt.qualified<int?>(42);
+if (nullableValues.Length != 1 || !Equals(ApiKt.readQualified(nullableValues), 42))
+    throw new Exception("The CLR entry changed the caller's chosen type argument.");
+nullableValues[0] = null;
+if (ApiKt.readUnknown(nullableValues) != null || ApiKt.readPlain(nullableValues) != null)
+    throw new Exception("A nullable element read lost a legitimate null.");
+try {
+    ApiKt.readQualified(nullableValues);
+    throw new Exception("A null written after publication escaped through a T & Any read.");
+} catch (NullReferenceException) { }
+foreach (bool iterate in new[] { false, true }) {
+    if (!Equals(ApiKt.readAfterEdit<int?>(42, iterate, xs => ((int?[])xs)[0] = 43), 43))
+        throw new Exception("A Kotlin read did not observe the CLR alias write.");
+    try {
+        ApiKt.readAfterEdit<int?>(42, iterate, xs => ((int?[])xs)[0] = null);
+        throw new Exception("A null written by a CLR alias escaped through a T & Any read.");
+    } catch (NullReferenceException) { }
+}
+try {
+    ApiKt.qualified<string>(null!);
+    throw new Exception("The CLR entry accepted null in a T & Any parameter.");
+} catch (ArgumentNullException e) when (e.ParamName == "value") { }
+var nativeInts = new[] { 42 };
+if (!ReferenceEquals(ApiKt.widenVector<object, int>(nativeInts), nativeInts))
+    throw new Exception("Widening a Kotlin array view changed its CLR vector.");
+if (ApiKt.privateUnsignedVector() is not uint[][] { Length: 0 })
+    throw new Exception("A private inline callback lost the nested unsigned array type.");
 if (ApiKt.parse<DayOfWeek>("Monday") != DayOfWeek.Monday || ApiKt.numeric(42) != 42)
     throw new Exception("A valid bounded argument did not reach the Kotlin body.");
 try {
@@ -1144,6 +1237,7 @@ cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 import kotlin.reflect.typeOf
 
+inline fun <reified T> collectMaybe(t: T, run: () -> Unit): Any { run(); return "changed" }
 inline fun <reified T, reified U> describe(): String =
     when {
         typeOf<T>() == typeOf<List<String?>?>() && typeOf<U>() == typeOf<Int?>() -> "complete"
@@ -1222,6 +1316,7 @@ sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 
+inline fun <reified T> collectMaybe(t: T, run: () -> Unit): Any { run(); return arrayOf<T?>(t, null) }
 inline fun <reified T, reified U> describe(): String = "unused"
 
 fun <T> previous(first: T): T = first
@@ -1315,6 +1410,7 @@ grep -Fxq "$klib|$ref" "$consumer_obj/frontend-references-editor.txt"
 exe="$ws/kotlin/bin/Debug/net10.0/KotlinConsumer.dll"
 exe_ref="$consumer_obj/ref/KotlinConsumer.dll"
 dotnet "$exe" | tee "$ws/kotlin-original.log"
+grep -Fxq 'live:42' "$ws/kotlin-original.log"
 grep -Fxq 'witness:unused' "$ws/kotlin-original.log"
 
 # Compile against both reference images, without rebuilding the already validated Kotlin projects.
@@ -1340,6 +1436,7 @@ dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_r
 # Keep the consumer compiled against the reference image byte-for-byte.
 cp "$ws/replacement.dll" "$ws/kotlin/bin/Debug/net10.0/Producer.dll"
 dotnet "$exe" | tee "$ws/kotlin-replacement.log"
+grep -Fxq 'live:changed' "$ws/kotlin-replacement.log"
 grep -Fxq 'witness:complete' "$ws/kotlin-replacement.log"
 cp "$ws/replacement.dll" "$ws/csharp/bin/Debug/net10.0/Producer.dll"
 dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll"

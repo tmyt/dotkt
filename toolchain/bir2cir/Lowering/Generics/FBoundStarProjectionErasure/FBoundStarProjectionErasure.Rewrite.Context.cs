@@ -269,7 +269,7 @@ static partial class FBoundStarProjectionErasure
             NativeLocation = context.Values?.IsNativeField(node) == true,
             FieldAddress = node switch { BirFieldGet value => value._nativeFieldAddress.OrDefault(),
                 BirStaticFieldGet value => value._nativeFieldAddress.OrDefault(), _ => false },
-            ValueTemporaryConstruction = node is BirVariable temporary && temporary._callEvalTemporary.OrDefault()
+            ValueTemporaryConstruction = node is BirVariable temporary && temporary.BoundValue.OrDefault()
                 && temporary.Init.OrDefault() is BirNew construction && construction.Type.OrDefault() == temporary.Type.OrDefault(),
             LexicalReceiver = receiver is BirThis || receiver != null && SourceExactOuter(receiver)
                 && !((node switch {

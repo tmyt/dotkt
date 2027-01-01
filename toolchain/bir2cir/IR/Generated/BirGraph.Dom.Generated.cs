@@ -1982,6 +1982,7 @@ internal static class BirGraphDom
                 case "typeParams": break;
                 case "params": break;
                 case "parameterStorage": break;
+                case "expansionFrame": break;
                 case "dispatchType": break;
                 case "ret": break;
                 case "body": break;
@@ -2000,6 +2001,7 @@ internal static class BirGraphDom
             TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!, bindings)).ToArray()),
             ParameterStorage = Field<TypeNode[]>(fields, "parameterStorage", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            ExpansionFrame = Field<NullableRepresentationFrame>(fields, "expansionFrame", value => DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(value!.GetValue<string>())),
             DispatchType = Field<TypeNode>(fields, "dispatchType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
@@ -4864,7 +4866,7 @@ internal static class BirGraphDom
                 case "type": break;
                 case "sig": break;
                 case "calleeParams": break;
-                case "_callEvalTemporary": break;
+                case "boundValue": break;
                 case "resolvedMemberParams": break;
                 case "resolvedMemberReturn": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirSetField at {source.GetPath()}");
@@ -4891,7 +4893,7 @@ internal static class BirGraphDom
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            _callEvalTemporary = Field<bool>(fields, "_callEvalTemporary", value => value!.GetValue<bool>()),
+            BoundValue = Field<bool>(fields, "boundValue", value => value!.GetValue<bool>()),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ResolvedMemberReturn = Field<TypeNode>(fields, "resolvedMemberReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
@@ -5064,7 +5066,7 @@ internal static class BirGraphDom
                 case "outer": break;
                 case "sourceLocal": break;
                 case "suspendFnTypePre": break;
-                case "_callEvalTemporary": break;
+                case "boundValue": break;
                 case "role": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirVariable at {source.GetPath()}");
             }
@@ -5079,7 +5081,7 @@ internal static class BirGraphDom
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
             SourceLocal = Field<BirSourceLocal>(fields, "sourceLocal", value => ReadBirSourceLocal(value!, bindings)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
-            _callEvalTemporary = Field<bool>(fields, "_callEvalTemporary", value => value!.GetValue<bool>()),
+            BoundValue = Field<bool>(fields, "boundValue", value => value!.GetValue<bool>()),
             Role = Field<string>(fields, "role", value => value!.GetValue<string>()),
         };
     }

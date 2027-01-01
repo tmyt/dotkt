@@ -188,7 +188,11 @@ internal fun BirEmitter.birForLoop(block: IrBlock): BirStatement? {
 		val array = expr(source)
 		return withLocalBindingFrame {
 			val slot = declareLocal(loopVar)
-			BirForArray(target, slot.binding, array, body(), variable = slot.displayName)
+			// Indexed iteration replaces the next() call, including its result check.
+			val statements = if (next.type.requiresDefinitelyNonNullRead())
+				listOf(parameterNullCheck(slot, "null in a definitely non-null value")) + body()
+			else body()
+			BirForArray(target, slot.binding, array, statements, variable = slot.displayName)
 		}
 	}
 

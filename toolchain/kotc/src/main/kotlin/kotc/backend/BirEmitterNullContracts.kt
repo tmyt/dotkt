@@ -23,6 +23,9 @@ import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
+import org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol
+import org.jetbrains.kotlin.ir.types.IrSimpleType
+import org.jetbrains.kotlin.ir.types.SimpleTypeNullability
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.types.classifierOrNull
@@ -94,6 +97,24 @@ private fun BirEmitter.ownerIsNamed(fn: IrFunction): Boolean {
 
 internal fun nullConstant(): BirConstant =
 	BirConstant(TypeNode.Nullable(TypeNode.Fqn("kotlin.Nothing")), BirLiteral.NullLiteral)
+
+// A mutable alias may supply null after a valid write. It is the selected
+// value use (T & Any), not the formal binder T, that excludes null.
+internal fun IrType.requiresDefinitelyNonNullRead(): Boolean =
+	this is IrSimpleType && classifier is IrTypeParameterSymbol &&
+		nullability == SimpleTypeNullability.DEFINITELY_NOT_NULL
+
+internal fun BirEmitter.checkedRead(type: IrType, value: BirExpression, address: Boolean): BirExpression {
+	if (!type.requiresDefinitelyNonNullRead()) return value
+	// A location is not read when passed by reference. A call producing a
+	// temporary, however, evaluates its result before taking the address.
+	if (address && when (value) {
+		is kotc.bir.BirLocal, is kotc.bir.BirArrayGet, is kotc.bir.BirStackGet,
+		is kotc.bir.BirFieldGet, is kotc.bir.BirStaticFieldGet, is kotc.bir.BirByRefLoad -> true
+		else -> false
+	}) return value
+	return wrapNonNullValue(value, type, "null in a definitely non-null value")
+}
 
 /** The already-bound value is read, never evaluated again, on either non-null path. */
 internal fun nonNullResult(value: BirLocal, failure: BirExpression, nullableElement: TypeNode? = null): BirConditional =

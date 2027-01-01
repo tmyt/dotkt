@@ -102,6 +102,8 @@ static partial class NullableBodyDispatch
             methods.Add(helper);
             chain.Add((helper, frame));
         }
+        if (source.Mods.OrDefault()?.Inline.OrDefault() == true)
+            entry.InlineImplementation = chain[^1].Item1;
         chain[^1].Item1.HostedSourceOrigin = source.HostedSourceOrigin;
         HostedDefinitionOrigins.Forward(entry);
         owner.Methods = methods.ToArray();
@@ -174,13 +176,19 @@ static partial class NullableBodyDispatch
             else
             {
                 var ordinary = Supply(index, Role.Ordinary);
+                var qualifiedFromElement = role == Role.NonNullElement && Declared(Role.NonNull) && Declared(Role.Element);
                 var nullableFromElement = role == Role.NullableElement && Declared(Role.Element);
                 var witness = nullableFromElement ? Supply(index, Role.Element) : ordinary;
                 var erased = !nullableFromElement && role is (Role.Element or Role.NullableElement) && Declared(Role.Storage)
                     ? Supply(index, Role.Storage) : null;
                 current.Body = new IBirStatement[] { new BirReturn {
-                    Value = OptionalField<IBirExpression>.Of(SelectRepresentation(references,
-                        nullableFromElement ? Role.Nullable : role, witness, current.Ret.Value, Call, erased)),
+                    // For Kotlin T = Int? the non-null component is Int32;
+                    // constructed references keep the caller's element face.
+                    Value = OptionalField<IBirExpression>.Of(qualifiedFromElement
+                        ? ValueOrReference(references, current.Ret.Value, Supply(index, Role.NonNull),
+                            Call(Supply(index, Role.NonNull)), Call(Supply(index, Role.Element)))
+                        : SelectRepresentation(references, nullableFromElement ? Role.Nullable : role,
+                            witness, current.Ret.Value, Call, erased)),
                 } };
             }
         }
@@ -225,15 +233,20 @@ static partial class NullableBodyDispatch
             StaticBodyLift.RewriteThis((BirGraphValue)statement, receiver);
     }
 
+    static IBirExpression ValueOrReference(ReferenceMetadataIndex references, TypeNode result, TypeNode token, IBirExpression value, IBirExpression reference) =>
+        new BirConditional {
+            Type = result, Cond = OptionalField<IBirExpression>.Of(ClrMemberResolution.Authored(references, new BirPropertyGet {
+                Type = ClrMemberResolution.CoreOwner(references, "System.Type"), Name = "IsValueType", Static = false, Ret = new TypeNode.Fqn("kotlin.Boolean"),
+                Recv = new BirClassReference { Type = token },
+            })),
+            Then = OptionalField<IBirExpression>.Of(value), Else = OptionalField<IBirExpression>.Of(reference),
+        };
+
     internal static IBirExpression SelectRepresentation(ReferenceMetadataIndex references, NullableRepresentationFrame.Role role,
         TypeNode ordinary, TypeNode result, Func<TypeNode, IBirExpression> call, TypeNode erased = null)
     {
         BirClassReference Token() => new() { Type = ordinary };
         var boolean = new TypeNode.Fqn("kotlin.Boolean");
-        IBirExpression IsValue() => ClrMemberResolution.Authored(references, new BirPropertyGet {
-            Type = ClrMemberResolution.CoreOwner(references, "System.Type"), Name = "IsValueType", Static = false, Ret = boolean,
-            Recv = Token(),
-        });
         IBirExpression NeedsErasure(bool nullable) => LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt", "kotlinNeedsErasedListElement",
             new TypeNode.Fn(false, boolean, [new TypeNode.Fqn("kotlin.Any"), boolean]),
             new TypeNode.Fqn("System.Boolean"), [new TypeNode.Fqn("System.Object"), new TypeNode.Fqn("System.Boolean")],
@@ -243,11 +256,11 @@ static partial class NullableBodyDispatch
             Then = OptionalField<IBirExpression>.Of(yes), Else = OptionalField<IBirExpression>.Of(no),
         };
         var obj = new TypeNode.Fqn("object");
-        if (role == Role.Nullable) return Choose(IsValue(), call(obj), call(ordinary));
+        if (role == Role.Nullable) return ValueOrReference(references, result, ordinary, call(obj), call(ordinary));
         // A declared storage witness supplies Kotlin constructed references.
         // A nullable value element still boxes, even if that witness is a value type.
         if (role == Role.NullableElement && erased != null)
-            return Choose(NeedsErasure(false), call(erased), Choose(IsValue(), call(obj), call(ordinary)));
+            return Choose(NeedsErasure(false), call(erased), ValueOrReference(references, result, ordinary, call(obj), call(ordinary)));
         return Choose(NeedsErasure(role == Role.NullableElement), call(erased ?? obj), call(ordinary));
     }
 }

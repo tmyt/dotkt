@@ -104,20 +104,23 @@ static partial class NullableRepresentationMaterialization
         }
     }
 
+    static BirTypeParameter Companion(BirTypeParameter source, NullableRepresentationFrame.Role role, string suffix)
+    {
+        var companion = new BirTypeParameter { Name = "$" + role.ToString().ToLowerInvariant() + suffix };
+        // Removing outer nullability preserves the nominal bound. The same
+        // proof must travel with this argument when a closure captures it.
+        if (role == NullableRepresentationFrame.Role.NonNull && source.Constraints.HasValue)
+            companion.Constraints = source.Constraints.Value.Select(BirGraphValue.CopyType).ToArray();
+        return companion;
+    }
+
     static BirTypeParameter[] ExpandParameters(IReadOnlyList<BirTypeParameter> source, NullableRepresentationFrame frame, string scope = "method")
     {
         if (source.Count != frame.SourceArity) throw new InvalidOperationException("Generic parameter declarations do not match their source frame");
         return Enumerable.Range(0, frame.PhysicalArity).Select(index => {
             var slot = frame.PhysicalSlot(index);
             if (slot.Representation != NullableRepresentationFrame.Role.Ordinary)
-            {
-                var companion = new BirTypeParameter { Name = "$" + slot.Representation.ToString().ToLowerInvariant() + slot.SourceIndex };
-                // Removing outer nullability from an ordinary argument does not
-                // discard the declaration's existing nominal constraint proof.
-                if (slot.Representation == NullableRepresentationFrame.Role.NonNull && source[slot.SourceIndex].Constraints.HasValue)
-                    companion.Constraints = source[slot.SourceIndex].Constraints.Value.Select(BirGraphValue.CopyType).ToArray();
-                return companion;
-            }
+                return Companion(source[slot.SourceIndex], slot.Representation, slot.SourceIndex.ToString());
             var parameter = (BirTypeParameter)source[slot.SourceIndex].DeepClone();
             // This is the continuation of the same ordinary source row. A
             // representation companion above deliberately gets no origin.

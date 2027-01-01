@@ -100,14 +100,17 @@ private fun IrType.hasReifiedRuntimeOperand(): Boolean {
 // the STRUCTURAL kinds (cast/const/new/conv/arrayGet/…) already carry their own type slot, so they need no stamp.
 // A pass-through arm (e.g. coercion-to-Unit returning its already-stamped argument) keeps that argument's `sty`.
 // Presence of the typed fact, not a JSON prefix or property order, prevents a second stamp.
-internal fun BirEmitter.expr(node: IrExpression): BirExpression {
+internal fun BirEmitter.expr(node: IrExpression): BirExpression = expression(node, address = false)
+
+internal fun BirEmitter.expression(node: IrExpression, address: Boolean): BirExpression {
 	// A value the ENCLOSING call's evaluation plan bound (§2.7): every reader renders as that binding's `bindRef` read.
 	planReads[node]?.let { return it }
 	// Only a CALL can supply values that need a plan; everything else renders straight through.
 	if (node !is org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression) {
 		val rendered = exprInner(node)
 		val withMember = if (node is IrGetField) memberFieldStamped(node.symbol.owner, rendered) else rendered
-		return styStamped(node.type, withMember)
+		val result = styStamped(node.type, withMember)
+		return if (node is IrGetField || node is IrGetValue) checkedRead(node.type, result, address) else result
 	}
 	val (plan, s) = withCallPlan(node) {
 		val rendered = exprInner(node)
@@ -115,7 +118,8 @@ internal fun BirEmitter.expr(node: IrExpression): BirExpression {
 		val withMember = if (node is IrCall && node.symbol.owner in localDelegates) rendered else memberVisibilityStamped(node, rendered)
 		styStamped(node.type, withMember)
 	}
-	return plan.wrap(s, birType(node.type))
+	val result = plan.wrap(s, birType(node.type))
+	return if (node is IrCall) checkedRead(node.type, result, address) else result
 }
 
 /**

@@ -12,8 +12,6 @@ static class InlineBirStash
 {
     internal static InlineBirIndex Current { get; private set; } = new();
     public static void Reset() => Current = new();
-    public static void Stash(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references, bool trace = false) =>
-        Current.Stash(roots, references, trace);
 }
 
 // This is the executable publication authority. The earlier TypedInlineBirIndex
@@ -41,43 +39,72 @@ sealed class InlineBirIndex
         return generated;
     }
 
-    internal void Stash(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references = null, bool trace = false)
+    internal void Index(IReadOnlyList<BirFileDeclaration> roots, bool trace = false)
     {
         if (trace) tracedSources = new(StringComparer.Ordinal);
-        var generated = PayloadLifts(roots);
+        Capture(roots, (method, payload) => {
+            if (!payload.DeclarationId.HasValue) return;
+            var id = payload.DeclarationId.Value;
+            if (!identities.TryAdd(id, payload))
+                throw new InvalidOperationException($"duplicate inline declaration identity '{id}'");
+            if ((method.InlineImplementation ?? method).HostedSourceOrigin is
+                { Kind: BirDefinitionOriginKind.Declaration, OwnsBody: true } origin)
+                tracedSources?.Add(id, origin.SourceId);
+        });
+    }
+
+    internal void Publish(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references = null)
+    {
         var helpers = new SourceHelperBinder(roots, references);
+        var lifts = Capture(roots, (method, outgoing) => {
+            LocalRuntimeStaticCalls.PublishReferences(outgoing, helpers);
+            LocalFieldDefinitions.PublishCaptures(outgoing);
+            MaterializedBirPayload.HideSourceSpans(outgoing);
+            DeclarationSelectionCustody.Publish(outgoing, $"inline payload of {outgoing.Fqn.Value}");
+            method.InlineBir = ExecutableBirCodec.EncodeInline(outgoing);
+        });
+        foreach (var lift in lifts) lift.PayloadLift = default;
+    }
+
+    static IEnumerable<BirFunctionDeclaration> Capture(IReadOnlyList<BirFileDeclaration> roots, Action<BirFunctionDeclaration, BirInlinePayload> consume)
+    {
+        var generated = PayloadLifts(roots);
         foreach (var root in roots)
         {
             var fileClass = root.FileClass.OrDefault();
             if (fileClass != null)
-                foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated, helpers);
+                foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated, consume);
             foreach (var type in root.Types.OrEmpty())
             {
                 if (!type.Name.HasValue) continue;
                 var owner = type.Name.Value;
-                foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, helpers);
+                foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, consume);
             }
         }
-        // Inline publication consumes the source-only eligibility fact. A copied payload
-        // carries the selected declarations explicitly, so its membership no longer uses it.
-        foreach (var method in generated.Values) method.PayloadLift = default;
+        return generated.Values;
     }
 
-    void StashMethod(string owner, BirFunctionDeclaration method, string fileClass,
-        IReadOnlyDictionary<string, BirFunctionDeclaration> generated, SourceHelperBinder helpers)
+    static void StashMethod(string owner, BirFunctionDeclaration method, string fileClass,
+        IReadOnlyDictionary<string, BirFunctionDeclaration> generated, Action<BirFunctionDeclaration, BirInlinePayload> consume)
     {
         if (method.Mods.OrDefault()?.Inline.OrDefault() != true || !method.Name.HasValue || !method.Body.HasValue) return;
-        var parameters = method.Params.OrEmpty();
-        var extension = parameters.Length != 0 && parameters[0].Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true;
+        // The selected MethodDef remains the owner of the inline body. A
+        // private storage relay is not callable from the consuming assembly.
+        var implementation = method.InlineImplementation ?? method;
+        var parameters = implementation.Params.OrEmpty();
+        // The implementation supplies storage, but the selected declaration
+        // owns the extension receiver role, even when its body was lifted.
+        var extension = method.Params.OrEmpty().FirstOrDefault()?.Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true;
         var isStatic = method.Static.OrDefault();
         var role = InlinePayloadSelection.ReceiverRole(extension, isStatic);
         var name = method.Name.Value;
         var payload = (BirInlinePayload)new BirInlinePayload {
             Fqn = owner + "." + name, Owner = owner, FileClass = OptionalField<string>.Of(fileClass),
             Recv = role, Static = isStatic,
-            TypeParams = method.TypeParams.OrEmpty(), Params = parameters,
-            Ret = method.Ret.HasValue ? method.Ret : OptionalField<TypeNode>.Null,
-            Body = method.Body.Value,
+            TypeParams = implementation.TypeParams.OrEmpty(), Params = parameters,
+            ExpansionFrame = method.InlineImplementation == null ? default : implementation.NullableRepresentationFrame,
+            Ret = implementation.Ret.HasValue ? implementation.Ret : OptionalField<TypeNode>.Null,
+            Body = implementation.Body.Value,
             DeclarationId = method.DeclarationId.HasValue ? method.DeclarationId : default,
         }.DeepClone();
         var lifted = new List<BirFunctionDeclaration>();
@@ -86,16 +113,7 @@ sealed class InlineBirIndex
         payload.Lifted = lifted.ToArray();
         DeclarationSignatureIdentity.RemoveCapturedFacts(payload);
 
-        if (payload.DeclarationId.HasValue && !identities.TryAdd(payload.DeclarationId.Value, payload))
-            throw new InvalidOperationException($"duplicate inline declaration identity '{payload.DeclarationId.Value}'");
-        if (payload.DeclarationId.HasValue && method.HostedSourceOrigin is
-            { Kind: BirDefinitionOriginKind.Declaration, OwnsBody: true } origin)
-            tracedSources?.Add(payload.DeclarationId.Value, origin.SourceId);
-        var outgoing = (BirInlinePayload)payload.DeepClone();
-        LocalRuntimeStaticCalls.PublishReferences(outgoing, helpers);
-        MaterializedBirPayload.HideSourceSpans(outgoing);
-        DeclarationSelectionCustody.Publish(outgoing, $"inline payload of {owner}.{name}");
-        method.InlineBir = ExecutableBirCodec.EncodeInline(outgoing);
+        consume(method, payload);
     }
 
     static void CollectLifted(BirGraphValue root,

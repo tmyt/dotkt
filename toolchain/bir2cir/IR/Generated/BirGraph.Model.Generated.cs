@@ -12366,6 +12366,7 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     public OptionalField<BirTypeParameter[]> TypeParams { get; set; }
     public OptionalField<BirParameter[]> Params { get; set; }
     public OptionalField<TypeNode[]> ParameterStorage { get; set; }
+    public OptionalField<NullableRepresentationFrame> ExpansionFrame { get; set; }
     public OptionalField<TypeNode> DispatchType { get; set; }
     public OptionalField<TypeNode> Ret { get; set; }
     public OptionalField<IBirStatement[]> Body { get; set; }
@@ -12588,6 +12589,7 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
             && EqualField(TypeParams, value.TypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Params, value.Params, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(ParameterStorage, value.ParameterStorage, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
+            && EqualField(ExpansionFrame, value.ExpansionFrame, (left, right) => EqualFrame(left, right))
             && EqualField(DispatchType, value.DispatchType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Ret, value.Ret, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Body, value.Body, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -12605,6 +12607,7 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
         WriteOptional(writer, "typeParams", TypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "params", Params, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "parameterStorage", ParameterStorage, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "expansionFrame", ExpansionFrame, (writer, value) => { DotKt.Bir.NullableRepresentationFrame.Write(writer, value); });
         WriteOptional(writer, "dispatchType", DispatchType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "ret", Ret, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "body", Body, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
@@ -12624,6 +12627,7 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
         if (TypeParams.IsPresent) result["typeParams"] = TypeParams.IsNull ? null : new JsonArray(TypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
         if (Params.IsPresent) result["params"] = Params.IsNull ? null : new JsonArray(Params.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
         if (ParameterStorage.IsPresent) result["parameterStorage"] = ParameterStorage.IsNull ? null : new JsonArray(ParameterStorage.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
+        if (ExpansionFrame.IsPresent) result["expansionFrame"] = ExpansionFrame.IsNull ? null : DotKt.Bir.NullableRepresentationFrame.ToDom(ExpansionFrame.Value);
         if (DispatchType.IsPresent) result["dispatchType"] = DispatchType.IsNull ? null : TypeNode.Write(DispatchType.Value);
         if (Ret.IsPresent) result["ret"] = Ret.IsNull ? null : TypeNode.Write(Ret.Value);
         if (Body.IsPresent) result["body"] = Body.IsNull ? null : new JsonArray(Body.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
@@ -14012,6 +14016,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     internal (string Id, NullableRepresentationFrame Frame)? ColdRepresentation { get; set; }
     internal IReadOnlyDictionary<string, string>? OverrideRepresentationDeclarations { get; set; }
     internal LocalBodyBinding? LocalBodyEntry { get; set; }
+    internal BirFunctionDeclaration? InlineImplementation { get; set; }
     internal (string Accessor, string Target, bool Referenced)? ProjectedAccessBinding { get; set; }
     internal int FacadeModalityFlags { get; set; }
     public OptionalField<string> Name { get; set; }
@@ -30226,7 +30231,7 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
-    public OptionalField<bool> _callEvalTemporary { get; set; }
+    public OptionalField<bool> BoundValue { get; set; }
     public OptionalField<TypeNode[]> ResolvedMemberParams { get; set; }
     public OptionalField<TypeNode> ResolvedMemberReturn { get; set; }
     public override TypeNode? CallBindingTypeHint => Type.OrDefault();
@@ -30518,7 +30523,7 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
             && EqualField(Type, value.Type, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Sig, value.Sig, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(CalleeParams, value.CalleeParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
-            && EqualField(_callEvalTemporary, value._callEvalTemporary, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(BoundValue, value.BoundValue, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ResolvedMemberParams, value.ResolvedMemberParams, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(ResolvedMemberReturn, value.ResolvedMemberReturn, (left, right) => TypeNodeDataEquality.Equal(left, right));
     internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
@@ -30545,7 +30550,7 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
         WriteOptional(writer, "type", Type, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
-        WriteOptional(writer, "_callEvalTemporary", _callEvalTemporary, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "boundValue", BoundValue, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "resolvedMemberParams", ResolvedMemberParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "resolvedMemberReturn", ResolvedMemberReturn, (writer, value) => { TypeNode.WriteJson(writer, value); });
         writer.WriteEndObject();
@@ -30574,7 +30579,7 @@ internal sealed record BirSetField : BirGraphNode, IBirStatement
         if (Type.IsPresent) result["type"] = Type.IsNull ? null : TypeNode.Write(Type.Value);
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
-        if (_callEvalTemporary.IsPresent) result["_callEvalTemporary"] = _callEvalTemporary.IsNull ? null : JsonValue.Create(_callEvalTemporary.Value);
+        if (BoundValue.IsPresent) result["boundValue"] = BoundValue.IsNull ? null : JsonValue.Create(BoundValue.Value);
         if (ResolvedMemberParams.IsPresent) result["resolvedMemberParams"] = ResolvedMemberParams.IsNull ? null : new JsonArray(ResolvedMemberParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (ResolvedMemberReturn.IsPresent) result["resolvedMemberReturn"] = ResolvedMemberReturn.IsNull ? null : TypeNode.Write(ResolvedMemberReturn.Value);
         projected?.Invoke(this, result);
@@ -31612,7 +31617,7 @@ internal sealed record BirVariable : BirGraphNode, IBirStatement
     public OptionalField<bool> Outer { get; set; }
     public OptionalField<BirSourceLocal> SourceLocal { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
-    public OptionalField<bool> _callEvalTemporary { get; set; }
+    public OptionalField<bool> BoundValue { get; set; }
     public OptionalField<string> Role { get; set; }
     public override TypeNode? CallBindingTypeHint => Type.OrDefault();
     public override TypeNode? ExplicitSourceType => Type.OrDefault();
@@ -31769,7 +31774,7 @@ internal sealed record BirVariable : BirGraphNode, IBirStatement
             && EqualField(Outer, value.Outer, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(SourceLocal, value.SourceLocal, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(_callEvalTemporary, value._callEvalTemporary, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(BoundValue, value.BoundValue, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(Role, value.Role, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
     {
@@ -31783,7 +31788,7 @@ internal sealed record BirVariable : BirGraphNode, IBirStatement
         WriteOptional(writer, "outer", Outer, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "sourceLocal", SourceLocal, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
-        WriteOptional(writer, "_callEvalTemporary", _callEvalTemporary, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "boundValue", BoundValue, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "role", Role, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
@@ -31799,7 +31804,7 @@ internal sealed record BirVariable : BirGraphNode, IBirStatement
         if (Outer.IsPresent) result["outer"] = Outer.IsNull ? null : JsonValue.Create(Outer.Value);
         if (SourceLocal.IsPresent) result["sourceLocal"] = SourceLocal.IsNull ? null : ((BirGraphValue)SourceLocal.Value).ToDom(bindings, projected);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
-        if (_callEvalTemporary.IsPresent) result["_callEvalTemporary"] = _callEvalTemporary.IsNull ? null : JsonValue.Create(_callEvalTemporary.Value);
+        if (BoundValue.IsPresent) result["boundValue"] = BoundValue.IsNull ? null : JsonValue.Create(BoundValue.Value);
         if (Role.IsPresent) result["role"] = Role.IsNull ? null : JsonValue.Create(Role.Value);
         projected?.Invoke(this, result);
         return result;

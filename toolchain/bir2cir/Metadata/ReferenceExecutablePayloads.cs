@@ -42,11 +42,16 @@ sealed class ReferenceExecutablePayloads
         return id == null ? null : CloneDefaults(defaultsById.GetValueOrDefault(id));
     }
 
-    internal BirInlinePayload InlineByIdentity(string id)
+    internal BirInlinePayload InlineByIdentity(string id) =>
+        InlineTemplate(id) is { } payload ? (BirInlinePayload)payload.DeepClone() : null;
+
+    internal NullableRepresentationFrame ExpansionFrame(string id) => InlineTemplate(id)?.ExpansionFrame.OrDefault();
+
+    BirInlinePayload InlineTemplate(string id)
     {
         if (id != null && conflictingInlineIds.Contains(id))
             throw new InvalidOperationException($"conflicting inline declaration identity '{id}'");
-        return id != null && inlineById.TryGetValue(id, out var payload) ? (BirInlinePayload)payload.DeepClone() : null;
+        return id == null ? null : inlineById.GetValueOrDefault(id);
     }
 
     static Dictionary<int, IBirExpression> CloneDefaults(IReadOnlyDictionary<int, IBirExpression> values) =>
