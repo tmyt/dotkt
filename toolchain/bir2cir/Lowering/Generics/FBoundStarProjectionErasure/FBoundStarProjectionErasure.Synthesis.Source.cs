@@ -82,6 +82,9 @@ static partial class FBoundStarProjectionErasure
                     privateOwner ??= new TypeNode.Fqn(context.Demand.AllocateTypeName(owner.Name + "$access"));
                     row.PrivateOwner = privateOwner;
                     privateMethods.Add(slot);
+                    context.Declarations.PrivateAccessSlots.Add(RuntimeMethodDefinitions.IdentityOf(slot),
+                        new(owner.ErasedName, privateOwner, method.DeclarationId.OrDefault(),
+                            RuntimeMethodDefinitions.IdentityOf(method)));
                 }
                 else methods.Add(slot);
                 methodProofSources.Add((slot, method));
