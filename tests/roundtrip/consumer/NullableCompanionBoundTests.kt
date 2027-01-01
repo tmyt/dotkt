@@ -24,7 +24,7 @@ private interface ConsumerBoundedCompanionSink { fun <T : CompanionNamed> count(
 private class ImportedBaseConsumerBoundedSink : BoundedCompanionSinkBase(), ConsumerBoundedCompanionSink
 private interface ConsumerOwnerCompanionSink<Root : CompanionNamed> { fun <T : Root> count(values: List<T?>): Int }
 private class ImportedBaseConsumerOwnerSink<Unused, Root : CompanionNamed> :
-    OwnerBoundedCompanionSinkBase<Root>(), ConsumerOwnerCompanionSink<Root>
+    OwnerBoundedCompanionSinkMiddle<Root, Unused>(), ConsumerOwnerCompanionSink<Root>
 private class ImportedDefaultCompanionSink : DefaultCompanionSink
 private class CompanionCompletion<T> : Continuation<T> {
     var completed = false

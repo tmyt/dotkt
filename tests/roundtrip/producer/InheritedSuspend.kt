@@ -26,6 +26,11 @@ inline fun producedInline(block: () -> Unit): MethodSlot {
     return object : MethodBody(), MethodSlot {}
 }
 
+fun interface SuspendValueSlot<in T> { suspend fun submit(value: T) }
+fun <T> producedValueSlot(consume: suspend (T) -> Unit): SuspendValueSlot<T> = SuspendValueSlot { consume(it) }
+inline fun <T> inlineValueSlot(crossinline consume: suspend (T) -> Unit): SuspendValueSlot<T> =
+    SuspendValueSlot { consume(it) }
+
 interface UnitSlot { suspend fun complete(gate: Gate<Unit>) }
 open class UnitBody { suspend fun complete(gate: Gate<Unit>) { gate.await() } }
 class ProducedUnit : UnitBody(), UnitSlot

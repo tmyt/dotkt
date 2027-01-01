@@ -29,12 +29,35 @@ private fun <T> verifySuspension(gate: Gate<T>, value: T, expected: T, action: s
     assertEquals(expected, completion.outcome!!.getOrThrow())
 }
 
+// Keep T open where the imported SAM is materialized: its value slot needs
+// no value conversion, but still implements the interface's modified signature.
+private fun <T> consumedValueSlot(consume: suspend (T) -> Unit): SuspendValueSlot<T> = inlineValueSlot { consume(it) }
+
+private fun <T> verifyValueSlot(value: T, create: (suspend (T) -> Unit) -> SuspendValueSlot<T>) {
+    val gate = Gate<T>()
+    var observed = emptyList<T>()
+    val slot = create { received ->
+        gate.await()
+        observed = observed + received
+    }
+    verifySuspension(gate, value, value) {
+        slot.submit(value)
+        observed.single()
+    }
+}
+
 class InheritedSuspendTests {
     @TestAttribute
     fun importedInlineFactoryKeepsInheritedSuspendSlots() {
         val slot = producedInline {}
         val gate = Gate<String>()
         verifySuspension(gate, "inline", "inline") { slot.echo(gate) }
+    }
+
+    @TestAttribute
+    fun localAndImportedSuspendSamsImplementSelectedSlots() {
+        verifyValueSlot(41) { producedValueSlot(it) }
+        verifyValueSlot("inline") { consumedValueSlot(it) }
     }
 
     @TestAttribute
