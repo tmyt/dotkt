@@ -1,4 +1,5 @@
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.Emit;
 using System.Reflection.PortableExecutable;
 using System.Text;
@@ -86,12 +87,11 @@ Require(defaultSignature.ReadSignatureHeader().IsInstance && defaultSignature.Re
     && defaultSignature.ReadSignatureTypeCode() == SignatureTypeCode.Byte
     && defaultSignature.RemainingBytes == 0, "Unexpected physical default carrier constructor.");
 var defaultBytes = ReadDebugBody(ref defaultCarrier, 0);
-var defaultFacts = new MetadataAttributes(metadata).Find(parameterHandle,
-    "DotKt.Runtime.CompilerServices.KotlinBodyAttribute");
-Require(defaultFacts is { Int32Value: 0 }
-    && defaultFacts.BytesValue!.SequenceEqual(defaultBytes),
+var defaultFacts = new MetadataAttributes(metadata).ReadExecutableCarrierTable()[MetadataTokens.GetToken(parameterHandle)];
+var projectedDefault = defaultFacts.Unframe();
+Require(defaultFacts.ParameterIndex == 0 && projectedDefault.SequenceEqual(defaultBytes),
     "The projection metadata reader did not preserve the indexed default carrier.");
-var defaultPayload = MessagePack.MessagePackSerializer.ConvertToJson(defaultFacts.BytesValue!);
+var defaultPayload = MessagePack.MessagePackSerializer.ConvertToJson(projectedDefault);
 Require(defaultPayload.Contains("\"k\":\"sourcePoint\"") && !ContainsProducerDebugFacts(JsonNode.Parse(defaultPayload)!),
     "The default expression carrier must not contain the producer's source spans or locals.");
 
