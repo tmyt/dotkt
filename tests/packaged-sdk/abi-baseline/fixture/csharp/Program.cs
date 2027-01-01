@@ -1,7 +1,10 @@
 #nullable enable
 using System;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using abi.baseline;
+
+Console.WriteLine("visibility=" + ProducerKt.selectText("text"));
 
 var record = new LayoutRecord { left = 4, right = 9 };
 if (record.checksum() != 493 ||
@@ -23,6 +26,12 @@ string?[] updated = MiddleKt.updateSharedTexts(shared, (string? value) => (++cal
 if (!ReferenceEquals(updated, shared) || calls != 2 || shared[0] is not null || shared[1] != "second")
     throw new InvalidOperationException("Shared-text mutation changed identity or values");
 Console.WriteLine($"shared={shared[0] ?? "null"}/{shared[1]}");
+
+var completion = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+Task<int> pending = MiddleKt.resumeThrough(() => completion.Task);
+if (pending.IsCompleted) throw new InvalidOperationException("Expected a suspended operation");
+completion.SetResult(40);
+Console.WriteLine($"resumed={await pending.WaitAsync(TimeSpan.FromSeconds(10))}");
 
 public sealed class ClrStep : Step
 {

@@ -1,4 +1,5 @@
 import abi.baseline.*
+import kotlin.coroutines.*
 
 private fun escape(): Int {
     // This only compiles if the imported transform is still inline.
@@ -27,4 +28,14 @@ fun main() {
     check(updated === shared && calls == 2 && shared[0] == null && shared[1] == "second")
     println("shared=${shared[0]}/${shared[1]}")
     println("visibility=${selectText("text")}")
+
+    var pending: Continuation<Int>? = null
+    var answer: Int? = null
+    val deferred: suspend () -> Int = {
+        resumeThrough { suspendCoroutine<Int> { pending = it } }
+    }
+    deferred.startCoroutine(Continuation(EmptyCoroutineContext) { answer = it.getOrThrow() })
+    check(answer == null)
+    checkNotNull(pending).resume(40)
+    println("resumed=$answer")
 }

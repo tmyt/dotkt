@@ -229,7 +229,7 @@ for tfm in net8.0 net10.0; do
 done
 
 # Use the exact net8.0 client binaries on the .NET 10 runner, first retaining
-# both net8.0 libraries and then substituting the net10.0 candidate stack.
+# both net8.0 libraries and then substituting one library at a time.
 # Run this for the candidate's own cohort as well as every pinned net8.0 cohort.
 tfm=net8.0
 higher="$current/net10.0"
@@ -238,8 +238,9 @@ for i in "${!previous[@]}"; do
     [[ -d "$frozen" ]] || continue
     cross="$work/replay/$i/${tfm}-to-net10.0"
     mkdir -p "$cross"
-    echo "ABI replay: $frozen on net10.0 (stdlib only, then both libraries)"
+    echo "ABI replay: $frozen on net10.0 (stdlib, producer, middle)"
     replay_clients "$cross/stdlib" "$frozen" "$frozen" "$frozen" "$higher" "replay-net10.0-stdlib-$i" "$higher"
+    replay_clients "$cross/producer" "$frozen" "$higher" "$frozen" "$higher" "replay-net10.0-producer-$i" "$higher"
     replay_clients "$cross/libraries" "$frozen" "$higher" "$higher" "$higher" "replay-net10.0-libraries-$i" "$higher"
 done
 
