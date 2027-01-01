@@ -154,7 +154,7 @@ internal static class SlotMetadataCodec
             if (nodes is not null)
                 for (var i = 0; i < nodes.Count; i++)
                     if (TypeNodeDataEquality.Equal(nodes[i].Type, type)) return new(i);
-            var data = TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, type);
+            var data = TypeNodeCarrier.Encode(type);
             nodes ??= new(3);
             for (var i = 0; i < nodes.Count; i++)
                 if (data.AsSpan().SequenceEqual(nodes[i].Data)) return new(i);
@@ -180,12 +180,12 @@ internal static class SlotMetadataCodec
         return new(0, new SlotSourceOccurrence(position == 0 ? null : position - 1, fir));
     }
 
-    internal static SlotMetadata Decode(string codec, byte[] content, SlotMetadataTarget target,
+    internal static SlotMetadata Decode(byte[] content, SlotMetadataTarget target,
         Func<SlotSourceOccurrence, TypeNode>? resolveSignature = null, Func<TypeNode>? resolvePhysical = null)
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.DotKtAbiV1));
+            var reader = new MessagePackReader(content);
             var count = reader.ReadMapHeader();
             if (count is < 1 or > 8) throw new FormatException("invalid field count");
             TypeNode[]? nodes = null;
@@ -239,7 +239,7 @@ internal static class SlotMetadataCodec
                     var encoded = new byte[nodes.Length][];
                     for (var i = 0; i < nodes.Length; i++)
                     {
-                        var data = encoded[i] = TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, nodes[i]);
+                        var data = encoded[i] = TypeNodeCarrier.Encode(nodes[i]);
                         for (var j = 0; j < i; j++)
                             if (data.AsSpan().SequenceEqual(encoded[j])) throw new FormatException("duplicate local node");
                     }

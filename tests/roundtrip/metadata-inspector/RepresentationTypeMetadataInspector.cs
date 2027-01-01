@@ -33,11 +33,9 @@ internal static class RepresentationTypeMetadataInspector
                     "System.Runtime.CompilerServices.CompilerGeneratedAttribute"), "association definition is not trusted");
             var blob = metadata.GetBlobReader(attributes[0].Value);
             Require(blob.ReadUInt16() == 1, "association envelope changed");
-            var codec = blob.ReadSerializedString();
-            Require(codec is BirCarrier.DotKtAbiV1 or BirCarrier.DotKtAbiDeflateV1, "association did not use the selected MessagePack codec");
             var length = blob.ReadInt32();
             Require(length >= 0 && length <= blob.RemainingBytes - 2, "association payload length changed");
-            var source = TypeMetadataCodec.Decode(codec!, blob.ReadBytes(length), declaration.GetGenericParameters().Count).Representation;
+            var source = TypeMetadataCodec.Decode(BirCarrier.Unframe(blob.ReadBytes(length)), declaration.GetGenericParameters().Count).Representation;
             Require(source is TypeNode.Fqn { Name: Source, Args: null, Classifier: null, ProducerRelative: true },
                 "association does not preserve the exact Kotlin classifier");
             Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "unexpected association arguments");

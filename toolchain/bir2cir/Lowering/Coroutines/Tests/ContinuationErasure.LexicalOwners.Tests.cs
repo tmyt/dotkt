@@ -155,8 +155,8 @@ static partial class ContinuationErasure
         var suspend = new BirNewSuspendLambda { Arity = 0, Params = Array.Empty<BirLambdaParameter>(),
             Captures = new[] { capture }, CapValues = new IBirExpression[] { Zero() }, SuspendRet = integer,
             Body = Array.Empty<IBirStatement>() };
-        var frozen = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, new BirInlinePayload {
-            V = 1, Fqn = "OuterRoles.inline", Owner = "OuterRoles", Recv = "none", Static = true,
+        var frozen = ExecutableBirCodec.EncodeInline(new BirInlinePayload {
+            Fqn = "OuterRoles.inline", Owner = "OuterRoles", Recv = "none", Static = true,
             Params = new[] { new BirParameter { Name = "$outer", Type = integer, Outer = true } }, Ret = integer,
             Body = new IBirStatement[] { new BirReturn { Value = Zero() } },
         });
@@ -184,7 +184,7 @@ static partial class ContinuationErasure
                 && ReferenceEquals(suspend.Captures.Value[0], capture) && field._nativeLocation.Value && read._nativeFieldAddress.Value,
                 "consumption replaced actual records/vectors or erased a physical-location proof");
             Need(ReferenceEquals(method.InlineBir.Value, frozen) && frozen.AsSpan().SequenceEqual(frozenBytes)
-                && ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, frozen).Params.Value[0].Outer.Value,
+                && ExecutableBirCodec.ReadInline(frozen).Params.Value[0].Outer.Value,
                 "consumption rewrote frozen executable metadata");
         }
     }

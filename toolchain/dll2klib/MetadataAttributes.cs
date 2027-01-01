@@ -44,7 +44,7 @@ internal sealed partial class MetadataAttributes
         _companions = new(IndexCompanionAssociations);
         _richEnums = new(IndexRichEnums);
         _carrierAdmissions = new(CheckCarrierAdmissions);
-        _dotKtAssembly = HasAssemblyMarker();
+        _dotKtAssembly = AssemblyAbiProfile.IsDotKt(md);
         _standardLibrary = new(() => HasStandardLibraryMarker());
         _trusted = new(IndexTrustedCarriers);
     }
@@ -225,7 +225,7 @@ internal sealed partial class MetadataAttributes
             if (ReadStructuralPayload(owner, TypeMetadataCodec.AttributeName) is not { } payload) return null;
             var definition = _md.GetTypeDefinition(owner);
             var parameters = definition.GetGenericParameters();
-            var facts = TypeMetadataCodec.Decode(payload.Codec, payload.Content, parameters.Count);
+            var facts = TypeMetadataCodec.Decode(payload, parameters.Count);
             if (facts.ManagedReference is { } contract &&
                 ((definition.Attributes & TypeAttributes.Interface) == 0 ||
                  parameters.Any(handle => (_md.GetGenericParameter(handle).Attributes & GenericParameterAttributes.VarianceMask) != 0) ||
@@ -557,7 +557,7 @@ internal sealed partial class MetadataAttributes
                     Bounds: constraints, SuspendResult: logicalResult, Accessor: property);
             }
             if (owner.Kind == HandleKind.FieldDefinition)
-                return MemberMetadataCodec.Decode(payload.Codec, payload.Content, MemberMetadataTarget.Field,
+                return MemberMetadataCodec.Decode(payload, MemberMetadataTarget.Field,
                     firProperty: Module.Fields.GetValueOrDefault(MetadataTokens.GetToken(owner))?.Type,
                     physicalField: () => NativeSignatureReader.DeclarationSlot(_md, owner));
             if (owner.Kind != HandleKind.MethodDefinition)
@@ -569,7 +569,7 @@ internal sealed partial class MetadataAttributes
             if (physicalName == ".cctor") throw new BadImageFormatException("no Kotlin member facts on a type initializer");
             var arity = method.GetGenericParameters().Count;
             var target = physicalName == ".ctor" ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method;
-            var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity, PhysicalMemberFrame(handle),
+            var facts = MemberMetadataCodec.Decode(payload, target, arity, PhysicalMemberFrame(handle),
                 _md.GetGuid(_md.GetModuleDefinition().Mvid), MetadataTokens.GetToken(handle));
             if (facts.Flags.HasFlag(MemberFlags.TargetName))
             {
@@ -693,7 +693,7 @@ internal sealed partial class MetadataAttributes
             var sequence = _md.GetParameter(parameter).SequenceNumber;
             var method = _slotParameterOwners.Value[MetadataTokens.GetRowNumber(parameter)];
             var facts = ReadStructuralPayload(owner, name) is { } payload
-                ? SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataCodec.Target(owner.Kind, sequence),
+                ? SlotMetadataCodec.Decode(payload, SlotMetadataCodec.Target(owner.Kind, sequence),
                     occurrence => occurrence.InFir
                         ? occurrence.In(FirTypes(method)!)
                         : occurrence.In(Member(method)!.Callable!.Signature!),
@@ -730,14 +730,14 @@ internal sealed partial class MetadataAttributes
         return SlotMetadata.FromSource(facts, type, linked ? source?.ContextCount(sequence) ?? 0 : 0);
     }
 
-    private (string Codec, byte[] Content)? ReadStructuralPayload(EntityHandle owner, string name)
+    private byte[]? ReadStructuralPayload(EntityHandle owner, string name)
     {
         var rows = _md.GetCustomAttributes(owner).Select(_md.GetCustomAttribute)
             .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
         if (rows.Length == 0) return null;
         if (rows.Length != 1) throw new InvalidDataException($"duplicate trusted [{name}] carriers");
         var payload = Decode(name, rows[0].Value);
-        return (payload.StringValue!, payload.BytesValue!);
+        return payload.BytesValue!;
     }
 
     private int SourceOwnerArity(TypeDefinitionHandle handle) => _sourceOwnerArities.GetOrAdd(handle, owner =>
@@ -763,17 +763,14 @@ internal sealed partial class MetadataAttributes
         (Member(method)?.SuspendResult as MemberSuspendResult.Literal)?.Type;
 
     // Assembly alias metadata intentionally permits multiple applications: one exact carrier per declaration.
-    public IReadOnlyList<(string Codec, byte[] Content)> CarrierPayloads(EntityHandle owner, string name)
+    public IReadOnlyList<byte[]> CarrierPayloads(EntityHandle owner, string name)
     {
-        var result = new List<(string, byte[])>();
+        var result = new List<byte[]>();
         foreach (var handle in _md.GetCustomAttributes(owner))
         {
             var attribute = _md.GetCustomAttribute(handle);
             if (!IsExactTrustedCarrier(attribute, name)) continue;
-            var decoded = Decode(name, attribute.Value);
-            if (decoded.StringValue is not { } version || decoded.BytesValue is not { } bytes)
-                throw new InvalidDataException($"[{name}] requires (version, byte[]) arguments");
-            result.Add((version, bytes));
+            result.Add(Decode(name, attribute.Value).BytesValue!);
         }
         return result;
     }
@@ -846,7 +843,7 @@ internal sealed partial class MetadataAttributes
         }
         if (name == NullableContext)
             return new(name, ByteValue: reader.ReadByte());
-        if (name == "System.Reflection.AssemblyMetadataAttribute")
+        if (name == AssemblyAbiProfile.AttributeName)
             return new(name, StringValue: reader.ReadSerializedString(), StringValue2: reader.ReadSerializedString());
         if (name == "kotlin.clr.ClrTypeAlias")
             return new(name, StringValue: reader.ReadSerializedString(), StringValue2: reader.ReadSerializedString());
@@ -858,49 +855,27 @@ internal sealed partial class MetadataAttributes
                 throw new BadImageFormatException("ExtensionMarker named arguments");
             return new(name, StringValue: marker);
         }
-        if (CompilerCarrierCatalog.Find(name) is { CodecSlot: >= 0 } carrier)
+        if (CompilerCarrierCatalog.Find(name) is { PayloadSlot: >= 0 } carrier)
         {
-            int? parameterIndex = carrier.CodecSlot == 1 ? reader.ReadInt32() : null;
-            var version = reader.ReadSerializedString();
+            int? parameterIndex = carrier.PayloadSlot == 1 ? reader.ReadInt32() : null;
             var count = reader.ReadInt32();
-            if (version is null || count < 0 || count > reader.RemainingBytes - 2)
+            if (count < 1 || count > reader.RemainingBytes - 2)
                 throw new BadImageFormatException("carrier");
-            var bytes = reader.ReadBytes(count);
+            var bytes = BirCarrier.Unframe(reader.ReadByte(), reader.ReadBytes(count - 1));
             if (reader.ReadUInt16() != 0 || reader.RemainingBytes != 0)
                 throw new BadImageFormatException("carrier named arguments");
-            return new(name, Int32Value: parameterIndex, StringValue: version, BytesValue: bytes);
+            return new(name, Int32Value: parameterIndex, BytesValue: bytes);
         }
         return new(name);
     }
 
-    private bool HasAssemblyMarker() =>
-        HasAssemblyMetadata("DotKt.Compiler", "metadata-v1", type =>
-            type.Kind == HandleKind.TypeReference &&
-            _md.GetTypeReference((TypeReferenceHandle)type).ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
-            IsAssemblyMarkerScope(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName()));
-
-    // AssemblyMetadataAttribute may resolve through a reference facade or to
-    // CoreLib. A same-named assembly with a different identity defines a different attribute.
-    internal static bool IsAssemblyMarkerScope(AssemblyName assembly)
-    {
-        ReadOnlySpan<byte> token = assembly.GetPublicKeyToken();
-        return assembly.Name switch
-        {
-            "System.Runtime" => token is [0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a],
-            "System.Private.CoreLib" => token is [0x7c, 0xec, 0x85, 0xd7, 0xbe, 0xa7, 0x79, 0x8e],
-            "netstandard" => token is [0xcc, 0x7b, 0x13, 0xff, 0xcd, 0x2d, 0xdd, 0x51],
-            "mscorlib" => token is [0xb7, 0x7a, 0x5c, 0x56, 0x19, 0x34, 0xe0, 0x89],
-            _ => false,
-        };
-    }
-
     internal bool HasStandardLibraryMarker(Func<EntityHandle, bool>? markerType = null) =>
-        HasAssemblyMetadata("DotKt.LibraryKind", "stdlib", markerType);
+        _dotKtAssembly && HasAssemblyMetadata("DotKt.LibraryKind", "stdlib", markerType);
 
     private bool HasAssemblyMetadata(string key, string value, Func<EntityHandle, bool>? markerType = null)
     {
         if (!_md.IsAssembly) return false;
-        return All(_md.GetAssemblyDefinition().GetCustomAttributes(), "System.Reflection.AssemblyMetadataAttribute", markerType: markerType)
+        return All(_md.GetAssemblyDefinition().GetCustomAttributes(), AssemblyAbiProfile.AttributeName, markerType: markerType)
             .Any(a => a.StringValue == key && a.StringValue2 == value);
     }
 
@@ -1026,7 +1001,7 @@ internal sealed partial class MetadataAttributes
         var reference = _md.GetTypeReference((TypeReferenceHandle)handle);
         return _md.StringComparer.Equals(reference.Namespace, ns) && _md.StringComparer.Equals(reference.Name, name) &&
             reference.ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
-            IsAssemblyMarkerScope(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName());
+            AssemblyAbiProfile.IsFrameworkScope(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName());
     }
 
     private EntityHandle AttributeType(EntityHandle constructor)

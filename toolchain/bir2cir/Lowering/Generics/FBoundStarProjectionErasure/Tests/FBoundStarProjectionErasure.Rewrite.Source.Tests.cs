@@ -132,7 +132,7 @@ static partial class FBoundStarProjectionErasure
                 "generic array result lost its physical instantiation, nullable presence or live argument");
 
             var opaque = DefaultBirCarrier.Create(0, new BirLocal { Binding = new BirLocalBinding(), Sty = logical });
-            var opaqueBytes = ((BirOpaqueBytes)opaque.Args.Value[2]).Bytes.Value;
+            var opaqueBytes = ExecutableBirCodec.Content(opaque).Bytes.Value;
             var bodyRead = new BirCallInstance { Target = BirInstanceTarget.Kotlin(logical, "read-box"), Method = "read",
                 Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = logical }, Args = Array.Empty<IBirExpression>(),
                 Ret = variable, Sty = any, Sig = Array.Empty<TypeNode>() };
@@ -152,7 +152,7 @@ static partial class FBoundStarProjectionErasure
             Require(ReferenceEquals(file.Types.Value, sourceTypes) && ReferenceEquals(use.Body.Value, body)
                 && ((BirExpressionStatement)body[0]).Expr.Value is BirCallInstance actual
                 && ReferenceEquals(actual, bodyRead) && actual.OwnerType.Value == carrier
-                && ReferenceEquals(((BirOpaqueBytes)opaque.Args.Value[2]).Bytes.Value, opaqueBytes),
+                && ReferenceEquals(ExecutableBirCodec.Content(opaque).Bytes.Value, opaqueBytes),
                 "whole body rewriting replaced owning declarations/arrays or entered executable carrier bytes");
             Require(ReferenceEquals(selectedField.ReturnType.Value, physicalArray),
                 "use-site projection changed an already selected CLR field signature");

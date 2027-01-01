@@ -112,7 +112,7 @@ static partial class RoundtripMetadata
 
         static void MustReject(byte[] bytes, int arity, bool constructor = false)
         {
-            try { DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1, bytes, arity, constructor); }
+            try { DeclarationIdentityCodec.Decode(bytes, arity, constructor); }
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Malformed current declaration record was accepted");
         }
@@ -303,8 +303,7 @@ static partial class RoundtripMetadata
     }
 
     static SlotMetadata SlotPayload(BirAttribute attribute, SlotMetadataTarget target) =>
-        SlotMetadataCodec.Decode(((BirLiteral.TextLiteral)((BirAttributeLiteral)attribute.Args.Value[0]).Value.Value).Value,
-            ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target);
+        SlotMetadataCodec.Decode(((BirOpaqueBytes)attribute.Args.Value[0]).Bytes.Value, target);
 
     static DeclarationIdentityMetadata IdentityPayload(BirAttribute attribute, int arity = 0, bool constructor = false) =>
         MemberPayload(attribute, arity, constructor ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method).Callable;
@@ -454,9 +453,7 @@ static partial class RoundtripMetadata
     static string AttributeName(BirAttribute attribute) => ((TypeNode.Fqn)attribute.Attr.Value).Name;
     static MemberMetadata MemberPayload(BirAttribute attribute, int arity = 0, MemberMetadataTarget target = MemberMetadataTarget.Method,
         MemberPhysicalFrame? physical = null) =>
-        MemberMetadataCodec.Decode(((BirLiteral.TextLiteral)((BirAttributeLiteral)attribute.Args.Value[0]).Value.Value).Value,
-            ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target, arity, physical);
+        MemberMetadataCodec.Decode(((BirOpaqueBytes)attribute.Args.Value[0]).Bytes.Value, target, arity, physical);
     static JsonNode AttributePayload(BirAttribute attribute)
-        => BirCarrier.DecodeMetadata(((BirLiteral.TextLiteral)((BirAttributeLiteral)attribute.Args.Value[0]).Value.Value).Value,
-            ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value);
+        => BirCarrier.DecodeMetadata(((BirOpaqueBytes)attribute.Args.Value[0]).Bytes.Value);
 }

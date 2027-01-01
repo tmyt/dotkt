@@ -28,7 +28,7 @@ static class DefaultBirCarrier
     internal static BirAttribute Create(int index, BirGraphValue body)
     {
         DeclarationSelectionCustody.Publish(body, $"default payload {index}");
-        return ExecutableBirCodec.Carrier(ExecutableBirCodec.EncodeExpression(ExecutableBirCodec.Codec, (IBirExpression)body), index);
+        return ExecutableBirCodec.Carrier(ExecutableBirCodec.EncodeExpression((IBirExpression)body), index);
     }
 
     // An inline formal is not a CLR parameter. Its nested default travels as
@@ -38,19 +38,13 @@ static class DefaultBirCarrier
         Body = OptionalField<IBirExpression>.Of(Decode(attribute)),
     };
 
-    internal static IBirExpression Decode(BirAttribute attribute) => Decode(attribute, null);
+    internal static IBirExpression Decode(BirAttribute attribute) =>
+        ExecutableBirCodec.ReadExpression(ExecutableBirCodec.Content(attribute).Bytes.Value);
 
-    static IBirExpression Decode(BirAttribute attribute, Guid? module, DefinitionImports imports = null)
-    {
-        var arguments = attribute.Args.Value;
-        var codec = ((BirLiteral.TextLiteral)((BirConstant)arguments[1]).Value.Value).Value;
-        return ExecutableBirCodec.ReadExpression(codec, ((BirOpaqueBytes)arguments[2]).Bytes.Value, module, imports);
-    }
-
-    internal static IBirExpression Import(string codec, byte[] content, string producerAssembly, string path,
+    internal static IBirExpression Import(byte[] content, string producerAssembly, string path,
         Guid? module = null, DefinitionImports imports = null) =>
         (IBirExpression)MaterializedBirPayload.AdmitImported(
-            (BirGraphValue)ExecutableBirCodec.ReadExpression(codec, content, module, imports),
+            (BirGraphValue)ExecutableBirCodec.ReadExpression(content, module, imports),
             producerAssembly, path, module, imports);
 
     internal static IBirExpression OfParameter(BirParameter parameter) => parameter.Attrs.OrEmpty()
@@ -64,11 +58,10 @@ static class DefaultBirCarrier
     internal static void Rewrite(BirAttribute attribute, Func<IBirExpression, IBirExpression> rewrite,
         Guid? module = null, DefinitionImports imports = null)
     {
-        var arguments = attribute.Args.Value;
-        var codec = ((BirLiteral.TextLiteral)((BirConstant)arguments[1]).Value.Value).Value;
-        var payload = rewrite(Decode(attribute, module, imports));
+        var bytes = ExecutableBirCodec.Content(attribute);
+        var payload = rewrite(ExecutableBirCodec.ReadExpression(bytes.Bytes.Value, module, imports));
         DeclarationSelectionCustody.Publish((BirGraphValue)payload, "default payload");
-        ((BirOpaqueBytes)arguments[2]).Bytes = ExecutableBirCodec.EncodeExpression(codec, payload);
+        bytes.Bytes = ExecutableBirCodec.EncodeExpression(payload);
     }
 
     internal static void SelfTest()
@@ -88,12 +81,13 @@ static class DefaultBirCarrier
         var frozen = frozenParameter.ToDom();
         var wireAttribute = frozen["attrs"][0];
         if (frozen["defaultBir"] != null
-            || !((BirGraphValue)ExecutableBirCodec.ReadExpression(wireAttribute["args"][1]["value"].GetValue<string>(),
-                Convert.FromBase64String(wireAttribute["args"][2]["bytes"].GetValue<string>()))).StructurallyEquals(body)
+            || !((BirGraphValue)ExecutableBirCodec.ReadExpression(
+                Convert.FromBase64String(wireAttribute["args"][1]["bytes"].GetValue<string>()))).StructurallyEquals(body)
             || !source.DefaultBir.HasValue)
             throw new InvalidOperationException("Default BIR source fact did not round-trip through the shared codec");
-        if (TypeJson.OwnerName(wireAttribute["argTypes"][0]) != "System.Int32"
-            || TypeJson.OwnerName(wireAttribute["argTypes"][1]) != "System.String")
+        if (wireAttribute["argTypes"].AsArray().Count != 2 || wireAttribute["args"].AsArray().Count != 2
+            || TypeNode.Read(wireAttribute["argTypes"][0]) is not TypeNode.Fqn { Name: "System.Int32" }
+            || TypeNode.Read(wireAttribute["argTypes"][1]) is not TypeNode.Array { Elem: TypeNode.Fqn { Name: "System.Byte" } })
             throw new InvalidOperationException("Default carrier must name its exact physical constructor slots");
         var attribute = frozenParameter.Attrs.Value[0];
         var arguments = attribute.Args.Value;

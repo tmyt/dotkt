@@ -92,7 +92,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
             {
                 attribute.LocalCtorIndex = default;
-                new EmbeddedBirMessagePack(_definitions!, _publication).Publish((BirOpaqueBytes)attribute.Args.Value[2],
+                new EmbeddedBirMessagePack(_definitions!, _publication).Publish(ExecutableBirCodec.Content(attribute),
                     (BirGraphValue)DefaultBirCarrier.Decode(attribute));
             }
         });

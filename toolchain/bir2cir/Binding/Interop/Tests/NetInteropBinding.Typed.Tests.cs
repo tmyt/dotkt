@@ -46,7 +46,7 @@ static partial class NetInteropBinding
             Target = BirStaticTarget.Native(CoreKey(typeof(Math).GetMethod("Abs", [typeof(int)])), ownerType: new TypeNode.Fqn("System.Math")),
             Method = "Abs",
             Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { index } };
-        var opaque = new BirInlinePayload { V = 1, Fqn = "NativeProbeKt.carrier", FileClass = "NativeProbeKt", Static = true,
+        var opaque = new BirInlinePayload { Fqn = "NativeProbeKt.carrier", FileClass = "NativeProbeKt", Static = true,
             Recv = "none", Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Unit"),
             Body = new IBirStatement[] { Statement(opaqueCall) } };
         string CoreKey(System.Reflection.MethodInfo selected)
@@ -201,7 +201,7 @@ static partial class NetInteropBinding
         }
         RequireSelection(new BirCallInstance { Target = BirInstanceTarget.Lowered(dateTime), Method = "compareTo", Recv = Operand(),
             Sig = new TypeNode[] { dateTime }, Args = new IBirExpression[] { Operand() } });
-        var inlineBytes = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, opaque);
+        var inlineBytes = ExecutableBirCodec.EncodeInline(opaque);
         var opaqueFile = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "carrier", InlineBir = inlineBytes } } };
         Apply(opaqueFile, refs);
         if (!ReferenceEquals(opaqueFile.Methods.Value[0].InlineBir.Value, inlineBytes))

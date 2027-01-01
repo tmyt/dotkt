@@ -494,8 +494,7 @@ static partial class UnsafeAccessorLowering
         var published = (BirCallInstance)((BirReturn)inline.Body.Value[0]).Value.Value;
         var entry = child.Methods.Value.Single(m => !ReferenceEquals(m, inline));
         DeclarationSelectionCustody.Publish(published, "inline super");
-        var codec = ExecutableBirCodec.Codec;
-        var decoded = (BirCallInstance)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, published));
+        var decoded = (BirCallInstance)ExecutableBirCodec.ReadExpression(ExecutableBirCodec.EncodeExpression(published));
         RequireSourceAccess(ReferenceEquals(published.LocalMethodDefinition, entry.LocalMethodDefinition)
             && decoded.LocalMethodDefinition == null && decoded.DeclarationId.Value == entry.DeclarationId.Value
             && decoded.OwnerType.Value is TypeNode.Fqn { Name: "Child" }, "inline super lost its portable target");
@@ -534,7 +533,7 @@ static partial class UnsafeAccessorLowering
             && read.DeclarationId.Value == emitted.DeclarationId.Value, "lost the selected protected field application");
         read.Recv = new BirThis();
         DeclarationSelectionCustody.Publish(loan, "inline field address");
-        var roundtripped = (BirByRefLoad)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, loan));
+        var roundtripped = (BirByRefLoad)ExecutableBirCodec.ReadExpression(ExecutableBirCodec.EncodeExpression(loan));
         RequireSourceAccess(roundtripped.ReplayableFieldAddress.OrDefault()
             && ((BirCallInstance)roundtripped.Ptr.Value).DeclarationId.Value == emitted.DeclarationId.Value,
             "published field address lost its selected target or replay semantics");

@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -40,7 +41,7 @@ static partial class BirFileCodec
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("reserved synthetic CIR name")) { }
         // A misleading suffix must never select the host codec.
-        var json = BirCarrier.EncodeBody(BirCarrier.JsonV1, source, (writer, value) => value.WriteJson(writer));
+        var json = BirCarrier.WriteJsonBody(source, (writer, value) => value.WriteJson(writer));
         var retry = Lower(new BirBuffer("memory.bir.msgpack", json, BirFormat.Json));
         if (ReferenceEquals(first.Fields, retry.Fields) || !snapshot.SequenceEqual(CirFileCodec.Encode(first)))
             throw new InvalidOperationException("In-memory lowering reused or mutated an earlier result");
@@ -95,7 +96,7 @@ static partial class BirFileCodec
 
     internal static void SelfTest()
     {
-        byte[] Json(BirFileDeclaration file) => BirCarrier.EncodeBody(BirCarrier.JsonV1, file, (writer, value) => value.WriteJson(writer));
+        byte[] Json(BirFileDeclaration file) => BirCarrier.WriteJsonBody(file, (writer, value) => value.WriteJson(writer));
         BirFileDeclaration Roundtrip(BirFileDeclaration file)
         {
             var bytes = Encode(file);
@@ -197,13 +198,12 @@ static partial class BirFileCodec
         })
         {
             var json = $$$"""{"k":"callStatic","target":{{{target}}},"method":"read","args":[]}""";
-            var expected = (BirCallStatic)ExecutableBirCodec.ReadExpression(BirCarrier.JsonV1, Encoding.UTF8.GetBytes(json));
-            foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
-            {
-                var restored = ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, expected));
-                if (!expected.StructurallyEquals((BirGraphValue)restored))
-                    throw new InvalidOperationException($"Changed {codec} static selection: {target}");
-            }
+            var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(json));
+            if (!reader.Read()) throw new FormatException();
+            var expected = (BirCallStatic)BirGraphJson.ReadBirExpression(ref reader);
+            var restored = ExecutableBirCodec.ReadExpression(ExecutableBirCodec.EncodeExpression(expected));
+            if (!expected.StructurallyEquals((BirGraphValue)restored))
+                throw new InvalidOperationException($"Changed embedded static selection: {target}");
         }
 
         var contractApplication = new TypeNode.Fqn("Contract`1", [new TypeNode.Tv("type", 0)]) { Assembly = "Library" };
@@ -220,33 +220,30 @@ static partial class BirFileCodec
             || !RefusesRetarget(() => linkedTarget.AuthorNative("other"))
             || !RefusesRetarget(() => linkedTarget.WithLocalDefinition(new MethodDefinitionIdentity())))
             throw new InvalidOperationException("A linked constrained target can be silently rebound");
-        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
+        foreach (var target in new[] { BirConstrainedTarget.Kotlin(contractApplication, "selected", "witness"),
+                     BirConstrainedTarget.Native(contractApplication, "key"), BirConstrainedTarget.External(reference) })
         {
-            foreach (var target in new[] { BirConstrainedTarget.Kotlin(contractApplication, "selected", "witness"),
-                         BirConstrainedTarget.Native(contractApplication, "key"), BirConstrainedTarget.External(reference) })
-            {
-                var invocation = new BirConstrainedCall { Target = target, Method = "Pick", Recv = new BirThis(),
-                    RecvType = new TypeNode.Tv("method", 1), TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 2) },
-                    Args = Array.Empty<IBirExpression>() };
-                var restored = ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, invocation));
-                if (!invocation.StructurallyEquals((BirGraphValue)restored))
-                    throw new InvalidOperationException("Constrained target changed its owner, method or receiver frame");
-            }
-            var local = new BirConstrainedCall {
-                Target = BirConstrainedTarget.Local(contractApplication, new MethodDefinitionIdentity()), Method = "Pick",
-                Args = Array.Empty<IBirExpression>()
-            };
-            bool refused = false;
-            try { ExecutableBirCodec.EncodeExpression(codec, local); }
-            catch (FormatException) { refused = true; }
-            if (!refused) throw new InvalidOperationException("An embedded body exported a live local target");
-            var witnessed = local with { Target = BirConstrainedTarget.Kotlin(contractApplication, "selected", "unrelated-native-method") };
-            var restoredWitness = (BirConstrainedCall)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, witnessed));
-            bool rejectedWitness = false;
-            try { restoredWitness.LocalMethodDefinition = new MethodDefinitionIdentity(); }
-            catch (InvalidOperationException) { rejectedWitness = true; }
-            if (!rejectedWitness) throw new InvalidOperationException("A local constrained call discarded a conflicting native selection");
+            var invocation = new BirConstrainedCall { Target = target, Method = "Pick", Recv = new BirThis(),
+                RecvType = new TypeNode.Tv("method", 1), TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 2) },
+                Args = Array.Empty<IBirExpression>() };
+            var restored = ExecutableBirCodec.ReadExpression(ExecutableBirCodec.EncodeExpression(invocation));
+            if (!invocation.StructurallyEquals((BirGraphValue)restored))
+                throw new InvalidOperationException("Constrained target changed its owner, method or receiver frame");
         }
+        var local = new BirConstrainedCall {
+            Target = BirConstrainedTarget.Local(contractApplication, new MethodDefinitionIdentity()), Method = "Pick",
+            Args = Array.Empty<IBirExpression>()
+        };
+        bool refused = false;
+        try { ExecutableBirCodec.EncodeExpression(local); }
+        catch (FormatException) { refused = true; }
+        if (!refused) throw new InvalidOperationException("An embedded body exported a live local target");
+        var witnessed = local with { Target = BirConstrainedTarget.Kotlin(contractApplication, "selected", "unrelated-native-method") };
+        var restoredWitness = (BirConstrainedCall)ExecutableBirCodec.ReadExpression(ExecutableBirCodec.EncodeExpression(witnessed));
+        bool rejectedWitness = false;
+        try { restoredWitness.LocalMethodDefinition = new MethodDefinitionIdentity(); }
+        catch (InvalidOperationException) { rejectedWitness = true; }
+        if (!rejectedWitness) throw new InvalidOperationException("A local constrained call discarded a conflicting native selection");
 
         var valid = Encode(input);
         foreach (var malformed in new[] { valid[..^1], valid.Concat(new byte[] { 0 }).ToArray(), "DOTKT\0CIR\0MSGPACK\0"u8.ToArray() })

@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking:** DotKt assemblies now declare their binary format independently
+  of their package version. Rebuild Kotlin libraries and their dependents
+  together for the first stable ABI. Ordinary .NET libraries are unaffected.
+
 - Kotlin libraries can expose an inherited event implemented by a base
   class in another DotKt assembly. Consumers bind both subscription and
   removal to that event through either image.

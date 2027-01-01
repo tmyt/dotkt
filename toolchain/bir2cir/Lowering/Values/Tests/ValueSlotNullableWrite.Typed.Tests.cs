@@ -25,7 +25,7 @@ static partial class ValueSlotNullableWrite
             Sty = OptionalField<TypeNode>.Null });
         var opaque = DefaultBirCarrier.Create(0, new BirIsInstance { Type = new TypeNode.Nullable(text),
             E = new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("opaque") } });
-        var bytes = ((BirOpaqueBytes)opaque.Args.Value[2]).Bytes.Value.ToArray();
+        var bytes = ExecutableBirCodec.Content(opaque).Bytes.Value.ToArray();
         var parameter = new BirParameter { Name = "argument", Type = integer, Attrs = new[] { opaque } };
         var method = new BirFunctionDeclaration { Name = "slots", Params = new[] { parameter }, Ret = new TypeNode.Fqn("kotlin.Unit"),
             Body = new IBirStatement[] {
@@ -98,7 +98,7 @@ static partial class ValueSlotNullableWrite
             || ((BirNewArraySized)constructions[1]).Elem.Value != new TypeNode.Fqn("object")
             || ((BirNewArrayInit)constructions[2]).Elem.Value != new TypeNode.Fqn("object")
             || !nullableTest.NullMatches.OrDefault() || plainTest.NullMatches.IsPresent
-            || !bytes.AsSpan().SequenceEqual(((BirOpaqueBytes)opaque.Args.Value[2]).Bytes.Value))
+            || !bytes.AsSpan().SequenceEqual(ExecutableBirCodec.Content(opaque).Bytes.Value))
             throw new InvalidOperationException("Typed nullable array/isInst lowering missed an owning operand or entered an opaque default");
         Console.WriteLine("[typed nullable prefix] self-test OK (platform slots, iterable targets, array elements, nullable isInst, identities and opaque defaults)");
     }
