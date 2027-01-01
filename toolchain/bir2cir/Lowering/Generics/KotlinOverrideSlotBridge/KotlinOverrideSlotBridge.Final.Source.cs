@@ -504,6 +504,13 @@ static partial class KotlinOverrideSlotBridge
             if (!needsSignature && definition.Kind == "class" && selectedBody == null && implementation.Source is { } body)
             {
                 var native = IsNativeSlotOwner(slot.DescriptorSpec, defs, refs);
+                // A Kotlin override can select a native MethodDef through an
+                // explicit alias, without a native key on the original edge.
+                // Reserve the direct implementation's signature just as for
+                // a native override; additional MethodImpls do not own it.
+                if (slot.NativeInterfaceMethod != null && slot.SelectedReferenceOverride?.Row != null
+                    && slot.AuthoredOwner is { } authoredOwner && refs.IsAliasedOwner(authoredOwner))
+                    body.HasNativeOverrideSlot = true;
                 // Name/signature reuse can cease after allocation. Keep the
                 // actual local MethodDef even for an inherited interface slot
                 // or a Kotlin alias emitted only in the reference image.
