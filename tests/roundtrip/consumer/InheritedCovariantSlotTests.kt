@@ -160,6 +160,10 @@ class InheritedCovariantSlotTests {
         check(boxed.value().compareTo(7) == 0)
         val echo: EchoMiddle = ImportedEcho()
         check(echo.echo(7) == 7 && echo.echo("echo") == "echo" && echo.echo<String?>(null) == null)
+        // Successful dispatch alone cannot distinguish an override from a
+        // forwarding MethodImpl on a new, unrelated public virtual slot.
+        val method = (echo as System.Object).GetType().GetMethod("echo")!!
+        check(method.GetBaseDefinition().DeclaringType!!.FullName == "inheritedcovariantreference.EchoBase")
         val overloads: OverloadMiddle = ImportedOverloads()
         check(overloads.choose(ImportedLeftValue()) == 1 && overloads.choose(ImportedRightValue()) == 2)
         val middle: Factory = FactoryMiddle()

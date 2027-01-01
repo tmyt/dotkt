@@ -50,8 +50,11 @@ public static class ByRefLikeApi
     public static int ReadStack(IValueRelay relay) => relay.Read(new StackValue(11));
     public static int ReadHeap(IValueRelay relay) => relay.Read(new HeapValue(7), 3);
     public static RelayResult MakeStack(IStackFactory factory) => factory.Make<StackValue>();
-    public static int ReadKeyed(KeyedRelay<int> relay) =>
-        relay.Read(new StackValue(7), 2) + relay.Read(new HeapValue(11), "abc");
+    public static int ReadKeyed(KeyedRelay<int> relay)
+    {
+        int key = 2;
+        return relay.Read(new StackValue(7), in key) + relay.Read(new HeapValue(11), "abc");
+    }
 
     public static Tally MakeTally(int v) => new Tally(v);
     public static int ReadTally(Tally t) => t.V;
@@ -111,6 +114,7 @@ public class BoxFactoryBase { public virtual FactoryBox<T?> Box<T>() where T : c
 #nullable restore
 public abstract class KeyedRelay<K>
 {
-    public abstract int Read<T>(T value, K key) where T : IRelayValue, allows ref struct;
+    // A virtual `in` parameter carries a required modifier in the native slot.
+    public abstract int Read<T>(T value, in K key) where T : IRelayValue, allows ref struct;
     public abstract int Read<T>(T value, string key) where T : IRelayValue;
 }
