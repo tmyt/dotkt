@@ -34,7 +34,7 @@ static partial class AliasHelperHoist
         return root;
     }
 
-    static bool IsAliasTypeDef(string name, ReferenceMetadataIndex refs, out string fqn)
+    internal static bool IsAliasTypeDef(string name, ReferenceMetadataIndex refs, out string fqn)
     {
         fqn = null;
         if (name == null || !refs.OwnsStdlibRuntimeDeclaration(name)) return false;
@@ -85,10 +85,39 @@ static partial class AliasHelperHoist
                     receiver ??= ReceiverType(declaration.Name.Value, frame, representations)));
         }
         if (methods.Count == 0) return null;
-        return new BirClassDefinition { Name = ReferenceMetadataIndex.HelperTypeName(owner), Kind = "class",
+        var host = ReferenceMetadataIndex.HelperTypeName(owner);
+        MovePrivateBodies(declaration, methods, host);
+        return new BirClassDefinition { Name = host, Kind = "class",
             Generated = true, Abstract = false, Vis = "public", Base = OptionalField<TypeNode>.Null,
             Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(),
             Ctors = Array.Empty<BirConstructor>(), Methods = methods.ToArray() };
+    }
+
+    // Rule-3 entries move off the alias. Their implementation-only chain
+    // already has an explicit receiver and its own method frame. Move only
+    // bodies reached by a selected local definition; never rebind them as
+    // members of the CLR type replacing the alias.
+    static void MovePrivateBodies(IBirTypeDeclaration source, List<BirFunctionDeclaration> methods, string host)
+    {
+        var bodies = source.Methods.OrEmpty().Where(NullableRepresentationViews.IsPrivateBodyEntry)
+            .ToDictionary(RuntimeMethodDefinitions.IdentityOf);
+        if (bodies.Count == 0) return;
+        var moved = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>();
+        for (var i = 0; i < methods.Count; ++i)
+            VisitLive(methods[i], node => {
+                if (node is not BirCallStatic { LocalMethodDefinition: { } target } call
+                    || !bodies.TryGetValue(target, out var body)) return;
+                if (!moved.TryGetValue(target, out var physical))
+                {
+                    physical = RuntimeMethodDefinitions.CloneForNewDefinitions(body);
+                    physical.DeclarationId = DeclarationIdentity(body.DeclarationId.Value);
+                    physical.LocalBodyEntry = body.LocalBodyEntry.Value with { Id = physical.DeclarationId.Value };
+                    moved.Add(target, physical);
+                    methods.Add(physical);
+                }
+                call.Target = call.Target.Relocated(new TypeNode.Fqn(host)).WithDeclarationId(physical.DeclarationId);
+                call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(physical);
+            });
     }
 
     // The source declaration supplies the receiver obligation while building

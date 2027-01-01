@@ -22,7 +22,9 @@ static partial class NullableBodyDispatch
         // owner companion. A receiver and its invariant arguments must use
         // the same binder; a constraint between two binders is not identity.
         var ownerSlots = bodyDemand.Missing("type", ownerFrame).ToArray();
-        var lift = ownerSlots.Length != 0;
+        var alias = owner.Node is BirClassDefinition
+            && references != null && AliasHelperHoist.IsAliasTypeDef(owner.Name, references, out _);
+        var lift = ownerSlots.Length != 0 || alias;
         var inputs = lift ? entryFrame.Concat(ownerFrame) : entryFrame;
         var indices = roles.ToDictionary(role => role, role => inputs.Companions
             .Where(slot => slot.Representation == role).Select(slot => slot.SourceIndex).ToList());
@@ -37,7 +39,7 @@ static partial class NullableBodyDispatch
         var addReceiver = lift && !source.Static.OrDefault();
         var isStatic = lift || owner.Node is BirFileDeclaration || source.Static.OrDefault();
         var openParameters = lift ? source.TypeParams.OrEmpty().Select(p => (BirTypeParameter)p.DeepClone()).ToArray() : null;
-        if (lift) LiftOwner(source, owner, mapping, addReceiver);
+        if (lift) LiftOwner(source, owner, mapping, addReceiver, alias);
         // Receiverless Kotlin statics and their bodies move together to
         // the non-generic carrier. Their calls never close over the owner.
         var ownerType = new TypeNode.Fqn(owner.Name, source.KotlinStatic.OrDefault() || ownerFrame.PhysicalArity == 0 ? null
@@ -185,7 +187,7 @@ static partial class NullableBodyDispatch
         }
     }
 
-    static void LiftOwner(BirFunctionDeclaration body, NullableRepresentationViews.Owner owner, NullableRepresentationTypes mapping, bool addReceiver)
+    static void LiftOwner(BirFunctionDeclaration body, NullableRepresentationViews.Owner owner, NullableRepresentationTypes mapping, bool addReceiver, bool alias)
     {
         var offset = mapping.MethodFrame.SourceArity;
         var parameters = owner.Parameters.OrEmpty();
@@ -193,9 +195,9 @@ static partial class NullableBodyDispatch
         StaticBodyLift.RewriteLexicalTypes(body, type => TypedExecutableFrames.RewriteType(type, variable =>
             variable.Scope == "type" ? variable with { Scope = "method", I = offset + variable.I } : null));
         if (!addReceiver) return;
-        // This is the exact lexical receiver, not an arbitrary K<T> value
-        // that could be published through its existential interface.
-        var receiver = new BirParameter { Name = "$receiver", Outer = true, Type = new TypeNode.Fqn(owner.Name,
+        // Only a real instance body owns the exact lexical receiver. An alias
+        // is moved to a static helper whose receiver is a value parameter.
+        var receiver = new BirParameter { Name = "$receiver", Outer = alias ? default(OptionalField<bool>) : true, Type = new TypeNode.Fqn(owner.Name,
             // An inner application lists its own arguments first. Match the
             // declaration and application through their shared physical slots.
             Enumerable.Range(0, parameters.Length).Select(i => {
