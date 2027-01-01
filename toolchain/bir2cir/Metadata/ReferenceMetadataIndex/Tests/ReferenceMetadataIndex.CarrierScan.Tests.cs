@@ -642,13 +642,19 @@ sealed partial class ReferenceMetadataIndex
             {
                 if (!index.TryReadSourceMethod(methods["Available"], out var available) || available.Name != "Available")
                     throw new InvalidOperationException("An unrelated signature failure removed a readable MethodDef on the same TypeDef");
-                try
-                {
-                    index.TryReadSourceMethod(methods["Missing"], out _);
-                    throw new InvalidOperationException("An explicitly selected but unavailable MethodDef was treated as absent");
-                }
-                catch (InvalidDataException error) when (error.InnerException is FileNotFoundException
-                    && error.Message.Contains("Selected MethodDef 'UnavailableMethod!Unreadable.Derived:", StringComparison.Ordinal)) { }
+                var missingId = methods["Missing"];
+                foreach (var query in new Action[] {
+                    () => index.TryReadSourceMethod(missingId, out _),
+                    () => index.InlineExpansionFrame(missingId),
+                    () => index.InlineValueByDeclarationIdentity(missingId),
+                })
+                    try
+                    {
+                        query();
+                        throw new InvalidOperationException("An explicitly selected but unavailable MethodDef was treated as absent");
+                    }
+                    catch (InvalidDataException error) when (error.InnerException is FileNotFoundException
+                        && error.Message.Contains("Selected MethodDef 'UnavailableMethod!Unreadable.Derived:", StringComparison.Ordinal)) { }
             }
             var dependencyPath = Path.Combine(directory.FullName, "UnreadableDependency.dll");
             dependency.Save(dependencyPath);
