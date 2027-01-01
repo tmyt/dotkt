@@ -20,6 +20,20 @@ fun encode(value: Int, last: Int = 7): Int = 10 * value + last
 
 fun <A, B> second(first: A, second: B): B = second
 
+suspend fun resumeStep(step: suspend () -> Int): Int = step() + 1
+
+typealias NullableTexts = Array<String?>
+
+fun replaceTexts(values: NullableTexts, update: (String?) -> String?): NullableTexts {
+    for (index in values.indices) values[index] = update(values[index])
+    return values
+}
+
+fun selectText(value: Any): String = "public:$value"
+
+// Keep a callable CLR entry without granting Kotlin source access to it.
+@PublishedApi internal fun selectText(value: String): String = "internal:$value"
+
 @StructLayoutByType_LayoutKind(LayoutKind.Explicit, Pack = 1, Size = 16)
 class LayoutRecord {
     @ClrField @field:FieldOffsetAttribute(0)

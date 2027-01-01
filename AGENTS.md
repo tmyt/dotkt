@@ -16,12 +16,16 @@ another layer.
   must remain aligned with their upstream projects.
 - Internal compatibility may be broken deliberately when doing so enables a
   correct design without breaking Kotlin source compatibility.
-- Compiler-produced BIR, CIR, metadata carriers, and DLLs are internal ABI.
-  Do not add compatibility fallbacks for artifacts produced by older compiler
-  versions, and do not reconstruct missing facts from legacy names, physical
-  layout, or method bodies. Artifacts produced by an older compiler are
-  unsupported; arbitrary compiler or linker failure is an acceptable breaking
-  change, and no dedicated compatibility diagnostic is required.
+- The [published binary contract](docs/design-binary-compatibility.md) starts
+  with 0.10.0 **stable**. Preserve the operations of unchanged managed clients
+  and implementers, including Kotlin-only entries, published metadata and
+  executable payloads that a new compiler imports. Retain the reader and
+  semantics of every supported profile. Exercise replacements with frozen
+  clients, not just a rebuild of both sides.
+- Transient BIR/CIR, generated KLIBs and the SDK's private stdlib and links
+  are internal. So are artifacts from before the baseline, including 0.10.0
+  previews. No compatibility fallback or dedicated diagnostic is required
+  for them. Never reconstruct missing facts from names, layout or bodies.
 - Fixes must express general rules that produce valid CLR binaries from
   arbitrary Kotlin source. Do not introduce local special cases tied to a
   particular library or function name.

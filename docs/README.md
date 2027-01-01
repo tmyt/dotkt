@@ -28,11 +28,11 @@ Start with the user guides for building applications, or the canonical reference
 | [bir2cir-phase-contracts.md](bir2cir-phase-contracts.md) | Admission and normalization of materialized executable graphs |
 | [application-manifest.md](application-manifest.md) | Windows application manifest configuration and incremental behavior |
 
-## Proposed compatibility contract
+## Binary compatibility
 
-[Binary compatibility from 0.10.0 stable](design-binary-compatibility.md)
-defines the external contracts and the checks required before the first
-baseline. It is not a compatibility guarantee for current artifacts.
+See the [library upgrade rules](user/libraries.md#binary-compatibility) and
+[release criteria](design-binary-compatibility.md). The first baseline is
+0.10.0 stable; earlier artifacts, including its previews, have no guarantee.
 
 ## Current design records
 

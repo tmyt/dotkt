@@ -1706,9 +1706,23 @@ shard_sdk() {
 		python3 -I "$ROOT/tests/packaged-sdk/bundled-jre.py" "$FEED" "$VER" "$WS/bundled-jre"
 }
 
+case_abi_baseline() {
+	local work="$WS/abi-baseline" family images
+	python3 -I "$ROOT/tests/packaged-sdk/abi-baseline.py" "$FEED" "$VER" "$work" || return 1
+	# Verify each generated image once. Each ref pair resolves against its
+	# own reference images plus the public stdlib, not its implementations.
+	for family in net8.0 net10.0; do
+		images="$work/current/$family"
+		cp "$images/DotKt.Stdlib.dll" "$images/ref/" || return 1
+		DOTKT_ILVERIFY_RUNTIME_VERSION="${family#net}" bash "$ROOT/tests/run-ilverify.sh" --strict \
+			"$images/"{ref/,}{AbiProducer,AbiMiddle}.dll \
+			"$images/"{AbiKotlinClient,AbiClrClient}.dll || return 1
+	done
+}
+
 shard_compiler() {
 	logged_case abi-baseline "published binary contract regression" 50 \
-		python3 -I "$ROOT/tests/packaged-sdk/abi-baseline.py" "$FEED" "$VER" "$WS/abi-baseline"
+		case_abi_baseline
 	logged_case compiler-plugin "JVM plugin package, execution or invalidation failed" 30 \
 		bash "$ROOT/tests/packaged-sdk/compiler-plugin/run.sh" "$FEED" "$VER" "$WS/compiler-plugin"
 	logged_case compiler-session "SDK plan or compiler session regression" 50 \

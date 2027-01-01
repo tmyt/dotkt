@@ -80,9 +80,8 @@ and the .NET await bridge. Higher-level coroutine APIs are provided by the separ
 `kotlinx.atomicfu` APIs. These libraries are ordinary Kotlin multiplatform libraries built with
 `DotKt.Sdk.Mpp`; the compiler does not special-case their builders or library names.
 
-Use library builds matching the compiler/toolchain being consumed. When working on compiler HEAD,
-rebuild dependent Kotlin libraries with that toolchain; a released port's existence does not promise
-binary compatibility with a newer compiler's internal ABI. Support for these two ports is not a claim
+Use library builds compatible with your SDK. The [library upgrade rules](libraries.md#binary-compatibility)
+also apply to these ports. Support for these two ports is not a claim
 that every kotlinx library or platform module has a CLR implementation.
 
 Their library APIs and tests live in the separate `dotktx.coroutines` and `dotktx.atomicfu` projects.

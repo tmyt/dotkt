@@ -357,8 +357,11 @@ because another class in the same DLL needs that restoration.
 
 Carrier construction belongs to `bir2cir`; `ilemit` does not reconstruct Kotlin semantics or
 infer a standard-library ABI. Stripping reference bodies preserves signatures, generic constraints,
-all declaration carriers, and nullable metadata. Compiler-produced assemblies and carriers are
-internal ABI; facts missing from an older artifact are not reconstructed from names or bodies.
+all declaration carriers, and nullable metadata. The
+[published profile](design-binary-compatibility.md#2-freeze-the-publication-format-not-the-compiler)
+defines which carrier facts must survive an SDK upgrade. The in-memory models
+that produce them are private. Import the stored profile directly; never infer
+missing facts from names or bodies.
 
 
 ### Companion placement — one physical link and one source record
