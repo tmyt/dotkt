@@ -332,7 +332,10 @@ sealed partial class GenericRepresentationPolicy
         }
     }
 
-    internal IEnumerable<(TypeNode Bound, bool Erased)> StorageBoundRows(TypeNode bound)
+    internal IEnumerable<(TypeNode Bound, bool Erased)> StorageBoundRows(TypeNode bound) =>
+        StorageBoundRows(bound, includeInherited: false);
+
+    internal IEnumerable<(TypeNode Bound, bool Erased)> StorageBoundRows(TypeNode bound, bool includeInherited)
     {
         // A CLR array witness and its Kotlin value need not have the same
         // interfaces. Keep the exact Array bound on the ordinary argument;
@@ -345,8 +348,12 @@ sealed partial class GenericRepresentationPolicy
         // A Kotlin value can use an existential storage type that implements no single
         // closed construction of this native interface. Its proof belongs to the native use.
         bool StorageProof(TypeNode proof) => CanReferenceStorageProof(proof) && !NeedsNativeWitness(proof);
-        if (!IsNominalStorageBound(bound) && StorageProof(bound)) { yield return (bound, false); yield break; }
-        yield return (bound, true);
+        if (!IsNominalStorageBound(bound) && StorageProof(bound))
+        {
+            yield return (bound, false);
+            if (!includeInherited) yield break;
+        }
+        else yield return (bound, true);
         if (bound is not TypeNode.Fqn named) yield break;
         foreach (var (parent, isInterface) in StorageAncestors(named))
             if (isInterface && StorageConstraint(parent) is { } proof && StorageProof(proof)) yield return (proof, false);

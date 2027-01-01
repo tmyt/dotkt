@@ -12,16 +12,33 @@ internal static class PublishedRoles
 {
     internal enum Mode { SameWriter, IndependentWriters, InvocationPlans }
 
+    [Flags]
+    enum Rights
+    {
+        None = 0,
+        AddressableField = 1,
+        WritableField = 2,
+        ConcreteMethod = 4,
+        ClassOverride = 8,
+        InterfaceImplementation = 16,
+        Construct = 32,
+    }
+
+    enum ClassSlot { NotApplicable, Independent, Reuse }
+
     // The plan's vectors are ordered mappings. TypeNode equality preserves the
     // bound's scope and open binder without pinning its incidental FIR spelling.
     sealed record Contract(string Roles, string Invocation = "", MemberPlanFacet[]? Facets = null, TypeNode? Application = null,
-        string? Binders = null)
+        string? Binders = null, Rights MemberRights = Rights.None, ClassSlot Slot = ClassSlot.NotApplicable,
+        bool? AllocatedSignature = null)
     {
         public bool Matches(Contract other) => Binders == other.Binders && Roles == other.Roles && Invocation == other.Invocation && Application == other.Application
-            && (Facets ?? []).SequenceEqual(other.Facets ?? []);
+            && (Facets ?? []).SequenceEqual(other.Facets ?? [])
+            && (AllocatedSignature == null || AllocatedSignature == other.AllocatedSignature);
 
         public override string ToString() => (Binders == null ? "" : $"binders={Binders}; ")
             + Roles + (Application == null ? "" : $"; application={TypeNode.ToJson(Application)}")
+            + (AllocatedSignature == null ? "" : $"; allocated={AllocatedSignature}")
             + (Invocation == "" ? "" :
             $"; invocation={Invocation}, facets=[{string.Join(", ", (Facets ?? []).Select(f =>
                 $"{f.PrimaryIndex}:{TypeNode.ToJson(f.Bound)}:{f.NativeArgument}"))}]");
@@ -37,7 +54,18 @@ internal static class PublishedRoles
         foreach (var (key, original) in expected)
         {
             if (!actual.TryGetValue(key, out var replacement))
+            {
                 differences.Add($"{key}: missing published entry");
+                continue;
+            }
+            var lost = original.MemberRights & ~replacement.MemberRights;
+            if (lost != Rights.None)
+                differences.Add($"{key}: lost published rights [{lost}]");
+            else if (original.Slot != replacement.Slot && (original.Slot == ClassSlot.Reuse || replacement.Slot == ClassSlot.Reuse))
+                // A class slot may be reused by name/signature or reached via an
+                // explicit override. Without replay, a different flag does not
+                // prove that the old base and override calls still agree.
+                differences.Add($"{key}: class slot reuse changed ({original.Slot} -> {replacement.Slot}); verify old base and override dispatch");
             else if (mode == Mode.IndependentWriters && original.Binders is { Length: > 0 } && replacement.Binders == null)
                 // A binary forwarder need not introduce another callable in FIR.
                 // Its matching MethodDef alone cannot prove the old binder map.
@@ -288,6 +316,8 @@ internal static class PublishedRoles
             var definition = md.GetTypeDefinition(owner);
             var (_, name) = Signatures.NominalLeaf(md, owner);
             var ownerKey = Leaf(md, owner);
+            var isInterface = (definition.Attributes & TypeAttributes.Interface) != 0;
+            var isSealed = (definition.Attributes & TypeAttributes.Sealed) != 0;
             if (mode != Mode.InvocationPlans)
             {
                 var type = facts.TypeFacts(owner);
@@ -295,10 +325,23 @@ internal static class PublishedRoles
                     $"type={type?.Role}, captured={type?.InnerCaptured}, binders={Frame(type?.Hierarchy?.NullableFrame, definition.GetGenericParameters().Count)}" +
                     ManagedReference(type?.ManagedReference),
                     Application: independent ? Bound(type?.Representation) : null));
-            }
-            if (independent)
                 foreach (var field in definition.GetFields().Where(PublishedField))
-                    result.Add(Definition(field), new(Callback(facts.Slot(field))));
+                {
+                    var row = md.GetFieldDefinition(field);
+                    var attributes = row.Attributes;
+                    // Literal values have no storage. Init-only fields retain
+                    // readable storage but cannot be assigned by a caller.
+                    var rights = Rights.None;
+                    if (CanUse((attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Public, isSealed)
+                        && (attributes & FieldAttributes.Literal) == 0)
+                    {
+                        rights |= Rights.AddressableField;
+                        if ((attributes & FieldAttributes.InitOnly) == 0) rights |= Rights.WritableField;
+                    }
+                    result.Add($"[{Definition(field)}] {name}.{md.GetString(row.Name)}",
+                        new(independent ? Callback(facts.Slot(field)) : "", MemberRights: rights));
+                }
+            }
             foreach (var handle in definition.GetMethods())
             {
                 var row = md.GetMethodDefinition(handle);
@@ -325,17 +368,44 @@ internal static class PublishedRoles
                         .Where(item => item.role.Length != 0).Select(item => $"{item.i}:{item.role}");
                     roles += $"; callbacks={string.Join(";", callbacks)}";
                 }
-                if (independent && (row.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual)
-                    roles += $"; allocated={identity?.SignatureAllocated == true}";
+                var rights = Rights.None;
+                var slot = ClassSlot.NotApplicable;
+                if (mode != Mode.InvocationPlans)
+                {
+                    var attributes = row.Attributes;
+                    var isStatic = (attributes & MethodAttributes.Static) != 0;
+                    var isVirtual = (attributes & MethodAttributes.Virtual) != 0;
+                    if ((attributes & MethodAttributes.Abstract) == 0
+                        && CanUse((attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public, isSealed))
+                        rights |= Rights.ConcreteMethod;
+                    // A base .ctor remains callable from a subclass even when
+                    // abstracting the type takes newobj away from old clients.
+                    if (!isStatic && (attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public
+                        && (definition.Attributes & TypeAttributes.Abstract) == 0 && md.StringComparer.Equals(row.Name, ".ctor"))
+                        rights |= Rights.Construct;
+                    if (isVirtual && (attributes & MethodAttributes.Final) == 0)
+                    {
+                        if (isInterface) rights |= Rights.InterfaceImplementation;
+                        else if (!isStatic && !isSealed) rights |= Rights.ClassOverride;
+                    }
+                    // An independent instance method can acquire a new virtual
+                    // slot without changing inherited dispatch. An override
+                    // still reuses its class slot even if it cannot be overridden again.
+                    if (!isInterface && !isStatic)
+                        slot = isVirtual && (attributes & MethodAttributes.NewSlot) == 0 ? ClassSlot.Reuse : ClassSlot.Independent;
+                }
+                var extensible = (rights & (Rights.ClassOverride | Rights.InterfaceImplementation)) != 0;
                 var extension = independent ? member?.CompanionExtension : null;
                 if (extension != null) roles += $"; extension={extension.Kind}";
                 result.Add(Method(handle), Invocation(roles, handle, method.MethodArity, member?.InvocationPlan, Bound(extension?.Receiver))
-                    with { Binders = binders });
+                    with { Binders = binders, MemberRights = rights, Slot = slot,
+                        AllocatedSignature = independent && extensible ? identity?.SignatureAllocated == true : null });
             }
         }
         return result;
 
         static string Indices(int[]? values) => string.Join(",", values ?? []);
+        static bool CanUse(bool isPublic, bool sealedOwner) => isPublic || !sealedOwner;
         bool PublishedMethod(MethodDefinitionHandle handle)
         {
             var row = md.GetMethodDefinition(handle);

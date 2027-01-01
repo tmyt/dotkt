@@ -79,10 +79,7 @@ static partial class FBoundStarProjectionErasure
         ClrGenericScalarFacades.TaskInputs taskInputs = null)
     {
         var storageOwners = new Dictionary<string, ProjectedStorageOwner>(StringComparer.Ordinal);
-        var callables = new ProjectedCallableEntries(documents, references, referenceBuild, invocations, storageOwners, carriers.Values, delegates, taskInputs);
-        callables.RetireReplacedOverrides(documents, emittedTypes);
-        if (carriers.ProjectedStorage.Count == 0) { callables.Finish(documents, emittedTypes); return; }
-        var declarations = documents.SelectMany(file => file.Types.OrEmpty().Select(type => (file, type)))
+        var declarations = carriers.ProjectedStorage.Count == 0 ? null : documents.SelectMany(file => file.Types.OrEmpty().Select(type => (file, type)))
             .ToLookup(row => row.type.Name.OrDefault(), StringComparer.Ordinal);
         // All overloads were declared with the same factory type parameters. Use
         // that entry's lowered formals, not the exact TypeDef: weakening an inner
@@ -100,6 +97,11 @@ static partial class FBoundStarProjectionErasure
             }).ToArray();
             storageOwners.Add(p.Exact, p with { Slots = slots, Entry = ProjectedConstructorPlan.From(frame, p.Entry.Captured, slots) });
         }
+        // Lifted bodies capture the owning TypeDef's primary constraints.
+        // Establish the owner's actual projection before planning those methods.
+        var callables = new ProjectedCallableEntries(documents, references, referenceBuild, invocations, storageOwners, carriers.Values, delegates, taskInputs);
+        callables.RetireReplacedOverrides(documents, emittedTypes);
+        if (carriers.ProjectedStorage.Count == 0) { callables.Finish(documents, emittedTypes); return; }
         var implementations = new Dictionary<string, BirClassDefinition>(StringComparer.Ordinal);
         var baseEdges = new Dictionary<string, TypeNode.Fqn>(StringComparer.Ordinal);
         var copiedStorage = new List<IBirTypeDeclaration>();
