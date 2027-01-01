@@ -133,13 +133,13 @@ static partial class ClrMemberResolution
                 && unresolvedForeign.StructurallyEquals(unresolvedSnapshot),
                 "selected referenced open owner/method frames or exact MemberRef identity changed");
             var modified = new TypeNode.Mod(true, Named("Marker"), new TypeNode.Mod(false, Named("OptionalMarker"), methodVariable));
-            Need(PhysicalReferencedDelegateSlot(modified, new TypeNode[] { integer }, new TypeNode[] { unit }) == unit,
-                "physical reference modifiers were not removed before method-frame closing");
+            Need(CloseDelegateArgumentSlot(modified, new TypeNode[] { integer }, new TypeNode[] { unit }) == unit,
+                "delegate argument retained signature modifiers after method-frame closing");
 
-            var scoped = new TypeNode.Array(Named("Shared.Box", ownerVariable, methodVariable) with { Assembly = "Producer" }, 2, false);
+            var scoped = new TypeNode.Array(Named("Shared.Box", ownerVariable, modified) with { Assembly = "Producer" }, 2, false);
             var callerVariable = new TypeNode.Tv("method", 0);
             var expected = new TypeNode.Array(Named("Shared.Box", callerVariable, text) with { Assembly = "Producer" }, 2, false);
-            Need(PhysicalReferencedDelegateSlot(scoped, [callerVariable], [text]) == expected,
+            Need(CloseDelegateArgumentSlot(scoped, [callerVariable], [text]) == expected,
                 "signature closing changed nominal scope, array rank or the frame of an inserted caller variable");
 
             use.Body = new IBirStatement[] { Evaluate(closure with { LocalMethodDefinition = null }) };
