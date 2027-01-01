@@ -27,6 +27,13 @@ if (args is ["--compare-roles", var baseline, var candidate])
     return;
 }
 
+// Separate producer builds do not share FIR site ordinals.
+if (args is ["--compare-invocation-plans", var oldPlanImage, var newPlanImage])
+{
+    PublishedRoles.Compare(oldPlanImage, newPlanImage, invocationOnly: true);
+    return;
+}
+
 if (args is ["--attribute-aliases", var aliasKlib, var expectedAliases])
 {
     DeclarationAnnotationInspector.VerifyAttributeAliases(aliasKlib, expectedAliases);
@@ -429,6 +436,11 @@ if (args is ["--decode-member-carriers"])
         if (member.Visibility is { } visibility) record["visibility"] = visibility;
         if (member.Link is { Role: MethodRole.Projection } projection)
             record["projection"] = $"{Guid.Empty:N}:{projection.Row():X8}";
+        if (member.Link is { Role: MethodRole.Continuation or MethodRole.ConstraintEntry } generated)
+            record["generatedFrom"] = new JsonObject {
+                ["role"] = generated.Role.ToString(),
+                ["source"] = $"{Guid.Empty:N}:{generated.Row():X8}",
+            };
         if (member.Origin is { } origin)
         {
             // This inspects unlinked CIR, not a DLL with its FIR declaration index.
@@ -1388,14 +1400,17 @@ static void VerifySourceSlotBindings(string dllPath)
     using var pe = new PEReader(dll);
     var md = MetadataAttributes.ReadImage(pe);
     var attributes = new MetadataAttributes(md);
-    MethodDefinitionHandle Method(string owner, string name)
+    MethodDefinitionHandle Method(string owner, string name, bool sourceCallable = false)
     {
         var type = md.TypeDefinitions.Single(h => StripArities(DefinitionName(md, h)) == owner);
-        return md.GetTypeDefinition(type).GetMethods().Single(h => md.GetString(md.GetMethodDefinition(h).Name) == name);
+        return md.GetTypeDefinition(type).GetMethods().Single(h => sourceCallable
+            ? attributes.DeclarationIdentity(h)?.DistinctName == name
+            : md.GetString(md.GetMethodDefinition(h).Name) == name);
     }
     const string nested = "roundtrip.constrainedbound.JointOuter+Inner";
     const string nativeOwner = "roundtrip.inheritedowner.InheritedGenericOwnerKt";
-    var extension = Method(nativeOwner, "useNativeOwner");
+    // The CLR facade can own the ordinary spelling without owning the FIR frame.
+    var extension = Method(nativeOwner, "useNativeOwner", sourceCallable: true);
     var binding = attributes.CarrierPayloads(extension, MemberMetadataCodec.AttributeName).Single();
     var delta = MemberMetadataCodec.Decode(binding, MemberMetadataTarget.Method,
         md.GetMethodDefinition(extension).GetGenericParameters().Count, attributes.PhysicalMemberFrame(extension));

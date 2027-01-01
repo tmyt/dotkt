@@ -165,6 +165,7 @@ static partial class UnsafeAccessorLowering
             replacement.TypeArgs = CopySourceTypes(edge.TypeArgs.Value);
             replacement.MethodWitnessFacts = node.MethodWitnessFacts;
             replacement.MaterialMethodArguments = node.MaterialMethodArguments;
+            replacement.ClosedNativeConstructionViews = node.ClosedNativeConstructionViews;
         }
         replacement.Sty = CopySourceType(result);
         return replacement;
@@ -241,6 +242,7 @@ static partial class UnsafeAccessorLowering
             replacement.TypeArgs = CopySourceTypes(access.TypeArgs.Value);
             replacement.MethodWitnessFacts = access.MethodWitnessFacts;
             replacement.MaterialMethodArguments = access.MaterialMethodArguments;
+            replacement.ClosedNativeConstructionViews = access.ClosedNativeConstructionViews;
         }
         return replacement;
     }

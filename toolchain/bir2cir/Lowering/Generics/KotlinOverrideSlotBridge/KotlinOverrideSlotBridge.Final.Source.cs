@@ -213,6 +213,7 @@ static partial class KotlinOverrideSlotBridge
         bool ReintroducesBaseFace(TypeNode.Fqn face) => BaseHas(face)
             && (authoredFaces ??= Interfaces(Authored())).Contains(FaceKey(face));
         Dictionary<BirFunctionDeclaration, HashSet<BirOverride>> finalClassOverrides = null;
+        HashSet<BirFunctionDeclaration> bridgedClassOverrides = null;
         foreach (var method in declaration.Methods.OrEmpty())
         {
             if (!method.Override.OrDefault() || method.FakeOverride.OrDefault()) continue;
@@ -279,6 +280,18 @@ static partial class KotlinOverrideSlotBridge
             selectedInterfaceApplication: selectedInterfaceApplication,
             selectedLocalViewApplication: localViewProjection,
             sourceApplicationOrder: context.SourceApplicationOrder);
+        if (bridgedClassOverrides != null)
+            foreach (var method in bridgedClassOverrides)
+            {
+                // A separate MethodDef now owns the selected class slot. An implicit
+                // override on the adapted body can collide with that same slot after
+                // canonical generic sharing, even when their open signatures differ.
+                // Wait for all selections: the body may still own another class slot.
+                if (!method.RequiresClrOverride.OrDefault() && !method.PendingOverrideOwner.HasValue
+                    && method.ClrBaseImpls.OrEmpty().Length == 0
+                    && method.LocalMethodDefinition?.ImplicitDispatchSlots?.Any(edge => !edge.IsInterface) != true)
+                    method.Override = false;
+            }
         if (finalClassOverrides != null)
             foreach (var (method, unresolved) in finalClassOverrides)
             {
@@ -624,7 +637,12 @@ static partial class KotlinOverrideSlotBridge
                     inserts.Add(new(bridge, exact, source));
             }
             if (!slot.IsInterface)
-                ClrMemberResolution.DischargePendingNativeOverride(implementation.Source,linked,refs);
+            {
+                var source = implementation.Source;
+                ClrMemberResolution.DischargePendingNativeOverride(source, linked, refs);
+                if (source?.Override.OrDefault() == true && !ReferenceEquals(source, bridge))
+                    (bridgedClassOverrides ??= new(ReferenceEqualityComparer.Instance)).Add(source);
+            }
         }
     }
 

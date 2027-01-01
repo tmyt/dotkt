@@ -34,6 +34,37 @@ static partial class FBoundStarProjectionErasure
         return (TypeNode.Fqn)plan.Project(tv => facet(tv));
     }
 
+    // A directly transported dependent native construction can provide
+    // evidence for its own CLR constraint without restricting other uses of
+    // the same Kotlin binders. Read the relation from the selected TypeDef.
+    internal static BirTypeParameter[] SelectedDependentNativeFormals(TypeNode.Fqn application, ReferenceMetadataIndex refs,
+        bool requireDistinct = true)
+    {
+        if (application.DeclarationAssembly == null ||
+            refs.ResolveForeignProjectionType(application) is not { IsGenericTypeDefinition: true } definition) return null;
+        var rows = definition.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray();
+        // This group transports sibling witnesses, not additional nominal,
+        // special or nested CLR constraints.
+        if (rows.Any(row => row.SpecialConstraints.OrEmpty().Length != 0 ||
+            row.Constraints.OrEmpty().Any(bound => bound is not TypeNode.Tv { Scope: "type" }))) return null;
+        if (requireDistinct ? RelatedNativeBinders(application, rows).Count == 0 :
+            !rows.Any(row => row.Constraints.OrEmpty().Length != 0)) return null;
+        return rows;
+    }
+
+    internal static HashSet<int> RelatedNativeBinders(TypeNode.Fqn application, BirTypeParameter[] rows)
+    {
+        var result = new HashSet<int>();
+        for (var i = 0; i < rows.Length; i++)
+        {
+            if (application.Args[i] is not TypeNode.Tv { Scope: "method" } lower) continue;
+            foreach (var bound in rows[i].Constraints.OrEmpty().OfType<TypeNode.Tv>())
+                if (application.Args[bound.I] is TypeNode.Tv { Scope: "method" } upper && lower.I != upper.I)
+                { result.Add(lower.I); result.Add(upper.I); }
+        }
+        return result;
+    }
+
     // One native use can couple occurrences of a source variable while a
     // different argument or interface still uses its independent witness.
     sealed class NativeWitnessApplication
@@ -67,11 +98,18 @@ static partial class FBoundStarProjectionErasure
                     // A dependent CLR formal can ask two occurrences of the same
                     // Kotlin parameter for a subtype relation. Independently borrowed
                     // witnesses have no such guarantee; use the same witness.
-                    if (argument is TypeNode.Tv && bound is TypeNode.Tv)
+                    if (argument is TypeNode.Tv lower && bound is TypeNode.Tv upper)
                     {
                         var dependent = new List<(int, int)>();
                         if (Match(argument, bound, dependent) && dependent.Count != 0)
                             required.Add([dependent.ToArray()]);
+                        else if (Original(lower) != Original(upper))
+                        {
+                            // B : A is declared on the ordinary arguments. Independently
+                            // projected carriers need not have that subtype relation.
+                            if (lower.Scope == Facet) required.Add([[(lower.I, -1)]]);
+                            if (upper.Scope == Facet) required.Add([[(upper.I, -1)]]);
+                        }
                         continue;
                     }
                     if (argument is not TypeNode.Fqn { Args.Length: > 0 } actual

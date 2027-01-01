@@ -110,6 +110,7 @@ static partial class UnsafeAccessorLowering
         if (edge.TypeArgs.HasValue) replacement.ApplicationTypeArguments = CopySourceTypes(edge.TypeArgs.Value);
         replacement.MethodWitnessFacts = original.MethodWitnessFacts;
         replacement.MaterialMethodArguments = original.MaterialMethodArguments;
+        replacement.ClosedNativeConstructionViews = original.ClosedNativeConstructionViews;
         replacement.LocationOperandFacts = original.LocationOperandFacts;
         if (original.SuspendFunctionReturnFact is { IsPresent: true } suspendReturn)
             replacement.SuspendFunctionReturnFact = suspendReturn;

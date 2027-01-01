@@ -70,28 +70,40 @@ static class MemberMetadataCodecTests
     private static void InvocationPlans(string id)
     {
         const MemberMetadataTarget method = MemberMetadataTarget.Method;
-        var binder = new MemberPhysicalFrame(8, 2, 1, false);
+        var binder = new MemberPhysicalFrame(12, 2, 1, false);
         var bound = new TypeNode.Fqn("I", [new TypeNode.Tv("type", 0), new TypeNode.Tv("method", 1)]);
-        var plan = new MemberInvocationPlan.Method([new(1, bound, true)], [1], [1], [1], id);
+        var plan = new MemberInvocationPlan.Method([new(1, bound, true)], [1], [1], [1], id)
+            { RelatedArguments = [0, 1, 0], LocationUses = [new(1, 0, [6, 5]), new(1, 2, [5, 4, 5])] };
         var link = new MemberInnerFactory("Probe.Inner", id, [-1, 7]);
         var together = new MemberMetadata(InnerFactory: link, InvocationPlan: plan);
         var body = MemberMetadataCodec.Encode(together, method, physicalFrame: binder);
         var result = MemberMetadataCodec.Decode(body, method, physicalFrame: binder);
         Require(result.InnerFactory is { Inner: "Probe.Inner", TypeArguments: [-1, 7] } readLink && readLink.Declaration == id &&
             result.InvocationPlan is MemberInvocationPlan.Method {
-                Addresses: [1], NativeArguments: [1], ReferenceArguments: [1], Facets: [var readFacet] } readPlan &&
+                Addresses: [1], NativeArguments: [1], RelatedArguments: [0, 1, 0],
+                LocationUses: [{ Operand: 1, Construction: 0, Parameters: [6, 5] },
+                    { Operand: 1, Construction: 2, Parameters: [5, 4, 5] }],
+                ReferenceArguments: [1], Facets: [var readFacet] } readPlan &&
             readPlan.RepresentationDeclaration == id && readPlan.PrimaryArity(binder.MethodArity) == 2 &&
             readFacet.PrimaryIndex == 1 && TypeNodeDataEquality.Equal(readFacet.Bound, bound) && readFacet.NativeArgument,
             "independent factory link and method plan without own identity, with exact physical frame");
         Reject(body, MemberMetadataTarget.Constructor, physical: binder);
-        Reject(body, method, physical: binder with { MethodArity = 7 });
+        Reject(body, method, physical: binder with { MethodArity = 11 });
         var methodBody = MemberMetadataCodec.Encode(new(InvocationPlan: plan), method, physicalFrame: binder);
-        Reject(methodBody, method, physical: binder with { MethodArity = 7 });
+        Reject(methodBody, method, physical: binder with { MethodArity = 11 });
         Reject(methodBody, method); // no selected frame
         Reject(body, method, physical: binder with { OwnerArity = 0 });
         Reject(body, method, physical: binder with { OperandCount = 1 });
         RequireReject(() => MemberMetadataCodec.Encode(new(InvocationPlan: plan with { NativeArguments = [0] }),
             method, physicalFrame: binder), "weak reference proof without its native argument");
+        RequireReject(() => MemberMetadataCodec.Encode(new(InvocationPlan: plan with { RelatedArguments = [0, 1, 2] }),
+            method, physicalFrame: binder), "related argument linked to a supplemental rather than primary slot");
+        RequireReject(() => MemberMetadataCodec.Encode(new(InvocationPlan: plan with { LocationUses = [new(0, 0, [4, 5])] }),
+            method, physicalFrame: binder), "location construction linked to a non-address operand");
+        RequireReject(() => MemberMetadataCodec.Encode(new(InvocationPlan: plan with { LocationUses = [new(1, 0, [4, 12])] }),
+            method, physicalFrame: binder), "location construction argument outside the projected method frame");
+        RequireReject(() => MemberMetadataCodec.Encode(new(InvocationPlan: plan with { LocationUses = [new(1, 0, [4, 5]), new(1, 0, [5, 4])] }),
+            method, physicalFrame: binder), "duplicate location construction link");
         RequireReject(() => MemberMetadataCodec.Encode(new(InnerFactory: link with { TypeArguments = [-2] }),
             method, physicalFrame: binder), "invalid inner-factory sentinel");
         var valueType = new TypeNode.Tv("method", 4);

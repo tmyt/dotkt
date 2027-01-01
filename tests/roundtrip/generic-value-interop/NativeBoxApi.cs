@@ -1,5 +1,6 @@
 using roundtrip.genericvalueinterop;
 using roundtrip.invariantstorage;
+using RoundtripDependentNative;
 using WideObjectCallback = DotKt.Runtime.CompilerServices.KFunc<object, object, object, object, object, object,
     object, object, object, object, object, object, object, object, object, object, object, object>;
 using WideIntCallback = DotKt.Runtime.CompilerServices.KFunc<int, int, int, int, int, int, int, int, int,
@@ -135,11 +136,33 @@ public interface IMaterialMarkedSlot<M> where M : IProjectedMark { M Shared(M va
 public sealed class TwoMarkedTags : IMarkedTag<int>, IMarkedTag<string> { }
 public sealed class ForeignFirstSelector : roundtrip.constrainedbound.MarkedSelector
 {
-    public override object selectMarkedProjected<A, Storage, Proof>(object left, object right) => left;
+    protected override T selectMarkedCore<T>(T left, T right, System.Func<T, T, T> implementation) =>
+        base.selectMarkedCore(right, left, implementation);
     public static object FromExact(roundtrip.constrainedbound.MarkedSelector selector,
         roundtrip.constrainedbound.ConcreteMarkedItem first, roundtrip.constrainedbound.ConcreteMarkedItem last) =>
-        selector.selectMarked<roundtrip.constrainedbound.ConcreteMarkedItem, roundtrip.constrainedbound.ConcreteMarkedItem>(first, last);
+        selector.selectMarked<roundtrip.constrainedbound.ConcreteMarkedItem>(first, last);
 }
+public sealed class ForeignRelationSelector : roundtrip.constrainedbound.LastNativeChoice
+{
+    public int Hits { get; private set; }
+    public override NullableListSink<B, A> SelectRelation<A, B>(NullableListSink<A, A> repeated, NullableListSink<B, A> related)
+    {
+        Hits++;
+        return related;
+    }
+}
+#nullable enable annotations
+public sealed class ForeignFirstChoice : roundtrip.constrainedbound.MarkedChoice
+{
+    T roundtrip.constrainedbound.MarkedChoice.selectMarkedCore<T>(T left, T right, System.Func<T, T, T>? implementation) =>
+        implementation is null ? left : throw new System.InvalidOperationException("Abstract choice received a Kotlin body.");
+}
+public sealed class ReimplementedChoice : roundtrip.constrainedbound.MarkedSelector, roundtrip.constrainedbound.MarkedChoice
+{
+    T roundtrip.constrainedbound.MarkedChoice.selectMarkedCore<T>(T left, T right, System.Func<T, T, T>? implementation) => left;
+}
+#nullable restore annotations
+public sealed class InheritedChoice : roundtrip.constrainedbound.DefaultMarkedChoice { }
 public class MarkedStreamReceiver
 {
     public virtual string Source<T>(T item) where T : System.IO.MemoryStream, IProjectedMark => "base";

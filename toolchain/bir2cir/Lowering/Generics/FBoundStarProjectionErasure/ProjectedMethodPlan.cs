@@ -7,22 +7,41 @@ using DotKt.Cir;
 sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassStorageFrame.WitnessSlot[] Facets, int[] AddressOperands)
 {
     internal int[] NativeIndices { get; init; } = [];
+    internal int[] RelatedArguments { get; init; } = [];
+    internal MemberLocationUse[] LocationUses { get; init; } = [];
+    internal sealed record RelatedUse(TypeNode.Fqn Source, TypeNode.Fqn Physical);
+    internal sealed record NativeCrossing(TypeNode[] Arguments, TypeNode Result);
+    internal RelatedUse[] RelatedUses { get; init; } = [];
+    internal int FirstRelated => PrimaryArity + Facets.Length + NativeIndices.Length;
+    bool IsRelated(int physicalIndex) => (uint)(physicalIndex - FirstRelated) < (uint)RelatedArguments.Length;
+    int FirstNative => FirstRelated - NativeIndices.Length;
     internal int[] ReferenceIndices { get; init; } = [];
     internal string RepresentationDeclaration { get; init; }
     // Each value-capable slot carries a reference-only choice and independent
-    // upper witnesses for its nominal and material inputs. Those inputs need
-    // not denote the same CLR type for star-projected Kotlin arguments.
+    // upper witnesses for its nominal, material and storage inputs. An
+    // interface bound cannot be transported by variance for a value type.
+    // Keep the upper edge for each independently selected representation.
+    internal enum UpperRole { Primary, Material, Storage }
+    internal static readonly UpperRole[] UpperRoles = Enum.GetValues<UpperRole>();
+    internal int[] ReferenceStorage { get; init; } = [];
     internal const int WeakWitnessWidth = MemberInvocationPlan.Method.WeakWitnessWidth;
-    internal int PrimaryArity => Parameters.Length - Facets.Length - NativeIndices.Length - AddressOperands.Length - WeakWitnessWidth * ReferenceIndices.Length;
+    internal int PrimaryArity => Parameters.Length - Facets.Length - NativeIndices.Length - RelatedArguments.Length
+        - AddressOperands.Length - WeakWitnessWidth * ReferenceIndices.Length;
 
     internal int ReferencePosition(int primary) => Array.IndexOf(ReferenceIndices, primary) is var i && i >= 0
         ? Parameters.Length - WeakWitnessWidth * ReferenceIndices.Length + i : -1;
 
-    internal int UpperPosition(int primary, bool material) => ReferencePosition(primary) is var i && i >= 0
-        ? i + ReferenceIndices.Length * (material ? 2 : 1) : -1;
+    internal int UpperPosition(int primary, UpperRole role) => ReferencePosition(primary) is var i && i >= 0
+        ? i + ReferenceIndices.Length * (1 + (int)role) : -1;
 
-    internal IEnumerable<T> UpperArguments<T>(Func<int, bool, T> select) =>
-        ReferenceIndices.Select(i => select(i, false)).Concat(ReferenceIndices.Select(i => select(i, true)));
+    internal int UpperInput(int primary, UpperRole role) => role switch {
+        UpperRole.Material => ((TypeNode.Tv)NativeArgument(new TypeNode.Tv("method", primary))).I,
+        UpperRole.Storage => ReferenceStorage[Array.IndexOf(ReferenceIndices, primary)],
+        _ => primary,
+    };
+
+    internal IEnumerable<T> UpperArguments<T>(Func<int, UpperRole, T> select) =>
+        UpperRoles.SelectMany(role => ReferenceIndices.Select(i => select(i, role)));
 
     internal TypeNode NativeArgument(TypeNode argument) =>
         argument is TypeNode.Tv { Scope: "method" } tv && Array.IndexOf(NativeIndices, tv.I) is var i && i >= 0
@@ -51,9 +70,135 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
 
     internal TypeNode NativeUse(TypeNode type, ReferenceMetadataIndex references,
         IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy) =>
-        type == null || NativeIndices.Length == 0 ? type : NativeUses(type, references, (v, _, _, _) => NativeArgument(v),
-            application => FBoundStarProjectionErasure.SelectRelatedNativeApplication(application, references, hierarchy,
-                tv => NativeArgument(tv) is TypeNode.Tv native && native != tv ? native : null));
+        type == null || NativeIndices.Length == 0 ? type : SelectNativeUse(type, references, hierarchy,
+            tv => NativeArgument(tv) is TypeNode.Tv native && native != tv ? native : null,
+            dependent: application => DependentNativeUse(application, references));
+
+    internal TypeNode.Fqn DependentNativeUse(TypeNode.Fqn application, ReferenceMetadataIndex references) =>
+        RelatedUses.FirstOrDefault(use => SameApplication(use.Source, application, references)) is { } selected
+            ? application with { Args = selected.Physical.Args } : null;
+
+    static bool SameApplication(TypeNode.Fqn left, TypeNode.Fqn right, ReferenceMetadataIndex references) =>
+        left.Args is { } a && right.Args is { } b && a.SequenceEqual(b) && references.SameNativeDeclaration(left, right);
+
+    // In an imported entry the selected MethodDef already owns the open
+    // construction. Only the links from its supplemental formals to the
+    // declaration's primary formals are Kotlin metadata.
+    internal ProjectedMethodPlan WithRelatedSignature(TypeNode[] parameters, TypeNode result, TypeNode[] source)
+    {
+        var uses = new List<RelatedUse>();
+        foreach (var type in parameters.Append(result))
+            BirGraphNameFields.VisitTypeNodes(type, node => {
+                if (node is not TypeNode.Fqn { Args.Length: > 0 } physical ||
+                    !physical.Args.All(a => a is TypeNode.Tv { Scope: "method" } tv &&
+                        (tv.I < PrimaryArity || tv.I >= FirstNative && tv.I < FirstRelated || IsRelated(tv.I))) ||
+                    !physical.Args.Cast<TypeNode.Tv>().Any(v => IsRelated(v.I))) return;
+                var source = physical with { Args = physical.Args.Cast<TypeNode.Tv>().Select(v => (TypeNode)(v with {
+                    I = IsRelated(v.I) ? RelatedArguments[v.I - FirstRelated]
+                        : v.I >= FirstNative ? NativeIndices[v.I - FirstNative] : v.I,
+                })).ToArray() };
+                if (!uses.Any(use => use.Physical == physical)) uses.Add(new(source, physical));
+            });
+        foreach (var link in LocationUses)
+        {
+            var original = Constructions(source[link.Operand])[link.Construction];
+            uses.Add(new(original, original with { Args = link.Parameters
+                .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray() }));
+        }
+        return this with { RelatedUses = uses.ToArray() };
+    }
+
+    static List<TypeNode.Fqn> Constructions(TypeNode type)
+    {
+        var result = new List<TypeNode.Fqn>();
+        BirGraphNameFields.VisitTypeNodes(type, t => {
+            if (t is TypeNode.Fqn { Args.Length: > 0 } f) result.Add(f);
+        });
+        return result;
+    }
+
+    // An open body either constructs a related use with its linked arguments
+    // or uses the ordinary frame. Closed uses have already been selected
+    // together, using the construction rule before Kotlin value erasure.
+    internal TypeNode[] CloseRelated(TypeNode[] actual, TypeNode[] owner, ProjectedMethodPlan lexical,
+        RelatedUse[] closedUses, ReferenceMetadataIndex references, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy)
+    {
+        if (RelatedArguments.Length == 0) return [];
+        var choices = new TypeNode[RelatedArguments.Length];
+        foreach (var use in RelatedUses)
+        {
+            var selected = closedUses?.FirstOrDefault(shape => SameApplication(use.Source, shape.Source, references))?.Physical;
+            // Substitution may turn a dependent pair B : A into X : X.
+            // Ask for the caller's actual construction, including its ordinary
+            // material slots when there is no longer a relation to prove.
+            if (selected == null && lexical != null)
+                selected = (TypeNode.Fqn)lexical.NativeUse(FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(
+                    use.Source, owner, actual), references, hierarchy);
+            if (selected == null) continue;
+            for (var i = 0; i < use.Physical.Args.Length; i++)
+                if (use.Physical.Args[i] is TypeNode.Tv v && IsRelated(v.I))
+                    choices[v.I - FirstRelated] = selected.Args[i];
+        }
+        return choices;
+    }
+
+    internal Dictionary<int, TypeNode> ClosedNativeArguments(RelatedUse[] uses, ReferenceMetadataIndex references,
+        IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy)
+    {
+        if (uses == null || RelatedArguments.Length == 0) return null;
+        var result = new Dictionary<int, TypeNode>();
+        foreach (var use in uses)
+        {
+            var shape = (TypeNode.Fqn)NativeUse(use.Source, references, hierarchy);
+            for (var i = 0; i < shape.Args.Length; i++)
+            {
+                if (shape.Args[i] is not TypeNode.Tv { Scope: "method" } variable || variable.I < FirstNative || variable.I >= FirstRelated)
+                    continue;
+                var source = NativeIndices[variable.I - FirstNative];
+                var selected = use.Physical.Args[i];
+                if (result.TryGetValue(source, out var old) && references.WitnessConstraintKey(old) != references.WitnessConstraintKey(selected))
+                    throw new InvalidOperationException("A shared native method slot has different selected CLR arguments");
+                result[source] = selected;
+            }
+        }
+        return result;
+    }
+
+    internal NativeCrossing CloseNativeCrossing(TypeNode[] parameters, TypeNode result, TypeNode[] owner, TypeNode[] actual,
+        ReferenceMetadataIndex references)
+    {
+        if (RelatedArguments.Length == 0) return null;
+        TypeNode Close(TypeNode type, TypeNode[] arguments) =>
+            FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(type, owner, arguments);
+        var exact = new TypeNode[actual.Length];
+        TypeNode projectedResult = null;
+        foreach (var type in parameters.Prepend(result))
+        {
+            if (SignatureValueTypes.Of(type) is not TypeNode.Fqn { Args.Length: > 0 } formal ||
+                !formal.Args.All(a => a is TypeNode.Tv { Scope: "method" } v && (uint)v.I < (uint)exact.Length) ||
+                DependentNativeUse((TypeNode.Fqn)Close(formal, actual), references) is not { } selected) continue;
+            if (ReferenceEquals(type, result)) projectedResult = selected;
+            for (var i = 0; i < formal.Args.Length; i++)
+            {
+                var row = ((TypeNode.Tv)formal.Args[i]).I;
+                // Independent open rows need not be the same variable in the
+                // caller. The fixed MethodSpec binds one argument per formal;
+                // its closed parameter types check *all* operands on entry.
+                exact[row] ??= selected.Args[i];
+            }
+        }
+        // This crossing applies only when the selected invariant application
+        // supplies the full CLR method frame. Other calls keep their existing
+        // nominal, facet and managed-location binding rules.
+        return exact.Any(t => t == null) ? null : new(exact, projectedResult ?? Close(result, exact));
+    }
+
+    static TypeNode SelectNativeUse(TypeNode type, ReferenceMetadataIndex references,
+        IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy, Func<TypeNode.Tv, TypeNode.Tv> material,
+        Action<TypeNode.Tv, TypeNode[]> requirePrimary = null, Func<TypeNode.Fqn, TypeNode.Fqn> dependent = null) =>
+        NativeUses(type, references, (tv, _, _, _) => material(tv),
+            application => dependent?.Invoke(application) ?? FBoundStarProjectionErasure.SelectRelatedNativeApplication(
+                application, references, hierarchy, material, requirePrimary));
 
     internal static bool HasMethodLocation(BirParameter parameter, ReferenceMetadataIndex references)
     {
@@ -119,23 +264,20 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
                 foreach (var bound in formals[i].Constraints.OrEmpty())
                     if (bound is TypeNode.Tv { Scope: "method" } v) pending.Push(v.I);
                     else if (bound is TypeNode.Fqn named)
+                        // Storage proofs traverse the selected Kotlin hierarchy.
+                        // Publish each surviving bound in the CLR frame, just
+                        // like the facet evidence on the projected class.
                         foreach (var proof in values.StorageBoundRows(named))
-                            if (!proof.Erased) yield return proof.Bound;
+                            if (!proof.Erased) yield return references.PhysicalConstraintType(proof.Bound);
             }
         }
         foreach (var ordinary in independentIndices)
         {
             native.Add(ordinary);
-            IEnumerable<TypeNode> proofs = DeclaredProofs(ordinary);
-            if (representations?.SourceIndex(ordinary) is int source &&
-                representations.StorageIndices.Contains(source))
-            {
-                // The selected native slot can require storage-safe interfaces
-                // supplied by either a nominal base or a Kotlin interface.
-                var storage = representations.Variable(new TypeNode.Tv("method", source), NullableRepresentationFrame.Role.Storage);
-                proofs = proofs.Concat(formals[storage.I].Constraints.OrEmpty());
-            }
-            materialBounds[ordinary] = proofs.Distinct().ToArray();
+            // The selected native slot can require storage-safe interfaces
+            // supplied by either a nominal base or a Kotlin interface.
+            materialBounds[ordinary] = DeclaredProofs(ordinary).Concat(ProjectedClassStorageFrame.StorageProofs(
+                representations, formals, new TypeNode.Tv("method", ordinary))).Distinct().ToArray();
         }
         foreach (var group in facets.GroupBy(f => f.OwnerIndex))
         {
@@ -160,29 +302,70 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
                     return depends;
                 })) changed |= native.Add(r.Source);
         } while (changed);
-        // These formals carry the invariant argument, not the class witness.
-        // Their constraints belong to the CLR constructions that use them.
         var firstNative = formals.Count;
         var indices = native.ToArray();
+        TypeNode.Tv Material(TypeNode.Tv tv) => tv.Scope == "method" && Array.IndexOf(indices, tv.I) is var i && i >= 0
+            ? new TypeNode.Tv("method", firstNative + i) : null;
+        TypeNode InNativeFrame(TypeNode arg) => TypedExecutableFrames.RewriteType(arg, Material);
+        var relatedArguments = new List<int>();
+        var relatedUses = new List<RelatedUse>();
+        var relatedRows = new List<BirTypeParameter>();
         foreach (var type in MaterialSignature(operands, result))
-            SourceDeclarationSignature.RewriteType(type, f => f, application =>
-                FBoundStarProjectionErasure.SelectRelatedNativeApplication(application, references, hierarchy,
-                    tv => tv.Scope == "method" && Array.IndexOf(indices, tv.I) is var i && i >= 0
-                        ? new TypeNode.Tv("method", firstNative + i) : null,
-                    (tv, bounds) => {
-                        if (tv.Scope != "method" || bounds.Length == 0) return;
-                        var row = formals[tv.I];
-                        row.Constraints = row.Constraints.OrEmpty().Concat(bounds).Where(bound => bound != tv).Distinct().ToArray();
-                    }));
-        TypeNode InNativeFrame(TypeNode arg) => TypedExecutableFrames.RewriteType(arg, v =>
-            v.Scope == "method" && Array.IndexOf(indices, v.I) is var i && i >= 0
-                ? new TypeNode.Tv("method", firstNative + i) : null);
+            BirGraphNameFields.VisitTypeNodes(type, node => {
+                if (node is not TypeNode.Fqn { Args.Length: > 1 } application ||
+                    !application.Args.All(arg => arg is TypeNode.Tv { Scope: "method" }) ||
+                    relatedUses.Any(use => SameApplication(use.Source, application, references)) ||
+                    FBoundStarProjectionErasure.SelectedDependentNativeFormals(application, references) is not { } rows) return;
+                var originals = application.Args.Cast<TypeNode.Tv>().ToArray();
+                var related = FBoundStarProjectionErasure.RelatedNativeBinders(application, rows);
+                if (originals.Any(v => related.Contains(v.I) && Material(v) == null)) return;
+                var slots = new Dictionary<int, TypeNode>();
+                var arguments = originals.Select(v => {
+                    if (!related.Contains(v.I)) return Material(v) ?? v;
+                    if (!slots.TryGetValue(v.I, out var slot))
+                    {
+                        slot = new TypeNode.Tv("method", firstNative + indices.Length + relatedArguments.Count);
+                        slots.Add(v.I, slot);
+                        relatedArguments.Add(v.I);
+                        relatedRows.Add(new BirTypeParameter { Name = "$related$" + relatedRows.Count });
+                    }
+                    return slot;
+                }).ToArray();
+                for (var i = 0; i < rows.Length; i++)
+                {
+                    if (!related.Contains(originals[i].I)) continue;
+                    var slot = (TypeNode.Tv)arguments[i];
+                    var row = relatedRows[slot.I - firstNative - indices.Length];
+                    row.Constraints = row.Constraints.OrEmpty().Concat(rows[i].Constraints.OrEmpty()
+                        .Select(c => SupertypeGraph.SubstOwnerTvs(c, arguments))).Where(c => c != slot).Distinct().ToArray();
+                }
+                relatedUses.Add(new(application, application with { Args = arguments }));
+            });
+        var selectedUses = new Dictionary<int, List<(BirTypeParameter Row, TypeNode[] Arguments)>>();
+        if (indices.Length != 0)
+            foreach (var type in MaterialSignature(operands, result))
+            {
+                var selected = SelectNativeUse(type, references, hierarchy, Material, (tv, bounds) => {
+                    if (tv.Scope != "method" || bounds.Length == 0) return;
+                    var row = formals[tv.I];
+                    row.Constraints = row.Constraints.OrEmpty().Concat(bounds).Where(bound => bound != tv).Distinct().ToArray();
+                }, application => relatedUses.FirstOrDefault(use => SameApplication(use.Source, application, references))?.Physical);
+                // Collect constraints from the arguments the signature actually uses.
+                // A dependent native application can select ordinary A and B, even
+                // when independent material witnesses for both appear in the frame.
+                NativeUses(selected, references, (tv, row, args, _) => {
+                    if (tv.Scope != "method" || tv.I < firstNative || tv.I >= firstNative + indices.Length) return null;
+                    if (!selectedUses.TryGetValue(tv.I, out var uses)) selectedUses[tv.I] = uses = [];
+                    uses.Add((row, args));
+                    return null;
+                });
+            }
         foreach (var index in indices)
         {
-            var uses = requirements.Where(r => r.Source == index).ToArray();
+            var uses = selectedUses.GetValueOrDefault(formals.Count) ?? [];
             var row = new BirTypeParameter { Name = "$native$" + index };
             var bounds = uses.SelectMany(r => r.Row.Constraints.OrEmpty().Select(c =>
-                SupertypeGraph.SubstOwnerTvs(c, r.Arguments.Select(InNativeFrame).ToArray()))).Concat(
+                SupertypeGraph.SubstOwnerTvs(c, r.Arguments))).Concat(
                     (materialBounds.GetValueOrDefault(index) ?? []).Select(InNativeFrame)).Where(c =>
                     c != new TypeNode.Tv("method", formals.Count)).Distinct().ToArray();
             var ordinary = formals[index];
@@ -190,13 +373,14 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
             // does not turn a reference-only source parameter into a value type.
             var referenceOnly = materialBounds.ContainsKey(index) && (ordinary.SpecialConstraints.OrEmpty().Contains("class")
                 || nominal(ordinary) && ordinary.Constraints.OrEmpty().OfType<TypeNode.Fqn>().All(bound =>
-                    references.PhysicalConstraintType(bound) is not TypeNode.Fqn { Name: "System.ValueType" or "System.Enum" }));
+                    references.PhysicalConstraintType(bound) is not TypeNode.Fqn physical || !values.AdmitsValueArgument(physical)));
             var special = uses.SelectMany(r => r.Row.SpecialConstraints.OrEmpty()).Concat(referenceOnly ? ["class"] : Array.Empty<string>())
                 .Where(s => s != "allowsRefStruct").Distinct().ToArray();
             if (bounds.Length != 0) row.Constraints = bounds;
             if (special.Length != 0) row.SpecialConstraints = special;
             formals.Add(row);
         }
+        formals.AddRange(relatedRows);
         var addresses = new List<int>();
         for (int i = 0; i < operands.Length; i++)
         {
@@ -204,17 +388,54 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
             addresses.Add(i);
             formals.Add(new BirTypeParameter { Name = "$location$" + i });
         }
+        // A field's actual address may be object& even when its value has a
+        // dependent native type. Retain the location row. Link only groups
+        // absent from the projected signature to the original operand.
+        MemberLocationUse[] LocationLinks()
+        {
+            if (addresses.Count == 0 || relatedUses.Count == 0) return [];
+            var hidden = relatedUses.ToList();
+            void Visible(TypeNode type)
+            {
+                if (type == null) return;
+                foreach (var f in Constructions(type))
+                    hidden.RemoveAll(u => SameApplication(u.Source, f, references));
+            }
+            Visible(result);
+            for (int i = 0; i < operands.Length; i++)
+                if (!addresses.Contains(i)) Visible(operands[i].DelegateRestorationType ?? operands[i].Type.OrDefault());
+            var links = new List<MemberLocationUse>();
+            foreach (var i in addresses)
+            {
+                var applications = Constructions(operands[i].Type.Value);
+                for (int j = 0; j < applications.Count; j++)
+                {
+                    var use = hidden.Find(u => SameApplication(u.Source, applications[j], references));
+                    if (use == null) continue;
+                    links.Add(new(i, j, use.Physical.Args.Cast<TypeNode.Tv>().Select(v => v.I).ToArray()));
+                    hidden.Remove(use);
+                }
+            }
+            return links.ToArray();
+        }
         // A weak virtual slot can be implemented by either a value or a
         // reference-constrained receiver. Only the latter needs a separate
         // class proof when the material row itself does not already supply it.
+        // A nonvirtual entry can forward this same contract to a virtual one.
         var referenceIndices = independentIndices.Where(i =>
             !formals[firstNative + Array.IndexOf(indices, i)].SpecialConstraints.OrEmpty().Contains("class")).ToArray();
         foreach (var i in referenceIndices)
             formals.Add(new BirTypeParameter { Name = "$referenceMaterial$" + i, SpecialConstraints = new[] { "class" } });
-        foreach (var prefix in new[] { "$primaryUpper$", "$materialUpper$" })
+        foreach (var prefix in new[] { "$primaryUpper$", "$materialUpper$", "$storageUpper$" })
             foreach (var i in referenceIndices)
                 formals.Add(new BirTypeParameter { Name = prefix + i });
-        return new(formals.ToArray(), facets, addresses.ToArray()) { NativeIndices = indices, ReferenceIndices = referenceIndices };
+        return new(formals.ToArray(), facets, addresses.ToArray()) {
+            NativeIndices = indices, RelatedArguments = relatedArguments.ToArray(), RelatedUses = relatedUses.ToArray(),
+            LocationUses = LocationLinks(),
+            ReferenceIndices = referenceIndices,
+            ReferenceStorage = referenceIndices.Select(i => representations.Variable(
+                new TypeNode.Tv("method", representations.PhysicalSlot(i).SourceIndex), NullableRepresentationFrame.Role.Storage).I).ToArray()
+        };
     }
 
     internal void ApplyAddressFormals(BirParameter[] parameters)
@@ -223,7 +444,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
             parameters[AddressOperands[i]].Type = AddressFormal(i);
     }
 
-    TypeNode AddressFormal(int i) => new TypeNode.ByRef(new TypeNode.Tv("method", PrimaryArity + Facets.Length + NativeIndices.Length + i));
+    TypeNode AddressFormal(int i) => new TypeNode.ByRef(new TypeNode.Tv("method", FirstRelated + RelatedArguments.Length + i));
 
     internal TypeNode[] SelectedSignature(TypeNode[] exact, ReferenceMetadataIndex references,
         IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy)
@@ -244,9 +465,11 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
         var rows = CopyRows();
         foreach (var i in ReferenceIndices)
         {
-            var material = ((TypeNode.Tv)NativeArgument(new TypeNode.Tv("method", i))).I;
-            foreach (var (input, isMaterial) in new[] { (i, false), (material, true) })
-                rows[input].Constraints = rows[input].Constraints.OrEmpty().Append(new TypeNode.Tv("method", UpperPosition(i, isMaterial))).ToArray();
+            foreach (var role in UpperRoles)
+            {
+                var input = UpperInput(i, role);
+                rows[input].Constraints = rows[input].Constraints.OrEmpty().Append(new TypeNode.Tv("method", UpperPosition(i, role))).ToArray();
+            }
         }
         return rows;
     }
@@ -260,16 +483,65 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
         if (slots.Any(s => s < 0)) throw new InvalidOperationException("Projected override lacks an inherited witness");
         var locations = target.AddressOperands.Select(i => Array.IndexOf(AddressOperands, i)).ToArray();
         if (locations.Any(i => i < 0)) throw new InvalidOperationException("Projected override lacks an inherited address");
+        var related = RelatedForwarding(target, physicalKey);
+        if (related == null) throw new InvalidOperationException("Projected override lacks inherited native relation evidence");
         if (slots.Length == Facets.Length && slots.Select((s, i) => s == i).All(s => s)
             && NativeIndices.SequenceEqual(target.NativeIndices) && target.AddressOperands.SequenceEqual(AddressOperands)
+            && related.Length == RelatedArguments.Length && related.Select((position, i) => position == FirstRelated + i).All(s => s)
             && ReferenceIndices.SequenceEqual(target.ReferenceIndices)) return null;
         var natives = target.NativeIndices.Select(i => Array.IndexOf(NativeIndices, i)).ToArray();
         if (natives.Any(i => i < 0)) throw new InvalidOperationException("Projected override lacks an invariant CLR argument");
         var references = target.ReferenceIndices.Select(ReferencePosition).ToArray();
         if (references.Any(i => i < 0)) throw new InvalidOperationException("Projected override lacks a reference-material proof");
         return Enumerable.Range(0, primary).Concat(slots.Select(s => primary + s)).Concat(natives.Select(i => primary + Facets.Length + i))
-            .Concat(locations.Select(i => primary + Facets.Length + NativeIndices.Length + i))
+            .Concat(related).Concat(locations.Select(i => FirstRelated + RelatedArguments.Length + i))
             .Concat(references).Concat(target.UpperArguments(UpperPosition)).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
+    }
+
+    internal int[] RelatedForwarding(ProjectedMethodPlan target, Func<TypeNode,TypeNode> physicalKey)
+    {
+        var positions = Enumerable.Repeat(-1, target.RelatedArguments.Length).ToArray();
+        foreach (var use in target.RelatedUses)
+        {
+            var source = RelatedUses.FirstOrDefault(candidate => physicalKey(candidate.Source) == physicalKey(use.Source));
+            if (source == null) return null;
+            for (var i = 0; i < use.Physical.Args.Length; i++)
+                if (use.Physical.Args[i] is TypeNode.Tv v && target.IsRelated(v.I))
+                {
+                    if (source.Physical.Args[i] is not TypeNode.Tv row || !IsRelated(row.I)) return null;
+                    positions[v.I - target.FirstRelated] = row.I;
+                }
+        }
+        return Array.IndexOf(positions, -1) < 0 ? positions : null;
+    }
+
+    internal TypeNode[] RelatedOnSlot(ProjectedMethodPlan slot, Func<int, int> primaryPosition,
+        IEnumerable<TypeNode> signature, ReferenceMetadataIndex references)
+    {
+        if (RelatedArguments.Length == 0) return [];
+        var arguments = new TypeNode[RelatedArguments.Length];
+        foreach (var use in RelatedUses)
+        {
+            var open = (TypeNode.Fqn)TypedExecutableFrames.RewriteType(use.Source,
+                v => v.Scope == "method" ? new TypeNode.Tv("method", primaryPosition(v.I)) : v);
+            var supplied = slot?.DependentNativeUse(open, references);
+            if (supplied == null)
+            {
+                // An ordinary signature can carry the very same construction
+                // without supplemental slots. Its selected open TypeSpec,
+                // not a newly chosen material or weak witness, proves that.
+                foreach (var type in signature)
+                    BirGraphNameFields.VisitTypeNodes(type, t => {
+                        if (t is TypeNode.Fqn f && SameApplication(open, f, references)) supplied = f;
+                    });
+            }
+            if (supplied == null)
+                throw new InvalidOperationException("The selected virtual slot does not supply the required native construction");
+            for (var i = 0; i < use.Physical.Args.Length; i++)
+                if (use.Physical.Args[i] is TypeNode.Tv v && IsRelated(v.I))
+                    arguments[v.I - FirstRelated] = supplied.Args[i];
+        }
+        return arguments;
     }
 
     internal ProjectedMethodPlan OnOwner(TypeNode[] arguments)

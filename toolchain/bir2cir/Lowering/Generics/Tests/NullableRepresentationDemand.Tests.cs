@@ -242,8 +242,9 @@ static partial class NullableRepresentationDemand
         }).Single().Methods;
         Check(published.Single(method => ReferenceEquals(method.Declaration, publishedThin)).Frame.PhysicalArity == 2,
             "a thin definition retains the exact published declaration frame");
-        Check(published.Single(method => ReferenceEquals(method.Declaration, thinCaller)).Frame.PhysicalArity == 2,
-            "calls of a thin local definition propagate its published frame");
+        var thinCallerDemand = published.Single(method => ReferenceEquals(method.Declaration, thinCaller));
+        Check(thinCallerDemand.Frame.PhysicalArity == 1 && thinCallerDemand.Body.For("method", NullableRepresentationFrame.Role.Storage).SetEquals([0]),
+            "the call supplies the published storage without exposing it on the caller");
         var unrelated = (BirFunctionDeclaration)publishedThin.DeepClone();
         var unpaired = Collect(new[] { new BirFileDeclaration {
             FileClass = "UnpairedDefinition", Methods = new[] { unrelated },
@@ -334,7 +335,7 @@ static partial class NullableRepresentationDemand
         {"fileClass":"StorageCalls","methods":[
           {"name":"virtualUse","declarationId":"virtual-use","virtual":true,"typeParams":[{"name":"T"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
-            {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"forward"},"typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
+            {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"storage-source"},"typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
           {"name":"forward","declarationId":"forward","typeParams":[{"name":"T"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
             {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"leaf"},"typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
@@ -360,24 +361,22 @@ static partial class NullableRepresentationDemand
         var original = root.DeepClone();
         var demands = Collect(new[] { root }, types, methods);
         var calls = demands.Single(owner => ReferenceEquals(owner.Declaration, root)).Methods;
-        foreach (var name in new[] { "leaf", "forward" })
+        foreach (var name in new[] { "leaf", "virtualUse" })
         {
             var method = calls.Single(method => method.View.Name == name);
-            Check(method.Frame.StorageIndices.SequenceEqual(new[] { 0 })
-                && method.Frame.NullableStorageIndices.SequenceEqual(new[] { 0 }) && method.Frame.PhysicalArity == 3,
-                "body-only role demand reaches nonvirtual callers: " + name);
+            Check(method.Frame.PhysicalArity == 1
+                && method.Body.For("method", NullableRepresentationFrame.Role.Storage).SetEquals([0])
+                && method.Body.For("method", NullableRepresentationFrame.Role.NullableStorage).SetEquals([0]),
+                "callee storage belongs to the implementation: " + name);
         }
-        var virtualUse = calls.Single(method => method.View.Name == "virtualUse");
-        Check(virtualUse.Frame.PhysicalArity == 1
-            && virtualUse.Body.For("method", NullableRepresentationFrame.Role.Storage).SetEquals(new[] { 0 })
-            && virtualUse.Body.For("method", NullableRepresentationFrame.Role.NullableStorage).SetEquals(new[] { 0 }),
-            "virtual body storage demand does not change its dispatch ABI");
+        var forward = calls.Single(method => method.View.Name == "forward");
+        Check(forward.Frame.PhysicalArity == 1 && forward.Body.For("method", NullableRepresentationFrame.Role.Storage).Count == 0,
+            "body demand stops at the declared entry");
         var nullableUse = calls.Single(method => method.View.Name == "nullableForward");
-        Check(nullableUse.Frame.StorageIndices.Count == 0
-            && nullableUse.Frame.NullableStorageIndices.SequenceEqual(new[] { 0 })
-            && nullableUse.Body.Method.SetEquals(new[] { 0 })
-            && nullableUse.Frame.NullableIndices.Count == 0,
-            "a caller supplies nullable storage; the ordinary nullable argument is local to the implementation");
+        Check(nullableUse.Frame.PhysicalArity == 1
+            && nullableUse.Body.For("method", NullableRepresentationFrame.Role.NullableStorage).SetEquals([0])
+            && nullableUse.Body.Method.SetEquals([0]),
+            "nullable storage and the nullable argument are local to the implementation");
         var indirect = demands.Single(owner => owner.View.Name == "StorageIndirect");
         Check(indirect.Frame.StorageIndices.SequenceEqual(new[] { 0 })
             && indirect.Frame.NullableStorageIndices.SequenceEqual(new[] { 0 }), "type application fixed point retains roles");
@@ -398,8 +397,9 @@ static partial class NullableRepresentationDemand
             {"k":"exprStmt","expr":{"k":"callLocal","id":"local-storage","typeArgs":[{"t":"tv","scope":"method","i":0}],"args":[]}}]}]}
         """));
         var locals = Collect(new[] { localRoot }, types, methods).Single().Methods;
-        Check(locals.Single(method => method.View.Name == "entry").Frame.PhysicalArity == 3,
-            "local call explicitly relates its storage demand to the lexical method frame");
+        var entry = locals.Single(method => method.View.Name == "entry");
+        Check(entry.Frame.PhysicalArity == 1 && entry.Body.For("method", NullableRepresentationFrame.Role.Storage).SetEquals([0]),
+            "a local call supplies its lexical storage inside the implementation");
         localRoot.Methods.Value[0].Body = localRoot.Methods.Value[0].Body.Value.Take(1).ToArray();
         locals = Collect(new[] { localRoot }, types, methods).Single().Methods;
         Check(locals.Single(method => method.View.Name == "entry").Frame.PhysicalArity == 1

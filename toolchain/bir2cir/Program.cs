@@ -724,7 +724,8 @@ sealed class Pipeline
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters, localDefaults);
         foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers, declarationParameters);
         RoundtripMetadata.FreezeSuspendResults(captured);
-        var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
+        var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs,
+            bound => valuePolicy.ErasesRuntimeBound(bound) || LogicalText.IsLogical(bound));
         bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
             edge.Kind.OrDefault() is "method" or "getter" or "setter" && edge.DeclarationId.OrDefault() is { } id
             && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner)
@@ -1384,7 +1385,7 @@ sealed class Pipeline
             externalCanonicalTypes,
             ExternalGenericConstraintValidation.Prepare(captured, refs, isValueFqn, enums.Basic),
             MemberCallSubstitution.CollectLocalPropertyAccessors(captured),
-            new SourceModuleIndex(captured, refs.Vocabulary.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));
+            new SourceModuleIndex(captured, refs.Vocabulary.Aliases));
         var existentialReceiverMembers = ExistentialReceiverBinding.Collect(captured,
             carrierRealization.Declarations.PhysicalDeclarationSources, sourceHierarchy,
             carrierRealization.Declarations.NativeAccessorSlots, carrierRealization.Declarations.PrivateAccessSlots);
@@ -1502,10 +1503,10 @@ sealed class Pipeline
         var delegateDeclarations = new PhysicalDelegateDeclarations {
             Origins = origins, AllocateTypeName = generatedTypeNames.AllocateTypeName,
         };
-        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
+        declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild, genericRepresentations,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
                 scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,
-            appBuild ? (source, physical) => ClrGenericScalarFacades.Nominal(source, physical, surfaceCarriers,
+            appBuild ? (source, physical, input) => ClrGenericScalarFacades.Nominal(source, physical, input, surfaceCarriers,
                 finalCarrierTypes, surfaceTypes) : null, delegateDeclarations, generatedTypeNames.AllocateTypeName,
             (file, adapter) => {
                 file.Types = file.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
@@ -1774,7 +1775,7 @@ sealed class Pipeline
         foreach (var root in physicalDocuments)
             externalGenericConstraintValidation.ApplyResolvedMembers(root);
         FBoundStarProjectionErasure.MaterializeProjectedStorage(physicalDocuments, module.Preparation.Carriers,
-            emittedLocalTypes, refs, _options.RefBuild, physicalCapturedInvocations, module.Preparation.PhysicalAbi.MaterialRelays);
+            emittedLocalTypes, refs, _options.RefBuild, physicalCapturedInvocations, delegateDeclarations);
         if (physicalCapturedInvocations.HasDeferredFixedCalls)
             foreach (var root in physicalDocuments)
                 physicalCapturedInvocations.Apply(root, refs, emittedLocalTypes, finishFixedCalls: true);
@@ -2215,7 +2216,7 @@ sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,
     IReadOnlyDictionary<string, string> PropertyAccessors,
-    SourceModuleIndex Declarations, ProjectedCallableEntries.Relay[] MaterialRelays);
+    SourceModuleIndex Declarations);
 sealed record EnumPreparation(HashSet<string> Rich, HashSet<string> Basic, bool RuntimeLookup);
 sealed record CirFile(string OutputName, DotKt.Cir.CirFileDeclaration Model);
 

@@ -72,7 +72,7 @@ foreach (var text in new[] { "duplicate", "storage copy" })
 Require(next.NonUniqueBodies.TryGetValue((document.Path, Owner("duplicate")), out var placements) &&
     placements.Length > 1, "The source must retain all the materializations, not pick the first one.");
 var moved = next.BodyOwners[(document.Path, Owner("moved body"))];
-Require(moved.GeneratedRole == "ConstraintEntry", "Selected the facade instead of the moved body.");
+Require(moved.GeneratedRole == "KotlinBase", "Selected a forwarding slot instead of the moved body.");
 Selected("moved body");
 var forwarder = next.Definitions.Single(d => d.Key.GeneratedRole == "ExistentialForwarder" && d.Key.Path == Owner("echo"));
 Require(!changes.ChangedCandidateMethods.Contains(forwarder.Value), "An unchanged generated method was selected.");

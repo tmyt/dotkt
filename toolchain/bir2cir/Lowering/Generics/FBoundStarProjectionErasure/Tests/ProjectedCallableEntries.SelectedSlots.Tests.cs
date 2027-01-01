@@ -39,7 +39,7 @@ sealed partial class ProjectedCallableEntries
             ClrInterfaceImpls = new[] { sibling, other, selected, beforePhysicalBinding } };
         var derived = new BirInterfaceDefinition { Name = "Derived", Kind = "interface", Methods = new[] { bridge } };
         var entries = new ProjectedCallableEntries([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { pair, derived } }],
-            null, false, null, null, null, []);
+            null, false, null, null, null);
         entries.RetireSlotForwarder(derived, applied,
             new ReferencedDeclarationSlot.Local("Pair", first, true), "read-first");
         if (!ReferenceEquals(derived.Methods.Value.Single(), bridge)

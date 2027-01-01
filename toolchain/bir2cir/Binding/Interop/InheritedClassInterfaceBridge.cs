@@ -88,20 +88,14 @@ static partial class InheritedClassInterfaceBridge
                     (consumedAwait ??= new(ReferenceEqualityComparer.Instance)).Add(fact);
                 }
                 if (interfaceEdges.Count == 0) continue;
-                bool NeedsProjectedEntry(BirOverride edge)
-                {
-                    if (edge.DeclarationId.OrDefault() is not string id || edge.Owner.OrDefault() is not TypeNode.Fqn type)
-                        return false;
-                    return type.DeclarationAssembly == null
-                        ? declarations.TryGetValue(type.Name, out var local)
-                            && local.Methods.OrEmpty().Any(m => m.DeclarationId.OrDefault() == id && m.OwnerDependentSourceSlots is { Count: > 0 })
-                        : refs?.HasProjectedMethodEntry(type, id) == true;
-                }
                 if (!suspend)
                 {
                     declaredFaces ??= SupertypeGraph.Reachable(new SupertypeGraph.Def { Interfaces = cls.Interfaces }, defs, refs, sourceFrames: true)
                         .Where(edge => edge.isInterface).Select(edge => edge.spec).ToHashSet();
-                    interfaceEdges.RemoveAll(edge => !declaredFaces.Contains((TypeNode.Fqn)edge.Owner.Value) || !NeedsProjectedEntry(edge));
+                    // The selected edge must survive whether the interface later
+                    // publishes an ordinary slot or a separate witness frame.
+                    interfaceEdges.RemoveAll(edge => !edge.DeclarationId.HasValue
+                        || !declaredFaces.Contains((TypeNode.Fqn)edge.Owner.Value));
                     if (interfaceEdges.Count == 0) continue;
                 }
                 var selectedSignature = selected.Sig.OrDefault()

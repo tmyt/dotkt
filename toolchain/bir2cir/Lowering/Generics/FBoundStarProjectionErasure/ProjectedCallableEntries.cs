@@ -20,6 +20,7 @@ sealed partial class ProjectedCallableEntries
     readonly Dictionary<string, (IBirTypeDeclaration Owner, BirFunctionDeclaration Method)> originalSlots = new(StringComparer.Ordinal);
     readonly Dictionary<BirFunctionDeclaration, ProjectedMethodPlan> declarationPlans = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<string, Entry> emittedEntries = new(StringComparer.Ordinal);
+    readonly Dictionary<BirFunctionDeclaration, Entry> fixedRelatedBodies = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>> ownerCopies = new(StringComparer.Ordinal);
     readonly Dictionary<string, (ReferencedDeclarationSlot.Local Projected, BirFunctionDeclaration Ordinary)> localSlots = new(StringComparer.Ordinal);
     readonly HashSet<string> exactFacades = new(StringComparer.Ordinal);
@@ -31,9 +32,24 @@ sealed partial class ProjectedCallableEntries
     readonly IReadOnlyDictionary<string, FBoundStarProjectionErasure.ProjectedStorageOwner> storageOwners;
     readonly Lazy<IReadOnlyDictionary<string, SupertypeGraph.Def>> classHierarchy;
     readonly bool referenceBuild;
+    readonly PhysicalDelegateDeclarations delegates;
     readonly CapturedGenericInvocation.PreparedInvocation invocations;
 
     internal static string EntryId(string id) => DeclarationIdentityBinding.PhysicalOnlyId(id, "constraint-call");
+    internal static string ProjectedName(string name) => name + "Projected";
+    internal static string MaterialCoreName(string name) => name + "Core";
+
+    string ProjectedName(BirFunctionDeclaration method, ProjectedMethodPlan plan)
+    {
+        var stem = ProjectedName(method.Name.Value);
+        if (plan.AddressOperands.Length == 0) return stem;
+        // A fresh location variable replaces the entire pointee. Distinct
+        // overloads may therefore have identical projected MethodDefs. Use the
+        // displaced signature, never the source ordinal or a transient ID.
+        var locations = plan.AddressOperands.Select(i => FunctionSignatureIdentity.SignatureType(method.Params.Value[i]));
+        var signature = DeclarationIdentityBinding.PhysicalSignature(method.TypeParams.OrEmpty().Length, locations, null, references);
+        return stem + "_" + DeclarationIdentityBinding.StableSuffix(signature);
+    }
 
     // Use the physical entry published for this declaration, or its ordinary
     // interface MethodDef when it has no separate projected entry.
@@ -56,8 +72,9 @@ sealed partial class ProjectedCallableEntries
     internal ProjectedCallableEntries(BirFileDeclaration[] files, ReferenceMetadataIndex references, bool referenceBuild,
         CapturedGenericInvocation.PreparedInvocation invocations,
         IReadOnlyDictionary<string, FBoundStarProjectionErasure.ProjectedStorageOwner> storageOwners,
-        GenericRepresentationPolicy values, Relay[] relays)
+        GenericRepresentationPolicy values, PhysicalDelegateDeclarations delegates = null)
     {
+        this.delegates = delegates;
         this.references = references;
         this.invocations = invocations;
         this.storageOwners = storageOwners;
@@ -73,15 +90,15 @@ sealed partial class ProjectedCallableEntries
             foreach (var method in type.Methods.OrEmpty())
                 if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is string identity)
                     originalSlots.Add(identity, (type, method));
-        CollectMaterialRelays(files, relays);
+
         foreach (var file in files)
         {
-            if (file.Methods.HasValue) file.Methods = Declare(file.Methods.Value, null, bodies);
+            if (file.Methods.HasValue) file.Methods = Declare(file, file.Methods.Value, null, bodies);
             foreach (var type in file.Types.OrEmpty())
                 // The reference contract publishes one slot and its exact invoker.
                 // A split entry belongs to the implementing declaration, not this interface.
                 if (type.Methods.HasValue && type is not BirInterfaceDefinition { ManagedReferenceContract.HasValue: true })
-                    type.Methods = Declare(type.Methods.Value, type, bodies);
+                    type.Methods = Declare(file, type.Methods.Value, type, bodies);
         }
         // Access stubs must describe the selected projected MethodDef exactly,
         // including its extra generic witnesses. Keep the target private.
@@ -150,18 +167,13 @@ sealed partial class ProjectedCallableEntries
                     var descriptor = new BirMethodImpl { Owner = constructed, Member = slot.Name, Arity = slot.Arity,
                         Params = slot.Parameters.Select(Close).ToArray(), Ret = Close(slot.Return) };
                     SelectProjectedSlot(descriptor, slot);
-                    if (!local && !slot.IsInterface)
-                    {
-                        var selected = slot.RequireReference();
-                        descriptor.MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references,
-                            selected, "method", selected.DeclaringType, constructed.Args));
-                    }
+                    if (!local && !slot.IsInterface) BindBaseSlot(descriptor, slot.RequireReference());
                     if (local && slot.IsInterface && !localSlot.Ordinary.Virtual.OrDefault())
                         RetireSlotForwarder(owner, constructed, new ReferencedDeclarationSlot.Local(slot.Owner, localSlot.Ordinary, true), id);
                     else if (!local && references.TryDeclarationSignatureSlot(id, out var facade)
                         && references.EmittedMethodOf(facade.RequireReference()) is { IsVirtual: false } or { IsFinal: true })
                         RetireSlotForwarder(owner, constructed, facade, id);
-                    var contract = (local ? entries[id].Plan : references.ProjectedMethod(references.ProjectedEntry(id))).OnOwner(constructed.Args ?? []);
+                    var contract = (local ? entries[id].Plan : references.ProjectedMethod(references.ProjectedEntry(id), id)).OnOwner(constructed.Args ?? []);
                     if (entry == null)
                     {
                         ImplementConstrainedSlot(files, owner, method, constructed, id, contract.AddressOperands, local ? entries[id].Representations :
@@ -206,6 +218,10 @@ sealed partial class ProjectedCallableEntries
         }
     }
 
+    void BindBaseSlot(BirMethodImpl descriptor, System.Reflection.MethodInfo selected) =>
+        descriptor.MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references,
+            selected, "method", selected.DeclaringType, ((TypeNode.Fqn)descriptor.Owner.Value).Args));
+
     static void SelectProjectedSlot(BirMethodImpl descriptor, ReferencedDeclarationSlot slot)
     {
         if (slot is ReferencedDeclarationSlot.Local local)
@@ -216,6 +232,7 @@ sealed partial class ProjectedCallableEntries
 
     bool Supplies(ProjectedMethodPlan from, ProjectedMethodPlan to) =>
         to.NativeIndices.All(from.NativeIndices.Contains) && to.ReferenceIndices.All(from.ReferenceIndices.Contains) &&
+        from.RelatedForwarding(to, references.WitnessConstraintKey) != null &&
         to.Facets.All(t => from.Facets.Any(s => s.OwnerIndex == t.OwnerIndex &&
             references.WitnessConstraintKey(s.Bound) == references.WitnessConstraintKey(t.Bound)));
 
@@ -236,7 +253,36 @@ sealed partial class ProjectedCallableEntries
             var slot = targetFrame.PhysicalSlot(i);
             return slotFrame.Variable(new TypeNode.Tv("method", slot.SourceIndex), slot.Representation);
         }).ToArray();
+        var fixedBody = !method.Abstract.OrDefault() && (!method.Virtual.OrDefault() || method.ClrFinal.OrDefault() ||
+            owner is BirClassDefinition type && type.Final.OrDefault());
+        BirFunctionDeclaration projectedBody = null;
+        if (contract.RelatedArguments.Length != 0 && !method.Abstract.OrDefault()
+            && (fixedBody || !referenceBuild && owner is BirClassDefinition cls && !cls.Abstract.OrDefault()))
+        {
+            // The authored body can run under the Kotlin interface frame even
+            // when no single CLR binder can represent its argument groups.
+            // It is the implementation only for a final slot or an exact
+            // receiver. Never use it in place of a more derived override.
+            projectedBody = NewSlotForwarder(owner, method, descriptor, contract.CloneParameters(), true, helper: !fixedBody);
+            projectedBody.HasProjectedAddressFrame = contract.AddressOperands.Length != 0;
+            var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(method);
+            TypedExecutableFrames.RewriteDeclarationFrameInPlace(copy, t =>
+                TypedExecutableFrames.RewriteType(t, v => v.Scope == "method" ? primary[v.I] : v));
+            for (var i = 0; i < projectedBody.Params.Value.Length; i++)
+                projectedBody.Params.Value[i].Binding = copy.Params.Value[i].Binding;
+            projectedBody.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : copy.Body;
+            RoundtripMetadata.StampProjectedMethod(projectedBody, contract);
+            projectedBody.RoundtripInvocationPlan = projectedBody.RoundtripInvocationPlan with { Publish = false };
+            fixedRelatedBodies.Add(projectedBody, new(projectedBody.Name.Value, contract, contract.Parameters[..contract.PrimaryArity],
+                slotFrame, descriptor.Params.Value));
+            if (fixedBody) return;
+        }
         var actual = primary.Select(contract.NativeArgument).ToArray();
+        // An overridable native slot must be dispatched even when the Kotlin
+        // interface provides independent argument groups. The target has a
+        // single CLR frame; close it at the crossing.
+        var crossing = contract.CloseNativeCrossing(method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+            method.Ret.Value, OpenOwner(owner).Args ?? [], primary, references);
         var proofs = new List<BirMethodWitness>();
         var missing = new List<(int Position, TypeNode Bound)>();
         for (int i = 0; i < rows.Length; i++)
@@ -252,7 +298,7 @@ sealed partial class ProjectedCallableEntries
             // the constraints that were statically proved on the material row.
             proofs.Add(new() { Argument = i, Primary = primary[i], Interfaces = required });
         }
-        if (proofs.Count == 0 || NeedsTaskView(method, descriptor.Ret.Value, actual))
+        if (crossing == null && (proofs.Count == 0 || NeedsTaskView(method, descriptor.Ret.Value, actual)))
         {
             AddSlotForwarder(owner, method, descriptor, contract, actual, true, id);
             return;
@@ -261,11 +307,22 @@ sealed partial class ProjectedCallableEntries
         bridge.HasProjectedAddressFrame = contract.AddressOperands.Length != 0;
         bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : ForwardBody(owner, bridge, method, actual);
         var fallback = bridge.Body.Value[0];
+        if (projectedBody != null)
+        {
+            var receiver = ClrMemberResolution.CompilerCoreInstanceCall(references, new TypeNode.Fqn("System.Object"),
+                "GetType", new BirThis(), [], []);
+            var arguments = Enumerable.Range(0, contract.Parameters.Length).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
+            bridge.Body = new IBirStatement[] { new BirIf { Branches = new[] { new BirBranch {
+                Cond = new BirBinaryOperation { Op = "===", Lhs = receiver, Rhs = new BirClassReference { Type = OpenOwner(owner) } },
+                Body = ForwardBody(owner, bridge, projectedBody, arguments),
+            } } } }.Concat(bridge.Body.Value).ToArray();
+        }
         void DeferFallback()
         {
             if (!referenceBuild) bridge.FixedSlotFallback = (Array.IndexOf(bridge.Body.Value, fallback),
-                method.RoundtripDeclarationIdentity.Value.DeclarationId.Value, proofs.ToArray(), exactLocations ?? contract.AddressOperands);
+                method.RoundtripDeclarationIdentity.Value.DeclarationId.Value, proofs.ToArray(), exactLocations ?? contract.AddressOperands, crossing);
         }
+        if (crossing != null) { DeferFallback(); return; }
 
         // A concrete nominal witness can satisfy the whole conjunction even if
         // its published row cannot express it. Only genuinely split calls need
@@ -291,6 +348,8 @@ sealed partial class ProjectedCallableEntries
         // The MethodImpl keeps the selected declaration's ABI. Dispatch to the
         // Kotlin body with its own value parameters and witness ordering.
         var bridge = NewSlotForwarder(owner, target, descriptor, contract.CloneParameters(), isInterface);
+        if (!isInterface && customizations.ContainsKey(RuntimeMethodDefinitions.IdentityOf(target)))
+            customizationForwarders.Add((owner, target, descriptor));
         bridge.HasProjectedAddressFrame = contract.AddressOperands.Length != 0;
         bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) :
             NeedsTaskView(target, descriptor.Ret.Value, arguments)
@@ -365,19 +424,22 @@ sealed partial class ProjectedCallableEntries
     }
 
     static BirFunctionDeclaration NewSlotForwarder(IBirTypeDeclaration owner, BirFunctionDeclaration target,
-        BirMethodImpl descriptor, BirTypeParameter[] parameters, bool isInterface)
+        BirMethodImpl descriptor, BirTypeParameter[] parameters, bool isInterface, bool helper = false)
     {
         var names = owner.Methods.Value.Select(m => m.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
         var name = target.Name.Value + "$forward";
         for (int suffix = 0; names.Contains(name); suffix++) name = target.Name.Value + "$forward" + suffix;
         var bridge = new BirFunctionDeclaration {
             Name = name, Params = descriptor.Params.Value.Select((type, i) => new BirParameter {
-                Name = target.Params.Value[i].Name, Type = BirGraphValue.CopyType(type) }).ToArray(),
+                Name = i < target.Params.Value.Length ? target.Params.Value[i].Name : "implementation", Type = BirGraphValue.CopyType(type) }).ToArray(),
             Ret = descriptor.Ret, TypeParams = parameters,
-            Vis = "private", Virtual = true, Abstract = false, ClrFinal = true, Static = false, Generated = true,
+            Vis = "private", Virtual = !helper, Abstract = false, ClrFinal = !helper, Static = false, Generated = true,
         };
-        if (isInterface) bridge.ClrInterfaceImpls = new[] { descriptor };
-        else bridge.ClrBaseImpls = new[] { descriptor };
+        if (!helper)
+        {
+            if (isInterface) bridge.ClrInterfaceImpls = new[] { descriptor };
+            else bridge.ClrBaseImpls = new[] { descriptor };
+        }
         if (owner.Kind.OrDefault() == "interface") bridge.ClrInterfaceSlotBridge = true;
         owner.Methods = owner.Methods.Value.Append(bridge).ToArray();
         return bridge;
@@ -393,7 +455,7 @@ sealed partial class ProjectedCallableEntries
             .ToLookup(t => t.Name.Value, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First().Kind.OrDefault(), StringComparer.Ordinal);
 
-    string BoundKind(TypeNode.Fqn bound) => BoundKind(bound, kinds, references);
+    string BoundKind(TypeNode.Fqn bound) => values.IsMethodProofBound(bound) ? BoundKind(bound, kinds, references) : null;
 
     internal static string BoundKind(TypeNode.Fqn bound, IReadOnlyDictionary<string, string> kinds,
         ReferenceMetadataIndex references)
@@ -412,80 +474,48 @@ sealed partial class ProjectedCallableEntries
         m.LocalBodyEntry?.Frame ?? m.ColdRepresentation?.Frame ?? m.RoundtripDeclarationIdentity.OrDefault()?.NullableRepresentationFrame.OrDefault()
         ?? (m.MaterialFrameOrigin is { } id && originalSlots.TryGetValue(id, out var origin) ? RepresentationsFor(origin.Method) : null);
 
-    // Future overrides can observe the material type even if the current virtual
-    // body doesn't. Nonvirtual relays need it only on an actual forwarding edge.
-    IEnumerable<int> IndependentVirtualArguments(BirFunctionDeclaration method)
+    // A storage-capable binder can need its own material argument independently
+    // of how the body or an override uses it. Use the declaring bounds, including
+    // dependent edges, for both virtual and nonvirtual entries.
+    BirFunctionDeclaration FrameDeclaration(BirFunctionDeclaration method) =>
+        method.MaterialFrameOrigin is { } id && originalSlots.TryGetValue(id, out var origin)
+            ? origin.Method : method;
+
+    IEnumerable<int> IndependentMaterialArguments(BirFunctionDeclaration method) =>
+        IndependentMaterialArguments(method, RepresentationsFor(method), FrameDeclaration(method),
+            RepresentationsFor(FrameDeclaration(method)), values);
+
+    static IEnumerable<int> IndependentMaterialArguments(BirFunctionDeclaration method, NullableRepresentationFrame frame,
+        BirFunctionDeclaration declaration, NullableRepresentationFrame declaredFrame, GenericRepresentationPolicy values)
     {
-        if (relayedPositions.TryGetValue(method, out var positions))
-            foreach (var i in positions.Order()) yield return i;
-        if (method.MaterialFrameOrigin is { } id && originalSlots.TryGetValue(id, out var origin)) method = origin.Method;
-        if (!method.SourceCallableVirtual || RepresentationsFor(method) is not { } frame) yield break;
+        if (method.Extern.OrDefault() || frame == null || declaredFrame == null) yield break;
+        var parameters = declaration.TypeParams.OrEmpty();
         foreach (var source in frame.StorageIndices.Order())
         {
-            var position = frame.SourcePosition(source);
-            if (method.OwnerDependentSourceSlots?.ContainsKey(source) == true ||
-                values.NeedsOpenMethodStorage(method.TypeParams.Value[position].Constraints.OrEmpty().OfType<TypeNode.Fqn>()))
-                yield return position;
+            if (source >= declaredFrame.SourceArity) continue;
+            var constraints = parameters[declaredFrame.SourcePosition(source)].Constraints.OrEmpty();
+            if (declaration.OwnerDependentSourceSlots?.ContainsKey(source) == true ||
+                constraints.OfType<TypeNode.Tv>().Any(v => v.Scope == "type") ||
+                values.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
+                    parameters, source, "method", declaredFrame, null, null)))
+                yield return frame.SourcePosition(source);
         }
     }
 
-    internal readonly record struct Relay(string Caller, int Position, string Target, int Argument);
-    readonly Dictionary<BirFunctionDeclaration, HashSet<int>> relayedPositions = new(ReferenceEqualityComparer.Instance);
+    ProjectedClassStorageFrame MethodFrame(BirFunctionDeclaration method) =>
+        MethodFrame(method, RepresentationsFor(method), kinds, references, values, IndependentMaterialArguments(method));
 
-    // Take the selected edges before reference-body retirement. Signatures and
-    // material forwarding must be identical with or without executable bodies.
-    internal static Relay[] CaptureMaterialRelays(BirFileDeclaration[] files)
-    {
-        var uses = new HashSet<Relay>();
-        foreach (var f in files)
-        foreach (var m in f.Methods.OrEmpty().Concat(f.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
-        {
-            var id = m.LocalBodyEntry?.Id ?? m.DeclarationId.OrDefault();
-            if (id == null || m.TypeParams.OrEmpty().Length == 0) continue;
-            foreach (var statement in m.Body.OrEmpty()) ((BirGraphValue)statement).Visit(n => {
-                if ((n.SelectedGenericCallable ?? n.DeclarationIdentityFact.OrDefault()) is not {} target ||
-                    n.ApplicationTypeArguments.OrDefault() is not {} actual) return;
-                for (int i = 0; i < actual.Length; i++)
-                    if (actual[i] is TypeNode.Tv { Scope: "method" } v) uses.Add(new(id, v.I, target, i));
-            });
-        }
-        return uses.ToArray();
-    }
-
-    void CollectMaterialRelays(BirFileDeclaration[] files, Relay[] relays)
-    {
-        var uses = relays.ToLookup(r => (r.Target, r.Argument));
-        var local = new Dictionary<string,BirFunctionDeclaration>(StringComparer.Ordinal);
-        var pending = new Queue<(string,int)>();
-        var known = new HashSet<(string,int)>();
-        void Need(string id, int i) { if (known.Add((id,i))) pending.Enqueue((id,i)); }
-        foreach (var f in files)
-        foreach (var m in f.Methods.OrEmpty().Concat(f.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
-        {
-            var id = m.LocalBodyEntry?.Id ?? m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
-            if (id == null) continue;
-            local[id] = m;
-            foreach (var i in IndependentVirtualArguments(m)) Need(id,i);
-        }
-        foreach (var id in relays.Select(r => r.Target).Distinct().Where(id => !local.ContainsKey(id)))
-            if (references.ProjectedMethod(references.ProjectedEntry(id)) is {} target)
-                foreach (var i in target.NativeIndices) Need(id,i);
-        while (pending.TryDequeue(out var key))
-            foreach (var r in uses[key])
-            {
-                if (!local.TryGetValue(r.Caller, out var m) || HasFixedAbi(m,r.Caller,references) ||
-                    RepresentationsFor(m) is not {} frame || r.Position >= frame.PhysicalArity ||
-                    frame.SourceIndex(r.Position) is not int source || frame.SourcePosition(source) != r.Position ||
-                    !frame.StorageIndices.Contains(source)) continue;
-                if (!relayedPositions.TryGetValue(m, out var positions)) relayedPositions[m] = positions = [];
-                if (positions.Add(r.Position)) Need(r.Caller,r.Position);
-            }
-    }
-
-    ProjectedClassStorageFrame MethodFrame(BirFunctionDeclaration m)
+    // Both the CLR scalar surface and the projected callable publisher need
+    // this decision before either can move a virtual body. A slot with no
+    // interface facets can still require a separate material argument.
+    internal static ProjectedClassStorageFrame MethodFrame(BirFunctionDeclaration m, NullableRepresentationFrame representations,
+        IReadOnlyDictionary<string, string> kinds, ReferenceMetadataIndex references, GenericRepresentationPolicy values,
+        IEnumerable<int> independent = null)
     {
         var parameters = m.TypeParams.OrEmpty();
-        var representations = RepresentationsFor(m);
+        independent ??= IndependentMaterialArguments(m, representations, m, representations, values);
+        string Kind(TypeNode.Fqn type) => values.IsMethodProofBound(type) ? BoundKind(type, kinds, references) : null;
+        bool Nominal(BirTypeParameter row) => row.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(bound => Kind(bound) == "class");
         bool NeedsIndependentOrdinary(int source)
         {
             if (source >= m.LocalBodyEntry?.CapturedOwnerStart) return false;
@@ -505,7 +535,7 @@ sealed partial class ProjectedCallableEntries
             // An otherwise unbounded, erased argument can use its nullable
             // witness directly. A nominal bound or an observable CLR signature
             // (for example List<B> as well as List<B?>) fixes B independently.
-            return parameters[ordinary.I].Constraints.OrEmpty().Any(c => c != nullable && !IsRootConstraint(c)) ||
+            return parameters[ordinary.I].Constraints.OrEmpty().Any(c => c != nullable && !FBoundStarProjectionErasure.IsReferenceRoot(c, references, physicalTypes: true)) ||
                 parameters[ordinary.I].SpecialConstraints.OrEmpty().Length != 0 ||
                 parameters.Any(p => p.Constraints.OrEmpty().Any(t => Mentions(t, ordinary))) ||
                 signature.Any(t => Mentions(t, ordinary));
@@ -524,10 +554,10 @@ sealed partial class ProjectedCallableEntries
             }
             return false;
         }
-        var frame = Frame(parameters,
-            !m.Extern.OrDefault() && (IndependentVirtualArguments(m).Any() || representations?.NullableIndices.Any(NeedsIndependentOrdinary) == true ||
-                m.Params.OrEmpty().Any(p => ProjectedMethodPlan.HasMethodLocation(p, references)) || NativeClassArgument()));
-        return frame;
+        return ProjectedClassStorageFrame.Plan(parameters, (_, bound) => (bound, Kind(bound)),
+            !m.Extern.OrDefault() && (independent.Any() || representations?.NullableIndices.Any(NeedsIndependentOrdinary) == true ||
+                m.Params.OrEmpty().Any(p => ProjectedMethodPlan.HasMethodLocation(p, references)) || NativeClassArgument()))
+            ?.WithDeclaredProofs(values, references.PhysicalConstraintType);
     }
 
     bool IsRootConstraint(TypeNode bound) => FBoundStarProjectionErasure.IsReferenceRoot(bound, references, physicalTypes: true);
@@ -536,11 +566,7 @@ sealed partial class ProjectedCallableEntries
 
     bool Nominal(BirTypeParameter p) => p.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(IsNominalClassBound);
 
-    // The CLR's actual Enum and ValueType bounds do not establish that a
-    // generic argument has reference representation. A namesake class can.
-    bool ProvesReference(TypeNode.Fqn bound) => IsNominalClassBound(bound)
-        && !(bound.Name is "System.Enum" or "System.ValueType"
-            && (bound.DeclarationAssembly == null || references.ResolvesToCoreType(bound.Name, bound.DeclarationAssembly)));
+    bool ProvesReference(TypeNode.Fqn bound) => IsNominalClassBound(bound) && !values.AdmitsValueArgument(bound);
 
     ProjectedMethodPlan DeclarationPlan(IBirTypeDeclaration owner, BirFunctionDeclaration method, ProjectedClassStorageFrame frame)
     {
@@ -578,7 +604,7 @@ sealed partial class ProjectedCallableEntries
             }
             else if (references.ProjectedEntry(id) is { } projected && references.TryDeclarationSignatureSlot(projected, out var slot))
             {
-                plan = references.ProjectedMethod(projected);
+                plan = references.ProjectedMethod(projected, id);
                 declaringOwner = slot.Owner;
                 reference = slot.RequireReference();
             }
@@ -608,14 +634,16 @@ sealed partial class ProjectedCallableEntries
         return declarationPlans[method] = frame == null ? null : ProjectedMethodPlan.Declare(frame, method.Params.OrEmpty(), references,
             RepresentationsFor(method),
             method.Ret.OrDefault(), Nominal, values,
-            IndependentVirtualArguments(method).Concat(interfaces.SelectMany(p => p.NativeIndices)), classHierarchy.Value,
+            IndependentMaterialArguments(method).Concat(interfaces.SelectMany(p => p.NativeIndices)), classHierarchy.Value,
             method.LocalBodyEntry?.CapturedOwnerStart);
     }
 
-    BirFunctionDeclaration[] Declare(BirFunctionDeclaration[] source, IBirTypeDeclaration owner, List<Body> bodies)
+    BirFunctionDeclaration[] Declare(BirFileDeclaration file, BirFunctionDeclaration[] source,
+        IBirTypeDeclaration owner, List<Body> bodies)
     {
         var result = new List<BirFunctionDeclaration>(source);
         var names = source.Select(m => m.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
+        List<BirFunctionDeclaration> exactCalls = null;
         foreach (var m in source)
         {
             var identity = m.RoundtripDeclarationIdentity.OrDefault();
@@ -639,10 +667,17 @@ sealed partial class ProjectedCallableEntries
             var ownFrame = MethodFrame(m);
             var plan = DeclarationPlan(owner, m, ownFrame);
             if (plan == null) continue;
-            // This is also the override point for C# subclasses: use an identifier
-            // that C# source can name. The binding is still by identity, not suffix.
-            var name = m.Name.Value + "Projected";
-            for (var i = 0; !names.Add(name); i++) name = m.Name.Value + "Projected" + i;
+            // A published role keeps its ABI name even when an unrelated sibling
+            // uses the same stem. The final physical signature check rejects
+            // actual collisions; overloads are not collisions.
+            var stem = ProjectedName(m, plan);
+            var name = stem;
+            if (bodyEntry != null && identity == null)
+            {
+                // An unpublished body helper has no external name contract.
+                for (var i = 0; !names.Add(name); i++) name = stem + i;
+            }
+            else names.Add(name);
             if (contractSource.SelectedGenericOverrides is { Count: > 0 })
             {
                 for (var i = 0; i < plan.PrimaryArity; i++)
@@ -719,16 +754,19 @@ sealed partial class ProjectedCallableEntries
                 {
                     exactFacades.Add(id);
                     MakeExactFacade(owner, m, copy, entry.Plan);
+                    PlanCustomization(owner, m, copy, entry, id);
+                    (exactCalls ??= []).Add(m);
                     if (owner.Kind.OrDefault() == "interface" && m.TypeParams.Value.Any(p => p.Constraints.OrEmpty().Any(HasMethodVariable)))
                         result.Add(DeclareConstrainedSlot(owner, m, names, id));
                 }
                 else if (m.Virtual.OrDefault())
                 {
-                    // The exact method implements a compiler-generated carrier
-                    // slot, but the source member has no override point.
+                    // A non-overridable source method can implement a carrier
+                    // slot directly. Its projected entry implements the matching
+                    // projected slot, with the same final virtual dispatch.
                     m.ClrFinal = true;
-                    copy.Virtual = false;
-                    copy.ClrFinal = default;
+                    copy.Virtual = m.ExistentialCallable == ExistentialCallableRole.DirectImplementation;
+                    copy.ClrFinal = copy.Virtual;
                 }
             }
             result.Add(copy);
@@ -736,6 +774,8 @@ sealed partial class ProjectedCallableEntries
             if (owner != null && !copy.Static.OrDefault())
                 localSlots.Add(id, (new(owner.Name.Value, copy, owner.Kind.OrDefault() == "interface"), m));
         }
+        if (exactCalls != null) ClrGenericScalarFacades.AppendSplitExactCalls(file, owner, result, exactCalls, references, referenceBuild, Proves,
+            (exact, surface, available) => PlanOrdinaryOverride(owner, exact, surface, available));
         return result.ToArray();
     }
 
@@ -751,9 +791,8 @@ sealed partial class ProjectedCallableEntries
     BirFunctionDeclaration DeclareConstrainedSlot(IBirTypeDeclaration owner, BirFunctionDeclaration exact,
         HashSet<string> names, string id)
     {
-        var stem = exact.Name.Value + "$constraintDispatch";
-        var name = stem;
-        for (int n = 0; !names.Add(name); ++n) name = stem + n;
+        var name = exact.Name.Value + "$constraintDispatch";
+        names.Add(name);
         var slot = new BirFunctionDeclaration {
             Name = name, Params = exact.Params.Value.Select(p => (BirParameter)p.DeepClone()).ToArray(),
             Ret = exact.Ret, TypeParams = ReferenceMetadataIndex.CloneReferencedTypeParameters(exact.TypeParams.Value),
@@ -831,18 +870,30 @@ sealed partial class ProjectedCallableEntries
     {
         var original = Enumerable.Range(0, exact.TypeParams.Value.Length).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
         var exactLocations = plan.AddressOperands.Select(i => ((TypeNode.ByRef)SignatureValueTypes.Of(exact.Params.Value[i].Type.Value)).Of);
+        return ExactFacadeArguments(plan, original, exactLocations);
+    }
+
+    static TypeNode[] ExactFacadeArguments(ProjectedMethodPlan plan, TypeNode[] original, IEnumerable<TypeNode> exactLocations)
+    {
         return original.Concat(plan.Facets.Select(f => original[f.OwnerIndex]))
-            .Concat(plan.NativeIndices.Select(i => original[i])).Concat(exactLocations)
+            .Concat(plan.NativeIndices.Select(i => original[i]))
+            .Concat(plan.RelatedArguments.Select(i => original[i])).Concat(exactLocations)
             .Concat(plan.ReferenceIndices.Select(_ => new TypeNode.Fqn("System.Object")))
-            .Concat(plan.UpperArguments((i, _) => original[i])).ToArray();
+            .Concat(plan.UpperArguments((i, role) => original[role == ProjectedMethodPlan.UpperRole.Storage
+                ? plan.UpperInput(i, role) : i])).ToArray();
+    }
+
+    static TypeNode.Fqn OpenOwner(IBirTypeDeclaration owner)
+    {
+        var arity = TypeParameterFrame.Count(owner);
+        return new TypeNode.Fqn(owner.Name.Value, arity == 0 ? null :
+            Enumerable.Range(0, arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
     }
 
     static IBirStatement[] ForwardBody(IBirTypeDeclaration owner, BirFunctionDeclaration exact,
         BirFunctionDeclaration implementation, TypeNode[] arguments)
     {
-        var ownerArity = TypeParameterFrame.Count(owner);
-        var ownerType = new TypeNode.Fqn(owner.Name.Value, ownerArity == 0 ? null :
-            Enumerable.Range(0, ownerArity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
+        var ownerType = OpenOwner(owner);
         var call = ClrMemberResolution.SelectedPhysicalInstanceCall(ownerType, implementation, new BirThis(),
             ForwardArguments(exact), implementation.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(), exact.Ret);
         return ForwardBody(call, exact, implementation.Ret.Value, arguments);
@@ -866,7 +917,8 @@ sealed partial class ProjectedCallableEntries
     {
         foreach (var file in files) file.Visit(n => {
             if (n.MethodWitnessFacts.HasValue || n.MaterialMethodArguments != null || n is BirCallInstance s && s.Super.OrDefault()
-                || !referenceBuild && n.SelectedGenericCallable is { } selected && Find(selected) is { } target && RequiresArrayLocation(n, target))
+                || !referenceBuild && n.SelectedGenericCallable is { } selected && Find(selected) is { } target
+                    && (target.Plan.RelatedArguments.Length != 0 || RequiresArrayLocation(n, target)))
                 Bind(n, default, default);
         });
     }
@@ -917,7 +969,8 @@ sealed partial class ProjectedCallableEntries
             bool dependent = methodScope.Representations?.NullableIndices.Count > 0 || capturedNullable != null || material;
             bool splitUse = node is BirGraphNode && (dependent || splitStorage || ownerMaterial)
                 || (capturedNative != null || capturedStorage != null) && node is (BirFieldDeclaration or BirParameter or BirFunctionDeclaration);
-            TypeNode.Fqn Related(TypeNode.Fqn application) => FBoundStarProjectionErasure.SelectRelatedNativeApplication(
+            TypeNode.Fqn Related(TypeNode.Fqn application) =>
+                methodScope.NativePlan?.DependentNativeUse(application, references) ?? FBoundStarProjectionErasure.SelectRelatedNativeApplication(
                 application, references, classHierarchy.Value, tv => Scope.MaterialFact(tv, ownerScope, methodScope)?.Variable);
             TypeNode Close(TypeNode type) {
                 var closed = dependent ? SourceDeclarationSignature.RewriteType(type,
@@ -940,8 +993,10 @@ sealed partial class ProjectedCallableEntries
                     if (declaringType is TypeNode.Fqn { DeclarationAssembly: null } head && member.Assembly.HasValue)
                     {
                         var scoped = head with { Assembly = member.Assembly.Value };
-                        member.DeclaringType = (material || ownerMaterial ? Related(scoped) : null)
-                            ?? (Close(scoped) is TypeNode.Fqn closed ? head with { Args = closed.Args } : declaringType);
+                        // Close the same dependent owner as the allocation before
+                        // selecting its material arguments. A nominal and nullable
+                        // use of one reference binder can share the upper argument.
+                        member.DeclaringType = Close(scoped) is TypeNode.Fqn closed ? head with { Args = closed.Args } : declaringType;
                     }
                     else member.DeclaringType = Close(declaringType);
                 }
@@ -967,6 +1022,16 @@ sealed partial class ProjectedCallableEntries
             if (node is BirNewClosure or BirNewSam)
                 ProjectClosureCreation(node, ownerScope, methodScope, allocate, generated);
             if (Bind(node, ownerScope, methodScope, locations != null)) return node;
+            if (methodScope.NativePlan is { RelatedArguments.Length: > 0 } relatedPlan && CapturedGenericInvocation.Invocation.Admits(node))
+            {
+                var call = new CapturedGenericInvocation.Invocation(node);
+                if (call.Super && call.Member is { } selected && call.TypeArguments.OrDefault() is { Length: > 0 } actual &&
+                    relatedPlan.CloseNativeCrossing(selected.ParameterTypes.Value, selected.ReturnType.Value,
+                        RuntimeMethodDefinitions.ExternalOwner(selected).Args ?? [], actual, references) is { } crossing)
+                    return invocations.FixedIntersection(call, owner?.Name.Value, owner == null ? [] : TypeParameterFrame.Declarations(owner).ToArray(),
+                        references, null, generated, classScope: ownerScope, methodScope: methodScope, allocate: allocate,
+                        lexicalDefinition: owner, projectingBody: true, locations: locations, splitDependency: true, nativeCrossing: crossing);
+            }
             var dependency = invocations.BindMaterialArguments(node, ownerScope, methodScope, references);
             dependency |= invocations.NeedsNullableRecovery(node, ownerScope, methodScope, references, ProvesReference);
             if ((node.MethodWitnessFacts.HasValue || dependency) && CapturedGenericInvocation.Invocation.Admits(node) &&
@@ -999,8 +1064,9 @@ sealed partial class ProjectedCallableEntries
     }
 
     Entry MethodEntry(BirFunctionDeclaration method) =>
-        (method.LocalBodyEntry?.Id ?? method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault()) is string id
-            ? emittedEntries.GetValueOrDefault(id) : null;
+        fixedRelatedBodies.GetValueOrDefault(method) ??
+        ((method.LocalBodyEntry?.Id ?? method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault()) is string id
+            ? emittedEntries.GetValueOrDefault(id) : null);
 
     internal void BindExactOwnerMethods(IBirTypeDeclaration owner, BirTypeParameter[] ownerParameters)
     {
@@ -1071,7 +1137,8 @@ sealed partial class ProjectedCallableEntries
             var call = (BirCallInstance)slot.Value;
             call.MethodWitnessFacts = deferred.Proofs;
             var invoke = invocations.FixedIntersection(new(call), owner.Name.Value, TypeParameterFrame.Declarations(owner).ToArray(),
-                references, emitted, generated, lexicalDefinition: owner, locations: locations, physicalTarget: target);
+                references, emitted, generated, lexicalDefinition: owner, locations: locations, physicalTarget: target,
+                nativeCrossing: deferred.Crossing);
             slot.Replace(invoke);
         });
         method.FixedSlotFallback = null;
@@ -1082,7 +1149,7 @@ sealed partial class ProjectedCallableEntries
         emittedTypes.UnionWith(operationTypes);
         // Even a consumer with no locally projected declaration can select an
         // imported weak slot. Close it in the caller's actual lexical frame.
-        if (referenceBuild) { BindRemainingApplications(files); return; }
+        if (referenceBuild) { BindRemainingApplications(files); PublishCustomizations(files, emittedTypes); return; }
         foreach (var file in files)
         {
             var generated = new List<IBirTypeDeclaration>();
@@ -1104,7 +1171,7 @@ sealed partial class ProjectedCallableEntries
                             new(method.TypeParams.OrEmpty(), [])));
                     else method.Visit(n => {
                         if (n.SelectedGenericCallable is {} selected && Find(selected) is { } target
-                            && (target.Plan.ReferenceIndices.Length > 0 || RequiresArrayLocation(n, target)))
+                            && (target.Plan.ReferenceIndices.Length > 0 || target.Plan.RelatedArguments.Length > 0 || RequiresArrayLocation(n, target)))
                             Bind(n, new(owner == null ? [] : TypeParameterFrame.Declarations(owner).ToArray(), []),
                                 new(method.TypeParams.OrEmpty(), []));
                     });
@@ -1115,6 +1182,7 @@ sealed partial class ProjectedCallableEntries
             if (generated.Count != 0) file.Types = file.Types.OrEmpty().Concat(generated).ToArray();
         }
         BindRemainingApplications(files);
+        PublishCustomizations(files, emittedTypes);
     }
 
     static TypeNode[] AddressSignature(ProjectedMethodPlan plan, BirFunctionDeclaration declaration) =>
@@ -1128,7 +1196,7 @@ sealed partial class ProjectedCallableEntries
         var entryId = references.ProjectedEntry(id);
         if (!references.TryDeclarationIdentity(entryId, out var name, out _, out _, out _) ||
             references.PhysicalMethodTypeParametersInPhysicalFrame(id) is not { } parameters ||
-            references.ProjectedMethod(entryId) is not { } plan) return null;
+            references.ProjectedMethod(entryId, id) is not { } plan) return null;
         return referencedEntries[id] = new(name, plan, parameters, references.NullableMethodFrame(plan.RepresentationDeclaration ?? id),
             plan.AddressOperands.Length == 0 && plan.NativeIndices.Length == 0 ? [] : references.SelectedPhysicalMethod(id).GetParameters()
                 .Select(references.DeclarationSignatureSlot).ToArray());
@@ -1370,20 +1438,30 @@ sealed partial class ProjectedCallableEntries
         bool Declares(TypeNode argument, TypeNode bound) => argument is TypeNode.Tv v
             && (v.Scope == "method" ? methodScope : ownerScope).Parameters is { } parameters
             && v.I < parameters.Length && parameters[v.I].Constraints.OrEmpty().Contains(bound);
+        var related = target.Plan.CloseRelated(actual, ownerArgs, methodScope.NativePlan, node.ClosedNativeConstructionViews,
+            references, target.Plan.RelatedArguments.Length == 0 ? null : classHierarchy.Value);
+        var native = target.Plan.RelatedArguments.Length != 0 && node.ClosedNativeConstructionViews is { } closed
+            ? target.Plan.ClosedNativeArguments(closed, references, classHierarchy.Value) : null;
         var application = target.Plan.Close(actual, ownerArgs, node.MethodWitnessFacts.OrEmpty(),
             target.Original, target.Representations, node is BirCallInstance super && super.Super.OrDefault() ||
                 locationBody && target.Plan.AddressOperands.Length != 0 || RequiresArrayLocation(node, target) || RequiresNullableSplit() ||
                 target.Plan.NativeIndices.Any(i => Material(i) != actual[i]) ||
-                target.Plan.ReferenceIndices.Any(i => Upper(i, false, actual[i]) != actual[i] || Upper(i, true, Material(i)) != Material(i)),
+                target.Plan.RelatedArguments.Select((i, j) => related[j] != null && related[j] != actual[i]).Any(changed => changed) ||
+                target.Plan.ReferenceIndices.Any(i => ProjectedMethodPlan.UpperRoles.Any(role => {
+                    var argument = Input(i, role, actual);
+                    return Upper(i, role, argument) != argument;
+                })),
             (t, b, rows) => Proof(t, b, ownerScope, methodScope, rows), Declares,
             Proves);
-        TypeNode Material(int i) => node.MaterialMethodArguments?.GetValueOrDefault(i) ??
+        TypeNode Material(int i) => native?.GetValueOrDefault(i) ?? node.MaterialMethodArguments?.GetValueOrDefault(i) ??
             Scope.Material(actual[i], ownerScope, methodScope);
-        TypeNode Upper(int i, bool material, TypeNode arg)
+        TypeNode Input(int i, ProjectedMethodPlan.UpperRole role, TypeNode[] arguments) =>
+            role == ProjectedMethodPlan.UpperRole.Material ? Material(i) : arguments[target.Plan.UpperInput(i, role)];
+        TypeNode Upper(int i, ProjectedMethodPlan.UpperRole role, TypeNode arg)
         {
             if (actual[i] is TypeNode.Tv { Scope: "method" } input && methodScope.NativePlan is {} plan &&
-                plan.UpperPosition(input.I, material) is >= 0 and var p &&
-                arg == (material ? plan.NativeArgument(input) : input)) return new TypeNode.Tv("method", p);
+                plan.UpperPosition(input.I, role) is >= 0 and var p &&
+                arg == new TypeNode.Tv("method", plan.UpperInput(input.I, role))) return new TypeNode.Tv("method", p);
             var sourceIndex = target.Representations?.PhysicalSlot(i).SourceIndex ?? i;
             foreach (var candidate in (node as BirCallInstance)?.SelectedOwnerUppers?.GetValueOrDefault(sourceIndex) ?? [])
             {
@@ -1411,7 +1489,8 @@ sealed partial class ProjectedCallableEntries
             {
                 var rows = v.Scope == "method" ? methodScope.NativePlan?.Parameters ?? methodScope.Parameters : ownerScope.Parameters;
                 var row = proof?.Variable == m ? proof.Formal : rows?.ElementAtOrDefault(v.I);
-                if (row != null && (row.SpecialConstraints.OrEmpty().Contains("class") || Nominal(row))) return m;
+                if (row != null && (row.SpecialConstraints.OrEmpty().Contains("class") ||
+                    row.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(ProvesReference))) return m;
                 if (m != actual[i]) throw new InvalidOperationException("Split open material has no forwarded reference evidence");
             }
             return new TypeNode.Fqn("System.Object");
@@ -1438,9 +1517,10 @@ sealed partial class ProjectedCallableEntries
             // Specialize the location arguments again when the actual field or
             // local's CLR storage has been bound. Operand evaluation is unchanged.
             var locationTypes = target.Plan.AddressArguments(target.Signature, ownerArgs, actual);
-            node.ApplicationTypeArguments = application.Arguments.Concat(target.Plan.NativeIndices.Select(Material)).Concat(locationTypes)
+            node.ApplicationTypeArguments = application.Arguments.Concat(target.Plan.NativeIndices.Select(Material))
+                .Concat(target.Plan.RelatedArguments.Select((i, j) => related[j] ?? application.Arguments[i])).Concat(locationTypes)
                 .Concat(target.Plan.ReferenceIndices.Select(ReferenceMaterial))
-                .Concat(target.Plan.UpperArguments((i, material) => Upper(i, material, material ? Material(i) : application.Arguments[i]))).ToArray();
+                .Concat(target.Plan.UpperArguments((i, role) => Upper(i, role, Input(i, role, application.Arguments)))).ToArray();
             // The selected MethodDef has an open location variable here, even
             // when the exact entry used the primary method variable instead.
             TypeNode[] Open(OptionalField<TypeNode[]> sig) => target.Plan.SelectedSignature(sig.OrDefault() ?? target.Signature, references, classHierarchy.Value);
@@ -1461,6 +1541,9 @@ sealed partial class ProjectedCallableEntries
         var selected = member == null ? null : references.SelectedPhysicalMethod(references.ProjectedEntry(id)) as System.Reflection.MethodInfo;
         if (member != null && selected == null)
             throw new InvalidOperationException("Selected projected MethodDef is absent");
+        if (selected != null && node is BirCallInstance request && request.Super.OrDefault()
+            && references.GeneratedMember(selected, MethodRole.KotlinBase) is { } implementation)
+            selected = implementation;
         var reference = selected == null ? default(OptionalField<BirMemberReference>) :
             OptionalField<BirMemberReference>.Of(BirMemberReference.FromPhysical(ClrMemberReferences.MethodOnPhysicalOwner(
                 references, null, selected, selected.DeclaringType, ownerArgs)));
@@ -1468,7 +1551,7 @@ sealed partial class ProjectedCallableEntries
         switch (node) {
             case BirCallStatic s: s.Method = target.Name; if (reference.HasValue) s.Target = s.Target.Bound(reference.Value); break;
             case BirCallInstance c:
-                c.Method = target.Name;
+                c.Method = selected?.Name ?? target.Name;
                 if (reference.HasValue)
                 {
                     c.MemberRef = reference;

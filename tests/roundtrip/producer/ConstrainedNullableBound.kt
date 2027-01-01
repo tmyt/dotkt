@@ -4,13 +4,26 @@ package roundtrip.constrainedbound
 import System.Collections.Generic.List as ClrList
 import RoundtripDependentNative.Base
 import RoundtripDependentNative.IMarker
+import RoundtripDependentNative.NullableListSink as Sink
 import RoundtripDependentNative.Selector
 import kotlin.clr.ClrRef
 import kotlin.clr.byref
 import roundtrip.clrrefparameters.ReferenceBox
 
 class NativeChoice<T>(val value: T) : Base(), IMarker<String>
-open class LastNativeChoice : Selector() {
+interface NativeRelationSelection {
+    fun <A, B : A> SelectRelation(repeated: Sink<A, A>, related: Sink<B, A>): Sink<B, A>
+        where A : Base, A : IMarker<String>
+}
+open class LastNativeChoice : Selector(), NativeRelationSelection {
+    var relationCalls = 0
+        private set
+
+    override fun <A, B : A> SelectRelation(repeated: Sink<A, A>, related: Sink<B, A>): Sink<B, A>
+        where A : Base, A : IMarker<String> {
+        relationCalls++
+        return related
+    }
     override fun <X,Y> Capture(value: X, key: RoundtripDependentNative.IKey<Y>): RoundtripDependentNative.IKey<Y>
         where X : Base, X : IMarker<String> = key
     override fun <X,Y> Capture(value: X, key: RoundtripDependentNative.IKey<Y>, visits: ClrRef<Int>): RoundtripDependentNative.IKey<Y>
@@ -162,6 +175,13 @@ fun <K, A> keepNativeOwner(box: RoundtripDependentNative.Owner<K, A>): Roundtrip
 fun <A, B : A> keepNativeRelation(repeated: RoundtripDependentNative.NullableListSink<A, A>,
                                    related: RoundtripDependentNative.NullableListSink<B, A>)
     where A : PendingItems.Item, A : ResultSource.Mark = related
+fun <A, B : A> relayNativeRelation(value: B): B where A : PendingItems.Item, A : ResultSource.Mark {
+    val same = Sink<A, A>()
+    val related = RoundtripDependentNative.NullableListSink<B, A>()
+    check(keepNativeRelation<A, B>(same, related) === related)
+    check(keepNativeRelation<A, A>(same, same) === same)
+    return value
+}
 fun <A> keepMarked(value: A, items: ClrList<A?>?): A where A : PendingItems.Item, A : ResultSource.Mark {
     if (items != null) appendItem<A, A>(value, items)
     return value
@@ -177,6 +197,9 @@ fun <A> emptyMarked(items: ClrList<A?>): Any where A : PendingItems.Item, A : Re
     RoundtripDependentNative.NullableListWriter.Empty<A, A?>()
 interface MarkedChoice {
     fun <A> selectMarked(left: A, right: A): A where A : PendingItems.Item, A : ResultSource.Mark
+}
+interface DefaultMarkedChoice : MarkedChoice {
+    override fun <A> selectMarked(left: A, right: A): A where A : PendingItems.Item, A : ResultSource.Mark = right
 }
 open class MarkedWriter {
     open fun <A> append(value: A, items: ClrList<A>): ClrList<A> where A : PendingItems.Item, A : ResultSource.Mark =
@@ -196,6 +219,12 @@ open class MarkedWriter {
         left.value = value
         if (fail) throw IllegalStateException("after write")
         return right.value
+    }
+    open fun <A, B : A> swapSinks(left: ClrRef<Sink<B, A>>, right: ClrRef<Sink<B, A>>)
+        where A : PendingItems.Item, A : ResultSource.Mark {
+        val saved = left.value
+        left.value = right.value
+        right.value = saved
     }
 }
 private fun <A> exchangeBox(slot: ClrRef<ReferenceBox<A>>, next: () -> ReferenceBox<A>): ReferenceBox<A> {

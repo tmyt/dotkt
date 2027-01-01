@@ -23,7 +23,13 @@ static partial class SuspendColdLowering
             var args = new List<IBirExpression>();
             var parameters = new List<TypeNode>();
             if (_isMember) { args.Add(new BirThis { Outer = true }); parameters.Add(_selfType); }
-            foreach (var parameter in _params) { args.Add(Local(parameter.Binding)); parameters.Add(parameter.ValueType); }
+            foreach (var parameter in _params)
+            {
+                var argument = Local(parameter.Binding);
+                if (parameter.Outer) argument.Outer = true;
+                args.Add(argument);
+                parameters.Add(parameter.ValueType);
+            }
             args.Add(Local(_coldCompletion)); parameters.Add(ContAny());
             var state = Var(StateMachineLocal, sm,
                 AllocateMachine(sm, parameters.Select(BirGraphValue.CopyType).ToArray(), args.ToArray()));

@@ -344,7 +344,7 @@ static partial class CapturedGenericInvocation
             CallableWitnessScope classScope = default, CallableWitnessScope methodScope = default,
             Func<string,string> allocate = null, IBirTypeDeclaration lexicalDefinition = null, LiveResultUse resultUse = null,
             bool projectingBody = false, IReadOnlyDictionary<BirLocalBinding, TypeNode> locations = null, bool splitDependency = false,
-            BirFunctionDeclaration physicalTarget = null)
+            BirFunctionDeclaration physicalTarget = null, ProjectedMethodPlan.NativeCrossing nativeCrossing = null)
         {
             var occurrence = call.Node;
             call = SelectedInvocation(call, out var access);
@@ -404,17 +404,19 @@ static partial class CapturedGenericInvocation
             var actual = call.TypeArguments.Value;
             var proofs = occurrence.MethodWitnessFacts.OrEmpty();
             var fixedAddresses = FixedAddresses(signature, call.Arguments.OrDefault(), locations);
-            var application = BindFixedWitnesses(target.MethodFrame, signature, owner.Args ?? [], actual, proofs, LexicalCandidates(actual, classScope, methodScope),
-                classScope, methodScope, refs, fixedAddresses, definitions);
+            var application = nativeCrossing != null ? new FixedApplication(nativeCrossing.Arguments, []) :
+                BindFixedWitnesses(target.MethodFrame, signature, owner.Args ?? [], actual, proofs, LexicalCandidates(actual, classScope, methodScope),
+                    classScope, methodScope, refs, fixedAddresses, definitions);
             var unit = IsVoid(ret);
             var typed = target.ValueOwner && call.Instance || target.TypedParameters.Contains(true) || target.TypedResult;
             LexicalTarget lexical = null;
             var capture = TakeCaptureFacts(occurrence);
-            var rows = capture?.Arguments.HasValue == true
+            var rows = nativeCrossing == null && capture?.Arguments.HasValue == true
                 ? CaptureRows(capture, signature.Select(SignatureValueTypes.Of).ToArray(), refs) : [];
             // IKey<capture> is not IKey<object>. Keep the projected result
             // that belongs to this expression, not the fallback MethodSpec.
-            var capturedResult = rows.Length == 0 ? null : capture.Result ?? BirNodeType.Of(occurrence as BirGraphNode);
+            var capturedResult = nativeCrossing?.Result ??
+                (rows.Length == 0 ? null : capture.Result ?? BirNodeType.Of(occurrence as BirGraphNode));
             var result = capturedResult ?? FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(ret, owner.Args ?? [], actual);
             occurrence.MethodWitnessFacts = default;
             if (access == null && (call.Super || typed && lexicalAccess))

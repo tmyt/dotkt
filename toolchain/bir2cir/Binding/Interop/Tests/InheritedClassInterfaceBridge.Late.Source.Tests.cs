@@ -97,9 +97,32 @@ static partial class InheritedClassInterfaceBridge
             Kind = "method", Member = "read", DeclarationId = "interface-read" } };
         var targetMethods = normalized.Base.Methods.Value;
         ApplyAll(new[] { normalized.File });
-        Require(normalized.Target.Virtual.Value && normalized.Owner.Methods.Value.Length == 0
+        Require(normalized.Target.Virtual.Value && !normalized.Target.ClrFinal.OrDefault() && normalized.Owner.Methods.Value.Length == 0
             && ReferenceEquals(normalized.Base.Methods.Value, targetMethods)
             && ReferenceEquals(normalized.Base.Methods.Value[0], normalized.Target), "module-wide normalization order changed virtual dispatch");
+
+        var projected = Fixture();
+        var contract = projected.File.Types.Value.OfType<BirInterfaceDefinition>().Single();
+        projected.File.Types = new IBirTypeDeclaration[] { projected.Base, contract };
+        contract.TypeParams = Array.Empty<BirTypeParameter>();
+        projected.Base.Interfaces = new TypeNode[] { new TypeNode.Fqn("Contract") };
+        projected.Slot.ExistentialCallable = ExistentialCallableRole.Slot;
+        projected.Target.Params.Value[0].Type = projected.Slot.Params.Value[0].Type = text;
+        projected.Target.Ret = projected.Slot.Ret = text;
+        var open = (BirFunctionDeclaration)projected.Target.DeepClone();
+        open.Name = "readOpen"; open.DeclarationId = "base-read-open";
+        open.SourceCallableVirtual = true; open.Virtual = true;
+        var openSlot = (BirFunctionDeclaration)projected.Slot.DeepClone();
+        openSlot.Name = "readOpen"; openSlot.DeclarationId = "interface-read-open";
+        openSlot.ExistentialCallable = ExistentialCallableRole.Slot;
+        DeclarationSignatureIdentity.RecordSelectedImplementationSlot(projected.Target, projected.Slot);
+        DeclarationSignatureIdentity.RecordSelectedImplementationSlot(open, openSlot);
+        projected.Base.Methods = new[] { projected.Target, open };
+        contract.Methods = new[] { projected.Slot, openSlot };
+        ApplyAll([projected.File]);
+        Require(projected.Target.Virtual.Value && projected.Target.ClrFinal.Value
+            && open.Virtual.Value && !open.ClrFinal.OrDefault() && !projected.Slot.ClrFinal.OrDefault(),
+            "implementing a projected slot must seal a newly virtual final body, not an open body or the slot itself");
 
         var unrelated = Fixture();
         unrelated.Base.Interfaces = new TypeNode[] { new TypeNode.Fqn("Contract", new TypeNode[] { variable }) };

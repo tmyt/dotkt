@@ -55,14 +55,25 @@ sealed class ProjectedClassStorageFrame
     internal ProjectedClassStorageFrame WithNativeArguments(Func<InterfaceSlot, bool> required) =>
         new(original, Interfaces.Select(s => s with { NativeArgument = required(s) }).ToArray());
 
-    internal ProjectedClassStorageFrame WithMaterialReferences(Func<int, bool> required)
+    // Read the storage proof of the source binder in this declaration's
+    // frame, not the constraints of a similarly positioned companion.
+    internal static TypeNode[] StorageProofs(NullableRepresentationFrame layout,
+        IReadOnlyList<BirTypeParameter> parameters, TypeNode.Tv ordinary)
+    {
+        if (layout?.SourceIndex(ordinary.I) is not int source || !layout.StorageIndices.Contains(source)) return [];
+        var storage = layout.Variable(ordinary with { I = source }, NullableRepresentationFrame.Role.Storage);
+        return parameters[storage.I].Constraints.OrEmpty();
+    }
+
+    internal ProjectedClassStorageFrame WithMaterialReferences(NullableRepresentationFrame layout, Func<int, bool> required)
     {
         var material = Interfaces.GroupBy(s => s.OwnerIndex).Where(g => required(g.Key))
             .ToDictionary(g => g.Key, g => g.ToArray());
         if (material.Count == 0) return this;
         return new(original, Interfaces.Select(s => material.TryGetValue(s.OwnerIndex, out var group) && s == group[0]
             ? s with { MaterialReference = true, NativeArgument = true,
-                Evidence = (s.Evidence ?? []).Concat(group.Select(f => f.Bound)).Distinct().ToArray() } : s).ToArray());
+                Evidence = (s.Evidence ?? []).Concat(group.Select(f => f.Bound))
+                    .Concat(StorageProofs(layout, original, new TypeNode.Tv("type", s.OwnerIndex))).Distinct().ToArray() } : s).ToArray());
     }
 
     internal ProjectedClassStorageFrame WithForwardedPrimaryBounds(Func<InterfaceSlot, IEnumerable<TypeNode>> required)
