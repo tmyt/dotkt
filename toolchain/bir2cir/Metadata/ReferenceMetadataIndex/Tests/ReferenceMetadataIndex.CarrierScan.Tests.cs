@@ -1488,18 +1488,23 @@ sealed partial class ReferenceMetadataIndex
 
     static void FirMetadataDialectAdmission()
     {
-        const string future = "2.6.0";
-        var payload = BirCarrier.EncodeMetadata(future, (ref MessagePackWriter writer, string version) => {
+        static byte[] Module(string dialect, byte[] header) => [0, .. BirCarrier.EncodeMetadata(dialect, (ref MessagePackWriter writer, string version) => {
             writer.WriteArrayHeader(2);
             writer.WriteArrayHeader(2);
             writer.Write(version);
-            // Not a protobuf header: the unsupported dialect must be rejected before it is parsed.
-            writer.Write(new byte[] { 0 });
+            writer.Write(header);
             writer.Write(Array.Empty<byte>());
-        });
-        try { MetadataAttributes.DecodeDeclarations([0, .. payload]); }
-        catch (InvalidDataException error) when (error.Message.Contains(future, StringComparison.Ordinal)) { return; }
-        throw new InvalidOperationException("The FIR reader admitted an unsupported producer dialect");
+        })];
+        foreach (var dialect in new[] { "2.2.0", "2.3.0", "2.4.0", "2.5.0" })
+            if (MetadataAttributes.DecodeDeclarations(Module(dialect, [])).Dialect != dialect)
+                throw new InvalidOperationException($"The FIR reader changed producer dialect {dialect}");
+        foreach (var dialect in new[] { "2.4.1", "2.6.0" })
+        {
+            // Unsupported dialects must be rejected before parsing the invalid protobuf header.
+            try { MetadataAttributes.DecodeDeclarations(Module(dialect, [0])); }
+            catch (InvalidDataException error) when (error.Message.Contains(dialect, StringComparison.Ordinal)) { continue; }
+            throw new InvalidOperationException($"The FIR reader admitted unsupported producer dialect {dialect}");
+        }
     }
 
     static void AssemblyProfileAdmission()
