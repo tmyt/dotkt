@@ -1,5 +1,10 @@
 package abi.baseline
 
+import System.Runtime.InteropServices.FieldOffsetAttribute
+import System.Runtime.InteropServices.LayoutKind
+import System.Runtime.InteropServices.StructLayoutByType_LayoutKind
+import kotlin.clr.ClrField
+
 open class Step(private val seed: Int) {
     open fun step(value: Int): Int = 10 * value + seed
 }
@@ -14,3 +19,17 @@ fun dispatch(step: Step, combine: Combine, value: Int): Int =
 fun encode(value: Int, last: Int = 7): Int = 10 * value + last
 
 fun <A, B> second(first: A, second: B): B = second
+
+@StructLayoutByType_LayoutKind(LayoutKind.Explicit, Pack = 1, Size = 16)
+class LayoutRecord {
+    @ClrField @field:FieldOffsetAttribute(0)
+    var left: Int = 7
+
+    @ClrField @field:FieldOffsetAttribute(4)
+    var right: Int = 11
+
+    @field:FieldOffsetAttribute(8)
+    private var tag: Int = 3
+
+    fun checksum(): Int = left * 100 + right * 10 + tag
+}

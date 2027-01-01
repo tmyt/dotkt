@@ -16,7 +16,7 @@ static class ConstructorAdapterCarrier
         DefinitionImports imports = null)
     {
         var payload = BirCarrier.DecodeBody(content,
-            new EmbeddedBirMessagePack(module, imports).ReadBirConstructorAdapterPayload);
+            new EmbeddedBirMessagePack(module, imports, privateAdapter: true).ReadBirConstructorAdapterPayload);
         if (payload.Parameters.Value.Length != payload.Signature.Value.Length
             || payload.Arguments.Value.Length != payload.TerminalSignature.Value.Length)
             throw new FormatException("Constructor-adapter signature and argument arities differ");

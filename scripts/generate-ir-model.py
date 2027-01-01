@@ -14,6 +14,7 @@ from bir_literal_models import outputs as bir_literal_outputs
 from bir_core_models import outputs as bir_core_outputs
 from bir_lowering_models import outputs as bir_lowering_outputs
 from cir_messagepack import generate as cir_messagepack
+import kotlin_body_v1
 from bir_messagepack import outputs as bir_messagepack_outputs
 from bir_kotlin_messagepack import outputs as bir_kotlin_messagepack_outputs
 from bir_dom_frontier import outputs as bir_dom_frontier_outputs
@@ -712,7 +713,8 @@ def outputs(schema):
     executable_model = executable_models(definitions)
     return {
         ROOT / "toolchain/cir-common/MessagePack.Generated.cs": cir_messagepack(definitions, model_type, non_null_field, allows_null),
-        ROOT / "toolchain/bir-common/TypeNode.MessagePack.Generated.cs": cir_messagepack(definitions, model_type, non_null_field, allows_null, type_only=True),
+        ROOT / "toolchain/bir-common/TypeNode.MessagePack.Generated.cs": cir_messagepack(
+            definitions, model_type, non_null_field, allows_null, body_types=kotlin_body_v1.type_fields(ROOT, definitions)),
         **type_parameter_models(definitions),
         **bir_literal_outputs(ROOT, definitions),
         **bir_core_outputs(ROOT, definitions),

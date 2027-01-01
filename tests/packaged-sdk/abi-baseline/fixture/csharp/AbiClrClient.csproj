@@ -2,5 +2,7 @@
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AbiMiddle" Version="$(PackageVersion)" />
+    <PackageReference Include="DotKt.Stdlib" Version="[$(AbiMixedPreviewStdlibVersion)]"
+                      Condition="'$(AbiMixedPreviewStdlibVersion)' != ''" />
   </ItemGroup>
 </Project>

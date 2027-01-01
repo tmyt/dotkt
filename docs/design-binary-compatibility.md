@@ -221,7 +221,16 @@ Use this closed reference vocabulary at publication:
 | Same image | Typed local token fixup and explicit projection role when needed | That image's row; each reference and implementation image patches its own sites |
 | External physical definition | A scoped TypeRef/MemberRef contract to the **selected defining** type/member, in the publishing image, with role only where required | Exact CLI reference in the selected assembly universe, then the linked Kotlin declaration/role if needed |
 | Semantic selection without a usable CLI definition | Explicit module scope, kind and stable export key on the exceptional link | Exact published link only; no fabricating a CLR row |
-| Private stdlib selection | Portable stdlib contract key, never the private DLL's physical row | Consumer's private KLIB and reference image, then that build's `.links` to the matching runtime row or defined compile-only operation |
+| Private stdlib selection | Portable stdlib contract key, never the private DLL's physical row | Consumer's SDK binds the key to the same operation, including a compile-only binding when there is no shipped row |
+
+The stdlib contract is the meaning of the exported key, not the resolver's
+data structures. Today's [paired images and `.links`](architecture.md#standard-library-artifacts)
+are private to one SDK. A future SDK may resolve the key without either
+private image or mapping file. It must still read previously published
+bodies and preserve executed references to the shipped CLR surface. The
+[frozen middle](../tests/packaged-sdk/abi-baseline/fixture/middle/Middle.kt)
+exercises both a CLR target in another user library and, in a default
+argument, a compile-only stdlib constructor with no runtime stdlib MethodDef.
 
 For an external reference, reuse a suitable existing metadata reference or have
 `bir2cir` request a typed reference and `ilemit` fix up its token, even when only
@@ -311,14 +320,29 @@ fixed by making the final emitter search harder.
    framing and link roles. Preserve runtime attributes as typed CLR contracts.
    Do not copy FIR types or reconstruct links by reverse lowering. Decode the
    producer's KLIB dialect before emitting a current frontend KLIB; relabeling
-   producer bytes with the current Kotlin version is not conversion. Preserve
+   producer bytes with the current Kotlin version is not conversion. The
+   MessagePack declaration envelope is `[module, supplementalOperands]`.
+   Its inner module array is `[metadataVersion, header, fragment, ...]`:
+   one producer `MetadataVersion.toString()` value as a MessagePack string,
+   then the upstream protobuf header and each fragment as binary values. The
+   protobuf header itself has no version field. V1 admits the canonical
+   `2.2.0` through `2.5.0` dialects emitted under the compiler's supported
+   stable language settings, before parsing those protobuf values. It emits
+   the selected producer value as the projected KLIB's `metadata_version`;
+   experimental dialects are not part of V1. In every supported source
+   mode the producer writes annotations to the core protobuf fields,
+   where DLL projection also adds CLR binding annotations. Mixing the
+   legacy extension fields with the core fields would hide the former
+   from Kotlin readers. Native projections have no
+   producer FIR dialect and use the current projection version. Preserve
    semantic-only declarations and dependencies such as access restrictions
    from non-public annotations. A supported plugin extension indexing producer
    tables needs those tables or a translation of its indices, not a blind
    byte copy into freshly numbered tables.
-4. Separate `KotlinBody` from the generated internal graph codec. Seed V1
-   from the reachable publication subset; generate an explicit closed wire
-   schema and adapters, not a second full compiler or an archived old SDK.
+4. [KotlinBody V1](kotlin-body-v1.json) is the published wire contract,
+   not a snapshot refreshed by the internal IR generator. Generate its
+   [adapters](../scripts/kotlin_body_v1.py) alongside the internal codec.
+   See the [publication boundary](bir-cir-spec.md#carrier-envelopes).
    Specify the exact admission phase, operand order and evaluation, captures,
    generic binders, control targets, non-local returns, reified operations,
    default arguments, transitive lifts and call targets. Exclude caches,

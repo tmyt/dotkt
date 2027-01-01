@@ -23,7 +23,8 @@ sealed partial class ReferenceMetadataIndex
     {
         var content = BirCarrier.EncodeMetadata(methods, (ref MessagePackWriter writer, int[] entries) => {
             writer.WriteArrayHeader(2);
-            writer.WriteArrayHeader(1);
+            writer.WriteArrayHeader(2);
+            writer.Write(MetadataAttributes.DefaultV1FirDialect);
             writer.Write(Array.Empty<byte>()); // empty KLIB header
             var tokens = new BlobBuilder();
             foreach (var method in entries) tokens.WriteInt32(method);
@@ -45,6 +46,7 @@ sealed partial class ReferenceMetadataIndex
         ScopedMethodImplRows();
         ScopedNativeDefaultAccessorRows();
         AssemblyProfileAdmission();
+        FirMetadataDialectAdmission();
         var semantic = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
         var content = SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return);
         void Scan(byte[] bytes, bool marked, bool generated, bool reject)
@@ -1285,8 +1287,14 @@ sealed partial class ReferenceMetadataIndex
             throw new InvalidOperationException("The old row must now refer to the wrong overload");
         var publication = new DefinitionPublication(producer);
         var inline = new BirInlinePayload {
-            Params = new[] { new BirParameter { Name = "value", Type = type,
-                Attrs = new[] { DefaultBirCarrier.Create(0, Call(before)) } } },
+            Params = new[] { new BirParameter { Name = "value", Type = type, KotlinType = type,
+                Attrs = new[] { DefaultBirCarrier.Create(0, new BirCallEvaluation {
+                    Type = type,
+                    Bindings = new[] { new BirCallBinding {
+                        Id = "producer-plan", Type = type, Expr = Call(before), Phase = "arg", Kind = "value",
+                    } },
+                    Expr = new BirBindingReference { Id = "producer-plan", Sty = type },
+                }) } } },
             Body = new IBirStatement[] {
                 new BirReturn { Value = Call(before) }, new BirReturn { Value = Call("local-definition") },
                 new BirReturn { Value = Call(foreign, "OrdinarySubject") }, new BirReturn {
@@ -1317,8 +1325,17 @@ sealed partial class ReferenceMetadataIndex
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(blob.AsSpan(offset), id == foreign ? reference : 0x06000042);
         foreach (var (offset, id) in carrier.TokenOffsets.Value.Zip(carrier.TokenKeys.Value)) Patch(content, offset, id);
         var decoded = ExecutableBirCodec.ReadInline(content, module, consumer.DefinitionImports);
+        if (decoded.Params.Value[0] is not { Type.Value: TypeNode.Fqn { Name: "kotlin.String" },
+                Attrs.IsPresent: false, KotlinType.IsPresent: false,
+                DefaultBir.Value: { Index.Value: 0, Body.Value: BirCallEvaluation {
+                    Bindings.Value: [{ Id.Value: var ordinal, Expr.Value: BirCallStatic nested }],
+                    Expr.Value: BirBindingReference read,
+                } } }
+            || nested.DeclarationId.Value != after || ordinal == "producer-plan" || read.Id.Value != ordinal)
+            throw new InvalidOperationException("An inline formal must carry the selected default, not its compiler parameter or CLR attribute");
         OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, "OrdinaryProducer", module, consumer.DefinitionImports);
-        var @default = (BirCallStatic)DefaultBirCarrier.Decode(decoded.Params.Value[0].Attrs.Value[0]);
+        var defaultPlan = (BirCallEvaluation)DefaultBirCarrier.Decode(decoded.Params.Value[0].Attrs.Value[0]);
+        var @default = (BirCallStatic)defaultPlan.Bindings.Value[0].Expr.Value;
         var adapter = ConstructorAdapterCarrier.Import(
             ExecutableBirCodec.Content(adapterCarrier).Bytes.Value, "OrdinaryProducer", "portable adapter", module, consumer.DefinitionImports);
         if (@default.DeclarationId.Value != after || ((BirCallStatic)adapter.Arguments.Value[0]).DeclarationId.Value != after ||
@@ -1482,6 +1499,27 @@ sealed partial class ReferenceMetadataIndex
         var ctor = typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!;
         assembly.SetCustomAttribute(new CustomAttributeBuilder(ctor, [AssemblyAbiProfile.OriginKey, AssemblyAbiProfile.OriginValue]));
         assembly.SetCustomAttribute(new CustomAttributeBuilder(ctor, [AssemblyAbiProfile.ProfileKey, AssemblyAbiProfile.V1]));
+    }
+
+    static void FirMetadataDialectAdmission()
+    {
+        static byte[] Module(string dialect, byte[] header) => [0, .. BirCarrier.EncodeMetadata(dialect, (ref MessagePackWriter writer, string version) => {
+            writer.WriteArrayHeader(2);
+            writer.WriteArrayHeader(2);
+            writer.Write(version);
+            writer.Write(header);
+            writer.Write(Array.Empty<byte>());
+        })];
+        foreach (var dialect in new[] { "2.2.0", "2.3.0", "2.4.0", "2.5.0" })
+            if (MetadataAttributes.DecodeDeclarations(Module(dialect, [])).Dialect != dialect)
+                throw new InvalidOperationException($"The FIR reader changed producer dialect {dialect}");
+        foreach (var dialect in new[] { "2.4.1", "2.6.0" })
+        {
+            // Unsupported dialects must be rejected before parsing the invalid protobuf header.
+            try { MetadataAttributes.DecodeDeclarations(Module(dialect, [0])); }
+            catch (InvalidDataException error) when (error.Message.Contains(dialect, StringComparison.Ordinal)) { continue; }
+            throw new InvalidOperationException($"The FIR reader admitted unsupported producer dialect {dialect}");
+        }
     }
 
     static void AssemblyProfileAdmission()

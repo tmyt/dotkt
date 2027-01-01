@@ -165,12 +165,20 @@ private class ClrPlatformLanguageVersionSettings(
 	override fun <T> getFlag(flag: AnalysisFlag<out T>): T =
 		if (flag == AnalysisFlags.optIn) optIns as T else delegate.getFlag(flag)
 
+	private fun platformFeature(feature: LanguageFeature): Boolean = when (feature) {
+		LanguageFeature.CompanionBlocks, LanguageFeature.CompanionExtensions -> true
+		// DLL projection adds CLR annotations to the core fields. Upstream reads
+		// legacy extension fields only when those fields are empty, so both
+		// writers must use the same layout even at a lower source language level.
+		LanguageFeature.KlibAnnotationsInMetadata -> true
+		else -> false
+	}
+
 	override fun getFeatureSupport(feature: LanguageFeature): LanguageFeature.State =
-		if (feature == LanguageFeature.CompanionBlocks || feature == LanguageFeature.CompanionExtensions) LanguageFeature.State.ENABLED
-		else delegate.getFeatureSupport(feature)
+		if (platformFeature(feature)) LanguageFeature.State.ENABLED else delegate.getFeatureSupport(feature)
 
 	override fun supportsFeature(feature: LanguageFeature): Boolean =
-		feature == LanguageFeature.CompanionBlocks || feature == LanguageFeature.CompanionExtensions || delegate.supportsFeature(feature)
+		platformFeature(feature) || delegate.supportsFeature(feature)
 }
 
 class ClrFir2IrPipelineArtifact internal constructor(

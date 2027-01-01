@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Reimported Kotlin DLLs retain the producer's KLIB metadata version.
+  Opt-in requirements and deprecations remain visible across DLLs even
+  when the producer selects an earlier supported Kotlin language version.
+
 - **Breaking:** The SDK uses an exact build-only Toolchain. Match the MPP
   and base SDK pins and remove conflicting stdlib references. Library packages
   retain a minimum runtime dependency. The standard library's assembly version
@@ -30,6 +34,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - C# can use ordinary bracket syntax for supported public Kotlin member
   `get` and `set` operators. Their original methods and override slots remain
   callable.
+
+- The executable bodies of inline functions and default arguments have a
+  separate DLL format contract. Changes to compiler-only bookkeeping no
+  longer automatically become changes to the published format.
 
 - Hot Reload can switch between an expression body and a block containing
   a single explicit return when the declaration and returned code still
