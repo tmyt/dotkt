@@ -824,6 +824,7 @@ static void CheckImageKind(PEReader image, string path, bool executable)
         throw new Exception($"Unexpected PE image kind for {path}: {characteristics}, CLR entry point 0x{startup:x8}.");
 }
 
+#nullable enable
 static void CheckDotKtAbiProfile(MetadataReader reader, string path)
 {
     var values = new List<string?>();
@@ -843,6 +844,7 @@ static void CheckDotKtAbiProfile(MetadataReader reader, string path)
     if (values is not ["1"])
         throw new Exception($"Expected exactly one DotKt.Abi=1 descriptor in {path}.");
 }
+#nullable restore
 
 static string SourceMetadata(PEReader image)
 {
