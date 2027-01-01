@@ -2183,9 +2183,9 @@
       "type": "object", "x-dotkt-cir-only": true, "x-dotkt-model": { "name": "CirDefinitionReference", "domain": "cirDeclarations" },
       "description": "Selected external definition for a linked metadata operand. The key is a build-time token-fixup key. For an open generic declaring type, its args are the declaring type's own identity binder vector; the emitted MemberRef parent is the TypeRef, never the constructed type or a MethodSpec.",
       "properties": {
-        "key": { "type": "string", "minLength": 1 },
+        "definitionKey": { "type": "string", "minLength": 1 },
         "memberRef": { "$ref": "#/$defs/memberRef" }
-      }, "required": ["key", "memberRef"], "additionalProperties": false
+      }, "required": ["definitionKey", "memberRef"], "additionalProperties": false
     },
     "cirLinkedResource": {
       "type": "object", "x-dotkt-cir-only": true, "x-dotkt-model": { "name": "CirLinkedResource", "domain": "cirDeclarations" },

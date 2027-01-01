@@ -14,10 +14,10 @@ sealed partial class Emitter
         var definitions = new Dictionary<string, MemberRefNode>(StringComparer.Ordinal);
         foreach (var entry in references)
         {
-            if (string.IsNullOrEmpty(entry.Key) || rows.ContainsKey(entry.Key))
-                throw new InvalidOperationException($"ilemit: invalid or conflicting linked definition key '{entry.Key}'");
-            if (!definitions.TryAdd(entry.Key, entry.MemberRef) && !definitions[entry.Key].Equals(entry.MemberRef))
-                throw new InvalidOperationException($"ilemit: conflicting external definitions for linked key '{entry.Key}'");
+            if (string.IsNullOrEmpty(entry.DefinitionKey) || rows.ContainsKey(entry.DefinitionKey))
+                throw new InvalidOperationException($"ilemit: invalid or conflicting linked definition key '{entry.DefinitionKey}'");
+            if (!definitions.TryAdd(entry.DefinitionKey, entry.MemberRef) && !definitions[entry.DefinitionKey].Equals(entry.MemberRef))
+                throw new InvalidOperationException($"ilemit: conflicting external definitions for linked key '{entry.DefinitionKey}'");
         }
 
         var handles = new Dictionary<(EntityHandle Parent, StringHandle Name, BlobHandle Signature), MemberReferenceHandle>();

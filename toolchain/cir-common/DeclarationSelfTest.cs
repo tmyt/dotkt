@@ -85,7 +85,7 @@ public static class DeclarationSelfTest
             ImplementationOnly = true };
         var resource = new CirLinkedResource { Name = "linked", Bytes = [1, 0, 0, 0, 0], TokenOffsets = [1],
             TokenKeys = ["key-Facade"], TryDeflate = true };
-        var external = new CirDefinitionReference { Key = "external", MemberRef = reference };
+        var external = new CirDefinitionReference { DefinitionKey = "external", MemberRef = reference };
         var file = new CirFileDeclaration { FileClass = "Facade", DefinitionKey = "key-Facade", Methods = [method],
             DefinitionReferences = new[] { external },
             LinkedResources = new[] { resource },

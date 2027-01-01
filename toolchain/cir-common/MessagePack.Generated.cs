@@ -1619,15 +1619,15 @@ public static class CirMessagePack
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
-        string field_key = default!;
+        string field_definitionKey = default!;
         MemberRefNode field_memberRef = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "key":
+                case "definitionKey":
                     Seen(ref seen, 1UL);
-                    field_key = Read_value55(ref reader);
+                    field_definitionKey = Read_value55(ref reader);
                     break;
                 case "memberRef":
                     Seen(ref seen, 2UL);
@@ -1638,7 +1638,7 @@ public static class CirMessagePack
         }
         if ((seen & 3UL) != 3UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirDefinitionReference { Key = field_key, MemberRef = field_memberRef };
+        var value = new CirDefinitionReference { DefinitionKey = field_definitionKey, MemberRef = field_memberRef };
         return value;
     }
 
@@ -1646,8 +1646,8 @@ public static class CirMessagePack
     {
         CheckDepth(depth);
         writer.WriteMapHeader(2);
-        writer.Write("key");
-        Write_value55(ref writer, node.Key, depth + 1);
+        writer.Write("definitionKey");
+        Write_value55(ref writer, node.DefinitionKey, depth + 1);
         writer.Write("memberRef");
         Write_memberRef(ref writer, node.MemberRef, depth + 1);
     }
