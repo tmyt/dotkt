@@ -30,9 +30,12 @@ backend against the packaged tools, which must share the same `DotKt.Ir.dll`.
 The coroutine case uses a real suspension across a packaged assembly boundary
 and IL-verifies producer and consumer.
 
-The [linked NativeAOT case](linked-aot/run.sh) runs a C# host referencing a
-Kotlin library with both original and ILLink-processed inputs to ILC. It
-requires the NativeAOT toolchain on Linux x64.
+The [linked NativeAOT case](linked-aot/run.sh) runs a C# host with both untrimmed
+and ILLink-processed inputs to ILC. It replays a frozen Kotlin caller against a
+replacement producer that no longer uses its companion, checking that the
+old caller can still discover the retained singleton. The replacement project
+supplies the stdlib linker hook transitively. This case requires the NativeAOT
+toolchain on Linux x64.
 
 Separate scenarios cover [native Windows resources](application-manifest/run.sh),
 [managed resources](embedded-resource/run.sh), [assembly versions](managed-versions/run.sh),
