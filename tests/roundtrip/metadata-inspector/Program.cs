@@ -58,6 +58,22 @@ if (args is ["--fixture-method", var fixtureImage, var typeName, var methodName]
     return;
 }
 
+if (args is ["--fixture-member-ref", var memberImage, var memberOwner, var memberRefName])
+{
+    using var image = new PEReader(File.OpenRead(memberImage));
+    var md = MetadataAttributes.ReadImage(image);
+    var owner = md.TypeDefinitions.Single(handle => DefinitionName(md, handle) == memberOwner);
+    var method = md.GetTypeDefinition(owner).GetMethods()
+        .Single(handle => md.StringComparer.Equals(md.GetMethodDefinition(handle).Name, memberRefName));
+    var signature = NativeSignatureReader.Declaration(md, method, nominal: (scope, name) =>
+        new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name });
+    Require(signature.Header.CallingConvention == SignatureCallingConvention.Default, "expected a fixed-arity fixture method");
+    Console.WriteLine(new MemberRefNode(MemberRefNode.Kinds.Method, md.GetString(md.GetAssemblyDefinition().Name),
+        new TypeNode.Fqn(memberOwner), memberRefName, signature.GenericParameterCount, signature.ReturnType,
+        signature.Header.IsInstance ? MemberRefNode.Instance : MemberRefNode.Static, signature.ParameterTypes.ToArray()).ToJson());
+    return;
+}
+
 // Test fixtures use unique owner/method pairs. Read the joined contract, including
 // FIR-backed bounds and slots that cannot be decoded from a CIR attribute alone.
 if (args is ["--fixture-contracts", var contractsImage, .. var owners])
@@ -2520,8 +2536,16 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
         "opaque local parameters lost the compacted source-generic frame");
     var selectSecondCall = Objects(sparseLocal)
         .Single(node => Text(node["k"]) == "callStatic" && Text(node["method"]) == "selectSecond");
+    var selectedParameters = cir["methods"]!.AsArray().OfType<JsonObject>()
+        .Single(method => Text(method["name"]) == "selectSecond")["params"]!.AsArray();
+    static bool IsOpaqueParameter(JsonNode? node) => IsOpaqueSlot(node)
+        || Text(node?["t"]) == "mod" && node?["req"]?.GetValue<bool>() == false
+        && Text(node?["m"]?["name"])?.StartsWith("DotKt.Runtime.CompilerServices.$Signature$", StringComparison.Ordinal) == true
+        && IsOpaqueSlot(node?["of"]);
     Require(selectSecondCall["sig"] is JsonArray calleeSignature
-            && calleeSignature.Count == 2 && calleeSignature.All(IsOpaqueSlot)
+            && calleeSignature.Count == 2 && calleeSignature.All(IsOpaqueParameter)
+            && selectedParameters.Count == 2
+            && calleeSignature.Zip(selectedParameters, (type, p) => JsonNode.DeepEquals(type, p?["type"])).All(equal => equal)
             && selectSecondCall["typeArgs"] is JsonArray suppliedTypeArguments
             && suppliedTypeArguments.Count == 4 && IsMethodSlot(suppliedTypeArguments[1], 0)
             && IsMethodSlot(suppliedTypeArguments[3], 1)

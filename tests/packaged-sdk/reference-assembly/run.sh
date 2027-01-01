@@ -282,6 +282,23 @@ interface Sink<in T> {
 }
 interface Left
 interface Right
+interface ExtraRight
+class OnlyLeft : Left
+fun <T : Left, U> chooseErased(value: T, other: U): Int = 42
+fun <T : Right, U> chooseErased(value: T, other: U): Int = 21
+interface CallbackParent {
+    fun <T : Left> applyTo(value: T, callback: () -> Int): Int
+}
+interface CallbackChild : CallbackParent {
+    override fun <T : Left> applyTo(value: T, callback: () -> Int): Int = callback()
+}
+
+fun readErasedRows(keys: Iterable<String>): Int = keys.count()
+class ErasedRows {
+    val code: Int
+    constructor(keys: Iterable<String>) { code = 10 + keys.count() }
+}
+
 interface MaterialMarker
 open class Material : MaterialMarker
 interface MaterialCounter {
@@ -490,6 +507,9 @@ fun main() {
     check(refprobe.previous(42) == 42)
     check(refprobe.Colliding("a", listOf<Int?>(null)).code == 1)
     check(refprobe.Colliding("a", listOf<Long?>(null)).code == 2)
+    val erasedKeys: Iterable<String> = listOf("one", "two")
+    check(refprobe.readErasedRows(erasedKeys) == 2 && refprobe.ErasedRows(erasedKeys).code == 12)
+    check(refprobe.chooseErased(refprobe.OnlyLeft(), 1) == 42)
     check((object : refprobe.Source<String> {}).collect())
     check((object : refprobe.Sink<String> {}).put(System.Collections.Generic.List<String>()))
     check(Box.Named.named() + Box.marker() == 42)
@@ -545,6 +565,11 @@ using System.Reflection.PortableExecutable;
 using System.Threading.Tasks;
 using refprobe;
 using Phase = refprobe.CallbackOwner.Phase;
+
+var erasedKeys = new List<string> { "one", "two" };
+if (ApiKt.readErasedRows(erasedKeys) != 2 || new ErasedRows(erasedKeys).code != 12 ||
+    ApiKt.chooseErased<OnlyLeft, int>(new OnlyLeft(), 1) != 42)
+    throw new Exception("An added overload changed the selected CLR binary entry");
 
 var derivedIndex = new OverriddenIndex();
 derivedIndex[1] = 41;
@@ -696,6 +721,11 @@ string first = constructed.choose(echoed, 42);
 int second = constructed.second(first, 42);
 if (currentText != text || first != "typed" || second != 42) throw new Exception("Incorrect owner or method argument.");
 InvariantBox<string> made = ApiKt.makeBox("made");
+Func<InvariantBox<string>, InvariantBox<string>> pass = ApiKt.passBox;
+Func<InvariantBox<int>, int, int> swap = ApiKt.swapBoxValue;
+if (pass.Method.GetParameters()[0].ParameterType != typeof(InvariantBox<string>) ||
+    swap.Method.GetParameters()[0].ParameterType != typeof(InvariantBox<int>))
+    throw new Exception("Nominal CLR parameters were replaced with erased carriers.");
 if (text != "constructed" || made.value != "made" || made.GetType() != typeof(InvariantBox<string>) ||
     !ReferenceEquals(ApiKt.passBox(made), made) || !ReferenceEquals(ApiKt.passBox(constructed), constructed))
     throw new Exception("CLR construction and Kotlin factories must share the same nominal owner and identity.");
@@ -1134,6 +1164,12 @@ EOF
 # ordinary private members named Item and get_Item with an indexer's signature.
 sed -i '/^open class MemberIndex : MemberRead {$/a\    private val Item = 1\n    private fun get_Item(key: String): Int = key.length * Item\n    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70' "$lib/Api.kt"
 sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key: String): Int = get_Item(key)/' "$lib/Api.kt"
+# The added public overloads can collide under CLR erasure. Only the
+# already-compiled callers are expected to retain their original selection.
+# A different number of bounds must not remove the original CLR facade.
+sed -i '/^fun readErasedRows(keys: Iterable<String>)/i\fun readErasedRows(keys: MutableIterable<String>): Int = 70 + keys.count()
+        /^    constructor(keys: Iterable<String>) { code = 10 + /i\    constructor(keys: MutableIterable<String>) { code = 80 + keys.count() }
+        /^fun <T : Left, U> chooseErased(/i\fun <T : ExtraRight, U : Right> chooseErased(value: T, other: U): Int = 84' "$lib/Api.kt"
 # A private sibling with a different signature must not rename the projected
 # virtual entry selected by the old Kotlin client's FixedBuilder call.
 sed -i '/^class FixedBuilder : Builder<Material> {$/a\    private fun <A, B, C> buildProjected(): Any = 73' "$lib/Api.kt"
@@ -1160,6 +1196,10 @@ sed -i '/Comparable<String>> label/{h;d;}; /Comparable<Int>> label/G' "$lib/Api.
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; /^    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"
+# Compile both callers against the original reference, before the overloads exist.
+sed -i '/^fun readErasedRows(keys: MutableIterable<String>)/d;
+        /^    constructor(keys: MutableIterable<String>) { code = 80 + /d;
+        /^fun <T : ExtraRight, U : Right> chooseErased(/d' "$lib/Api.kt"
 sed -i '/^    private fun <A, B, C> buildProjected(): Any = 73$/d' "$lib/Api.kt"
 # Let the same C# client distinguish the two wide callback bodies after the swap.
 sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"

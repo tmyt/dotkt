@@ -165,6 +165,33 @@ sealed partial class ProjectedCallableEntries
                             WireCompletionInvocation(call, selected, f, selectedPlan, slotId);
                         break;
                     }
+                // Modifier allocation can already have split the selected MethodImpl
+                // from its author. A signature bridge is bound to its own slot;
+                // it need not be an existential forwarder for the local face.
+                if (target == null && methods.Any(m => m.ClrInterfaceImpls.OrEmpty()
+                    .Any(r => IsSlot(r, slotId, slot, f)) && Matches(m, descriptor))) continue;
+                if (target == null && !projected)
+                {
+                    TypeNode Value(TypeNode t)
+                    {
+                        while (t is TypeNode.Mod { Req: false } modifier) t = modifier.Of;
+                        return Key(t);
+                    }
+                    bool CanForward(BirFunctionDeclaration method) =>
+                        method.TypeParams.OrEmpty().Length == slot.Arity && Key(method.Ret.Value) == Key(descriptor.Ret.Value) &&
+                        method.Params.OrEmpty().Select(p => Value(FunctionSignatureIdentity.SignatureType(p)))
+                            .SequenceEqual(descriptor.Params.Value.Select(Value));
+                    var selectedBody = CanForward(body) ? body : previous.SingleOrDefault(CanForward);
+                    if (selectedBody != null)
+                    {
+                        var bridge = NewSlotForwarder(storage, selectedBody, descriptor,
+                            ReferenceMetadataIndex.CloneReferencedTypeParameters(selectedBody.TypeParams.OrEmpty()), isInterface: true);
+                        bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) :
+                            ForwardBody(storage, bridge, selectedBody, Enumerable.Range(0, slot.Arity)
+                                .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray());
+                        continue;
+                    }
+                }
                 if (target == null) throw new InvalidOperationException($"No compatible implementation of projected storage slot '{slot.Owner}.{slot.Name}'");
                 foreach (var bridge in previous)
                     if (bridge != target) bridge.ClrInterfaceImpls = bridge.ClrInterfaceImpls.OrEmpty().Where(r => !IsSlot(r, slotId, slot, f)).ToArray();

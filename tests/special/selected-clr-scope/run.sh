@@ -87,7 +87,8 @@ for codec in json msgpack; do
                 and all($machines[];
                     ([.methods[] | select(.name == "create")]
                         | length == 1 and (.[0].ret | continuation)
-                            and (.[0].params[-1].type | continuation))
+                            and (.[0].params[-1].type | .t == "mod" and .req == false
+                                and .m.assembly == "DotKt.Stdlib" and (.of | continuation)))
                     and (.ctors | length == 1 and (.[0].params[-1].type | continuation)))
                 and ([$machines[] | select(.base.name == "kotlin.coroutines.clr.internal.RestrictedSuspendLambda")] as $restricted
                     | all($restricted[];

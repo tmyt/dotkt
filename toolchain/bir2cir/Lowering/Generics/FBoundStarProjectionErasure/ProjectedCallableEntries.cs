@@ -941,7 +941,7 @@ sealed partial class ProjectedCallableEntries
                 methodScope = entry != null ? new(entry.Plan.Parameters[..entry.Plan.PrimaryArity], entry.Plan.Facets,
                     entry.Representations, NativePlan: entry.Plan) : new(method.TypeParams.OrEmpty(), []);
                 locations = entry?.Plan.AddressOperands is { Length: > 0 } positions ? positions.ToDictionary(
-                    i => method.Params.Value[i].Binding.Value, i => ((TypeNode.ByRef)method.Params.Value[i].Type.Value).Of) : null;
+                    i => method.Params.Value[i].Binding.Value, i => ((TypeNode.ByRef)SignatureValueTypes.Of(method.Params.Value[i].Type.Value)).Of) : null;
                 // The machine captures this method's lexical frame just like a lambda.
                 // Its constructor and local must use one TypeSpec; the initial step is called on the base.
                 if (entry != null && method.ColdEntryMachine is { } machine)

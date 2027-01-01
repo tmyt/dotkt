@@ -20,7 +20,7 @@ internal static class ProjectedCollectionReturnInspector
         var signature = metadata.GetBlobReader(metadata.GetMethodDefinition(widened).Signature);
         Require(!signature.ReadSignatureHeader().IsGeneric && signature.ReadCompressedInteger() == 1
             && signature.ReadSignatureTypeCode() == SignatureTypeCode.Object
-            && signature.ReadSignatureTypeCode() == SignatureTypeCode.Object && signature.RemainingBytes == 0,
+            && signature.ReadValueCode(metadata) == SignatureTypeCode.Object && signature.RemainingBytes == 0,
             "Kotlin collection widening does not retain an opaque identity-preserving value ABI");
         var facts = new MetadataAttributes(metadata);
         foreach (var sequence in new[] { 0, 1 })

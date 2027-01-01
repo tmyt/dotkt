@@ -291,6 +291,20 @@ sealed partial class ProjectedCallableEntries
             var core = methods[RuntimeMethodDefinitions.IdentityOf(target)].Core;
             var bridge = NewSlotForwarder(owner, core, slot,
                 ReferenceMetadataIndex.CloneReferencedTypeParameters(core.TypeParams.Value), isInterface: false);
+            if (customizations[RuntimeMethodDefinitions.IdentityOf(target)].Ordinary == null
+                && ClrMemberResolution.MethodImplComparisonType(slot.Ret.Value, references) !=
+                    ClrMemberResolution.MethodImplComparisonType(core.Ret.Value, references))
+            {
+                // The projected override dispatches to the narrower hook. Its
+                // callback cannot accept the inherited hook's wider result.
+                // Seal that slot using its own continuation and result frame.
+                bridge.Name = slot.Member;
+                bridge.Vis = "protected";
+                bridge.Override = true;
+                bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references)
+                    : InvokeImplementation(bridge, emittedTypes);
+                continue;
+            }
             bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references)
                 : ForwardBody(owner, bridge, core, Enumerable.Range(0, core.TypeParams.Value.Length)
                     .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray());
