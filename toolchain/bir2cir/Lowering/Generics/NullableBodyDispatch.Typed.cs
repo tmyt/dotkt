@@ -75,7 +75,7 @@ static partial class NullableBodyDispatch
             var helper = new BirFunctionDeclaration {
                 Name = name, Vis = "private", Static = isStatic, KotlinStatic = source.KotlinStatic,
                 Virtual = false, Override = false, Abstract = false,
-                Params = source.Params.HasValue ? source.Params.Value.Select(parameter => (BirParameter)parameter.DeepClone()).ToArray() : source.Params,
+                Params = source.Params.HasValue ? source.Params.Value.Select(BodyParameter).ToArray() : source.Params,
                 Ret = source.Ret, TypeParams = source.TypeParams.HasValue
                     ? source.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray() : source.TypeParams,
                 Attrs = Array.Empty<BirAttribute>(), Body = demand == missing[^1] ? source.Body.OrEmpty() : Array.Empty<IBirStatement>(),
@@ -193,6 +193,15 @@ static partial class NullableBodyDispatch
             }
         }
     }
+
+    // The helper receives the implementation's values, not a second
+    // declaration of the Kotlin API. Only the selected entry owns receiver
+    // and context roles, defaults, annotations and the source signature.
+    static BirParameter BodyParameter(BirParameter parameter) => (BirParameter)new BirParameter {
+        Binding = parameter.Binding, Name = parameter.Name, Type = parameter.Type, Outer = parameter.Outer,
+        SharedCellType = parameter.SharedCellType, SuspendFnTypePre = parameter.SuspendFnTypePre,
+        FunctionSignatureType = parameter.FunctionSignatureType,
+    }.DeepClone();
 
     static void LiftOwner(BirFunctionDeclaration body, NullableRepresentationViews.Owner owner, NullableRepresentationTypes mapping,
         bool addReceiver, string aliasHost, BirTypeParameter[] parameters)

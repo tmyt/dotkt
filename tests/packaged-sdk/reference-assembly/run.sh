@@ -1268,6 +1268,15 @@ fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 3
     check(c == 327 && d == 327 && e == 329)
 }
 EOF
+# These declarations are not used by the frozen clients. Their CLR keys stay
+# fixed, but the replacement deliberately publishes two incompatible roles.
+cat > "$lib/RoleControls.kt" <<'EOF'
+package roleprobe
+
+fun String.changeReceiver(): Int = length
+fun changeCallback(block: String.() -> Int): String.() -> Int = block
+fun stable(value: Int): Int = value + 2
+EOF
 # The old C# bracket calls must remain linked when the replacement adds
 # ordinary private members named Item and get_Item with an indexer's signature.
 sed -i '/^open class MemberIndex : MemberRead {$/a\    private val Item = 1\n    private fun get_Item(key: String): Int = key.length * Item\n    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70' "$lib/Api.kt"
@@ -1327,6 +1336,13 @@ fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = a, e: Int = c
     check(c == 327 && d == 3 && e == 328)
 }
 EOF
+cat > "$lib/RoleControls.kt" <<'EOF'
+package roleprobe
+
+fun stable(value: Int): Int = value + 1
+fun changeReceiver(value: String): Int = value.length
+fun changeCallback(block: (String) -> Int): (String) -> Int = block
+EOF
 build kotlin "$ws/kotlin/KotlinConsumer.ktproj" \
     -p:CscToolExe=dotkt-csc-must-not-run -p:UseSharedCompilation=false \
     "-p:CustomAfterMicrosoftCommonTargets=$ws/kotlin/RecordCompileReferences.targets" -p:RecordInvocation=compiler
@@ -1347,6 +1363,36 @@ if [[ -z "$inspector" ]]; then
     inspector="$ws/inspector-bin/CompanionMetadataInspector.dll"
 fi
 dotnet "$inspector" --compare-invocation-plans "$impl" "$ws/replacement.dll" 2>&1 | tee "$ws/invocation-plans.log"
+
+# Independent writers may reorder MethodDefs and change method bodies. Keep a
+# positive control in the same comparison: stable moved but has no mismatch.
+original_stable="$(dotnet "$inspector" --fixture-method "$impl" roleprobe.RoleControlsKt stable)"
+replacement_stable="$(dotnet "$inspector" --fixture-method "$ws/replacement.dll" roleprobe.RoleControlsKt stable)"
+if [[ "${original_stable%%:*}" == "${replacement_stable%%:*}" ||
+      "${original_stable##*:}" == "${replacement_stable##*:}" ]]; then
+    echo 'The independent role control did not move stable to another MethodDef row.' >&2
+    exit 1
+fi
+roles_log="$ws/published-roles.log"
+if dotnet "$inspector" --compare-published-roles "$impl" "$ws/replacement.dll" >"$roles_log" 2>&1; then
+    echo 'Published role comparison accepted incompatible declarations.' >&2
+    exit 1
+elif [[ $? != 1 ]]; then
+    cat "$roles_log" >&2
+    exit 1
+fi
+# Require only the deliberate role changes and the existing CLR shim's lack
+# of source binder evidence. The unchanged frozen replay proves that shim.
+diff -u <(printf '%s\n' 'refprobe.DefaultsKt.dotkt$kotlin$previous' \
+    roleprobe.RoleControlsKt.changeReceiver 'roleprobe.RoleControlsKt.dotkt$kotlin$changeCallback') \
+    <(sed -E '1d; s/^\[[^]]+\] ([^:]+): .*/\1/' "$roles_log" | LC_ALL=C sort)
+if ! grep -Fq 'refprobe.DefaultsKt.dotkt$kotlin$previous: retained CLR entry lacks source binder evidence' "$roles_log" ||
+   ! grep -Eq 'roleprobe\.RoleControlsKt\.changeReceiver: .*slots=Ordinary;.* -> .*slots=ExtensionReceiver;' "$roles_log" ||
+   ! grep -Eq 'roleprobe\.RoleControlsKt\.dotkt\$kotlin\$changeCallback: .* -> .*callbacks=.*0:receiver=True,contexts=0,suspend=False.*1:receiver=True,contexts=0,suspend=False' "$roles_log"; then
+    cat "$roles_log" >&2
+    exit 1
+fi
+
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/dotkt-reference-klibs.rsp"
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/backend-compile-refs.txt"
 consumer_obj="$ws/kotlin/obj/Debug/net10.0"
