@@ -33,9 +33,9 @@ if (args is [var comparison, var baseline, var candidate] && (comparison switch
     return;
 }
 
-if (args is ["--stdlib-portable-roots", var frontend, var privateStdlib, var runtimeStdlib, var rootsOutput, .. var oldRoots])
+if (args is ["--stdlib-portable-roots", var frontend, var privateStdlib, var runtimeStdlib, var compileInputs, var rootsOutput, .. var oldRoots])
 {
-    StdlibPortableRoots.Check(frontend, privateStdlib, runtimeStdlib, rootsOutput, oldRoots);
+    StdlibPortableRoots.Check(frontend, privateStdlib, runtimeStdlib, compileInputs, rootsOutput, oldRoots);
     return;
 }
 
