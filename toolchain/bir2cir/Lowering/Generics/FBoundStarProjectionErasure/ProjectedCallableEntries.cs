@@ -1437,13 +1437,14 @@ sealed partial class ProjectedCallableEntries
         bool Declares(TypeNode argument, TypeNode bound) => argument is TypeNode.Tv v
             && (v.Scope == "method" ? methodScope : ownerScope).Parameters is { } parameters
             && v.I < parameters.Length && parameters[v.I].Constraints.OrEmpty().Contains(bound);
-        var related = target.Plan.CloseRelated(actual, ownerArgs, methodScope.NativePlan, node.ClosedNativeConstructionViews,
+        var (primary, splitNullable) = CloseNullableArguments();
+        var related = target.Plan.CloseRelated(primary, ownerArgs, methodScope.NativePlan, node.ClosedNativeConstructionViews,
             references, target.Plan.RelatedArguments.Length == 0 ? null : classHierarchy.Value);
         var native = target.Plan.RelatedArguments.Length != 0 && node.ClosedNativeConstructionViews is { } closed
             ? target.Plan.ClosedNativeArguments(closed, references, classHierarchy.Value) : null;
-        var application = target.Plan.Close(actual, ownerArgs, node.MethodWitnessFacts.OrEmpty(),
+        var application = target.Plan.Close(primary, ownerArgs, node.MethodWitnessFacts.OrEmpty(),
             target.Original, target.Representations, node is BirCallInstance super && super.Super.OrDefault() ||
-                locationBody && target.Plan.AddressOperands.Length != 0 || RequiresArrayLocation(node, target) || RequiresNullableSplit() ||
+                locationBody && target.Plan.AddressOperands.Length != 0 || RequiresArrayLocation(node, target) || splitNullable ||
                 target.Plan.NativeIndices.Any(i => Material(i) != actual[i]) ||
                 target.Plan.RelatedArguments.Select((i, j) => related[j] != null && related[j] != actual[i]).Any(changed => changed) ||
                 target.Plan.ReferenceIndices.Any(i => ProjectedMethodPlan.UpperRoles.Any(role => {
@@ -1494,19 +1495,30 @@ sealed partial class ProjectedCallableEntries
             }
             return new TypeNode.Fqn("System.Object");
         }
-        bool RequiresNullableSplit()
+        (TypeNode[] Arguments, bool Split) CloseNullableArguments()
         {
-            if (target.Representations is not { } layout) return false;
+            var arguments = actual;
+            var split = false;
+            if (target.Representations is not { } layout) return (arguments, split);
             foreach (var source in layout.NullableIndices)
             {
                 var ordinary = layout.SourcePosition(source);
                 var nullable = layout.NullableVariable(new TypeNode.Tv("method", source));
-                if (target.Original[ordinary].Constraints.OrEmpty().Contains(nullable) &&
-                    !target.Plan.Parameters[ordinary].Constraints.OrEmpty().Contains(nullable) &&
-                    Scope.SplitNullable(actual[ordinary], ownerScope, methodScope) is { } lexical &&
-                    lexical == actual[nullable.I]) return true;
+                if (!target.Original[ordinary].Constraints.OrEmpty().Contains(nullable) ||
+                    target.Plan.Parameters[ordinary].Constraints.OrEmpty().Contains(nullable)) continue;
+                // The exact edge can close both rows to the same nominal class.
+                // The projected entry dropped that edge, so the nullable row
+                // can keep the selected representation, e.g. in an invariant
+                // native application, without replacing the ordinary proof.
+                if (node.MaterialMethodArguments?.GetValueOrDefault(nullable.I) is { } material && material != actual[nullable.I])
+                {
+                    if (ReferenceEquals(arguments, actual)) arguments = actual.ToArray();
+                    arguments[nullable.I] = material;
+                    split = true;
+                }
+                else if (Scope.SplitNullable(actual[ordinary], ownerScope, methodScope) == actual[nullable.I]) split = true;
             }
-            return false;
+            return (arguments, split);
         }
         node.ApplicationTypeArguments = application.Arguments;
         node.MethodWitnessFacts = default;
@@ -1515,7 +1527,7 @@ sealed partial class ProjectedCallableEntries
         {
             // Specialize the location arguments again when the actual field or
             // local's CLR storage has been bound. Operand evaluation is unchanged.
-            var locationTypes = target.Plan.AddressArguments(target.Signature, ownerArgs, actual);
+            var locationTypes = target.Plan.AddressArguments(target.Signature, ownerArgs, primary);
             node.ApplicationTypeArguments = application.Arguments.Concat(target.Plan.NativeIndices.Select(Material))
                 .Concat(target.Plan.RelatedArguments.Select((i, j) => related[j] ?? application.Arguments[i])).Concat(locationTypes)
                 .Concat(target.Plan.ReferenceIndices.Select(ReferenceMaterial))
