@@ -47,12 +47,20 @@ private fun <Tag, T> callForeignKotlinBound(): Boolean where T : ForeignBoundBas
     ForeignKotlinBoundApi.Probe<Tag, T>()
 private fun <Tag, T> sourceBoundOnly(value: T): T where T : ForeignBoundBase<Tag> = value
 
+// Even when no source-arity facade is offered, the emitted CLR extension
+// must satisfy the native bound of the implementation it calls (ILVerify).
+class BoundReceiver<R>
+@PublishedApi
+internal companion inline fun <reified Tag, T : ForeignBoundBase<Tag>> BoundReceiver.probe(): Boolean =
+    ForeignKotlinBoundApi.Probe<Tag, T>()
+
 class DependentCallableFrameTests {
     @TestAttribute fun foreignClrConstraintsRetainTheirExactKotlinBoundHead() {
         check(KotlinBoundOwner<String, ForeignBoundBase<String>>().probe())
         check(constructForeignKotlinBound<String, ForeignBoundBase<String>>())
         check(KotlinMethodBoundOwner<String, ForeignBoundBase<String>>().probe())
         check(callForeignKotlinBound<String, ForeignBoundBase<String>>())
+        check(BoundReceiver.probe<String, ForeignBoundBase<String>>())
         val source = ForeignBoundBase<String>()
         check(sourceBoundOnly<String, ForeignBoundBase<String>>(source) === source)
     }
