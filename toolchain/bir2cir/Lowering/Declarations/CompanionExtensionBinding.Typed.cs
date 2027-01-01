@@ -61,7 +61,7 @@ static partial class CompanionExtensionBinding
             foreach (var (receiver, group) in groups)
             {
                 marker ??= new ExtensionMarker(refs.RuntimeCapabilities.ExtensionMarkerConstructor());
-                MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker, staticMethods, wrappers, witnesses);
+                MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker, staticMethods, wrappers);
             }
         }
         MaterializeExtensionIndexers(roots, localTypes, refs, signatures, witnesses, ref marker);
@@ -88,7 +88,7 @@ static partial class CompanionExtensionBinding
     static void MaterializeCSharp14Members(BirFileDeclaration root, string semanticOwner, string receiver,
         ExtensionGroup declarations, Dictionary<string, Binding> bindings,
         IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs, ExtensionMarker markerAttribute,
-        List<StaticMethodPair> staticMethods, List<WrapperMethodPair> wrappers, NullableWitnessDemand witnesses)
+        List<StaticMethodPair> staticMethods, List<WrapperMethodPair> wrappers)
     {
         var movedProperties = new Dictionary<string, BirPropertyDeclaration>(StringComparer.Ordinal);
         if (declarations.Accessors.Count != 0)
@@ -134,14 +134,10 @@ static partial class CompanionExtensionBinding
         var implementations = new List<BirFunctionDeclaration>();
         var signatures = new List<BirFunctionDeclaration>();
         var properties = new List<BirPropertyDeclaration>();
-        MethodDefinitionIdentity AddWrapper(BirFunctionDeclaration core, BirFunctionDeclaration signature, string name, string coreName,
-            bool deferWitnesses = false)
+        MethodDefinitionIdentity AddWrapper(BirFunctionDeclaration core, BirFunctionDeclaration signature, string name, string coreName)
         {
             if (arity == 0) return null;
             var wrapper = WrapperImplementation(core, name, coreName, containerName, parameters, frame);
-            // This is a CLR entry, not a Kotlin evidence caller. Publish its
-            // executable forwarder after the selected core's witness ABI is ready.
-            if (deferWitnesses) wrapper.Body = ThrowStubBody(refs);
             implementations.Add(wrapper);
             var selected = RuntimeMethodDefinitions.IdentityOf(wrapper);
             wrappers.Add(new(RuntimeMethodDefinitions.IdentityOf(signature), selected, arity));
@@ -159,8 +155,7 @@ static partial class CompanionExtensionBinding
             declaration.Name = coreName;
             RemoveCompanionFacts(declaration);
             implementations.Add(declaration);
-            var wrapper = AddWrapper(declaration, signature, name, coreName,
-                deferWitnesses: declaration.DeclarationId.OrDefault() is { } id && witnesses.Indices(id).Length != 0);
+            var wrapper = AddWrapper(declaration, signature, name, coreName);
             if (declaration.DeclarationId.OrDefault() is { } implementationId)
                 staticMethods.Add(new(implementationId, RuntimeMethodDefinitions.IdentityOf(signature), wrapper, arity));
         }

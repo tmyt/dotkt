@@ -86,6 +86,7 @@ class CallbackOwner {
     fun roundtrip(block: (Phase?) -> Unit): (Phase?) -> Unit = block
 }
 class ExtensionHost<R>
+companion inline fun <reified T> ExtensionHost.countValues(vararg values: T): Int = values.size
 
 inline fun <reified T> matches(value: Any?): Boolean = value is T
 inline fun <reified T : System.IO.Stream> matchesStream(value: Any?): Boolean = value is T
@@ -684,7 +685,8 @@ if (invocations != 1 || (args.Length == 0
 var description = DefaultsKt.describe<string, int?>();
 if (description != (args.Length == 0 ? "clr" : "unused"))
     throw new Exception("Unexpected reified result.");
-if (ExtensionHost<string>.inspectArgument(42) != (args.Length == 0 ? "int" : "unused") ||
+if (ExtensionHost<string>.countValues(1, 2) != 2 ||
+    ExtensionHost<string>.inspectArgument(42) != (args.Length == 0 ? "int" : "unused") ||
     ExtensionHost<string>.inspectArgument<string, int?>(null) != (args.Length == 0 ? "nullable" : "unused"))
     throw new Exception("Static extension mixed the receiver and method type arguments.");
 var ints = new List<int> { 42 };

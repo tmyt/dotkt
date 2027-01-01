@@ -858,7 +858,10 @@ sealed class Pipeline
             if (!referenceBuild) KClassMemberBinding.Apply(source, SelectsStdlibDeclaration, refs, localClassifiers);
             valueRepresentations.BindOperations(source);
         }
-        ReifiedNullabilityWitnessLowering.Apply(captured, nullableWitnessDemand, refs, valueRepresentations, RetireDeclaration, collectionInputs.Helpers, declarationParameters);
+        TypeNode RuntimeKType() => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
+            scalarProjection, typeArg: true);
+        ReifiedNullabilityWitnessLowering.Apply(captured, nullableWitnessDemand, refs, valueRepresentations, RetireDeclaration,
+            RuntimeKType, collectionInputs.Helpers, declarationParameters);
         // Ingredients become actual declarations in this same owning graph.
         // Preserve the source vectors and append synthesized types only after
         // every file's witness preparation has completed.
@@ -1507,8 +1510,7 @@ sealed class Pipeline
             Origins = origins, AllocateTypeName = generatedTypeNames.AllocateTypeName,
         };
         declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild, genericRepresentations,
-            () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
-                scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,
+            RuntimeKType, companionExtensionBindings.StaticMethods, surfaceTypes,
             appBuild ? (source, physical, input) => ClrGenericScalarFacades.Nominal(source, physical, input, surfaceCarriers,
                 finalCarrierTypes, surfaceTypes) : null, delegateDeclarations, generatedTypeNames.AllocateTypeName,
             (file, adapter) => {

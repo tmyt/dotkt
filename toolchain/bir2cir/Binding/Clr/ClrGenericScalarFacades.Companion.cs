@@ -42,25 +42,6 @@ sealed partial class ClrGenericScalarFacades
         call.CalleeRet = core.Method.Ret;
     }
 
-    static void BindCompanionWitnessForwarder(CompanionMethods companion, SelectedMethod core,
-        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType)
-    {
-        var wrapper = companion.Wrapper.Method;
-        var method = core.Method;
-        var parameters = wrapper.Params.OrEmpty();
-        var frame = method.NullableRepresentationFrame.OrDefault();
-        TypeNode Argument(int physical) => new TypeNode.Tv("method", companion.ReceiverArity + physical);
-        var arguments = Enumerable.Range(0, method.TypeParams.OrEmpty().Length).Select(Argument).ToArray();
-        var draft = Forward(core.Owner, method, refs, referenceBuild, wrapper.TypeParams.OrEmpty(), arguments,
-            method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(), wrapper.Ret.Value,
-            parameters, wrapper.Ret.Value, [], new bool[parameters.Length], false,
-            method.NullableWitnessIndices.Value.Select(index => KotlinRuntimeTypeWitness.ClrArgument(
-                Argument(frame?.SourcePosition(index) ?? index), refs, runtimeKType())));
-        if (draft.Forwarder is BirCallStatic call) SelectCompanionCore(call, core);
-        wrapper.Body = draft.Method.Body;
-        wrapper.SourceClrBoundary = true;
-    }
-
     static BirFunctionDeclaration RebaseCompanionWrapper(CompanionMethods companion, SelectedMethod core, FacadeDraft draft)
     {
         if (draft.Forwarder is BirCallStatic call) SelectCompanionCore(call, core);

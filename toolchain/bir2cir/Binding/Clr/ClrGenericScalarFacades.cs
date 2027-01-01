@@ -316,11 +316,8 @@ sealed partial class ClrGenericScalarFacades
         foreach (var selected in methods)
             if (selected.Method.NullableWitnessIndices.OrEmpty().Length != 0
                 && selected.Method.DeclarationId.OrDefault() is { } id
-                && companionSignatures.TryGetValue(id, out var witnessPair))
-            {
-                if (witnessPair.Wrapper == null) ApplyCompanionSignature(witnessPair.Marker.Method, selected.Method);
-                else BindCompanionWitnessForwarder(witnessPair, selected, refs, referenceBuild, runtimeKType);
-            }
+                && companionSignatures.TryGetValue(id, out var witnessPair) && witnessPair.Wrapper == null)
+                ApplyCompanionSignature(witnessPair.Marker.Method, selected.Method);
         var usesMaterialSlot = MaterialSlots(methods, roots, refs, values);
         var hierarchy = new Lazy<IReadOnlyDictionary<string, SupertypeGraph.Def>>(() => SupertypeGraph.CollectSource(roots));
         bool Proves(TypeNode source, TypeNode target) => ProjectedConstructorPlan.Proves(source, target, hierarchy.Value, refs);
@@ -895,6 +892,8 @@ sealed partial class ClrGenericScalarFacades
     static BirParameter SurfaceParameter(BirParameter p, TypeNode type) => new() {
         Name = p.Name, Type = BirGraphValue.CopyType(type),
         NullableFlags = p.NullableFlags, Attrs = SurfaceAttributes(p.Attrs),
+        Mods = p.Mods.OrDefault()?.Vararg.OrDefault() == true && WithoutNominalNullability(type) is TypeNode.Array
+            ? OptionalField<BirModifiers>.Of(new BirModifiers { Vararg = true }) : default,
         Default = p.Default.HasValue
             ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)p.Default.Value).DeepClone()) : default,
     };

@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- C# can infer the method type arguments of supported static Kotlin
+  extensions on generic receivers. Recompile explicit calls with the
+  extension block and method arguments only, without storage parameters.
+
 - **Breaking:** rebuild callers of Kotlin reified methods. A change to an
   inline body can now require different array storage without changing the
   separately callable entry. C# can pass ordinary delegates for supported
