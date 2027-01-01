@@ -9,6 +9,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   Opt-in requirements and deprecations remain visible across DLLs even
   when the producer selects an earlier supported Kotlin language version.
 
+- **Breaking:** The SDK uses an exact build-only Toolchain. Match the MPP
+  and base SDK pins and remove conflicting stdlib references. Library packages
+  retain a minimum runtime dependency. The standard library's assembly version
+  is now independent of the package and file versions.
+
 - **Breaking:** DotKt assemblies now declare their binary format independently
   of their package version. Rebuild Kotlin libraries and their dependents
   together for the first stable ABI. Ordinary .NET libraries are unaffected.

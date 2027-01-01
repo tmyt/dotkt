@@ -49,7 +49,7 @@
               { "t": "fqn", "name": "kotlin.String" },
               { "t": "array", "elem": { "t": "fqn", "name": "kotlin.String" } }
             ],
-            "constructorDeclarationId": "dotkt-declaration-v1:803eb9dd3f499889140a6a6ce30b273c73915fbefa4effaeff375c6fdb81acee"
+            "constructorDeclarationId": "dotkt-declaration-v1:6574f011c9b077fcf887a43a45749bc7c9787f58bc82cfa0161eb194f4021c1a"
           }
         }
       ]

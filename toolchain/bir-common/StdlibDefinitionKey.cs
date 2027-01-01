@@ -26,10 +26,16 @@ internal readonly record struct StdlibDefinitionKey(Guid First, Guid Last)
         return Convert.ToHexString(digest);
     }
 
-    internal static StdlibDefinitionKey FromCompilerKey(HandleKind kind, string key)
+    // V1 uses the ECMA-335 table number, not a compiler enum ordinal.
+    // A source-owned literal and an imported operand use exactly the same key.
+    internal static StdlibDefinitionKey ForMember(HandleKind kind, string key)
     {
         var bytes = new byte[1 + Encoding.UTF8.GetByteCount(key)];
-        bytes[0] = (byte)kind;
+        bytes[0] = kind switch {
+            HandleKind.FieldDefinition => 0x04,
+            HandleKind.MethodDefinition => 0x06,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
         Encoding.UTF8.GetBytes(key, bytes.AsSpan(1));
         Span<byte> digest = stackalloc byte[Size];
         SHA256.HashData(bytes, digest);
