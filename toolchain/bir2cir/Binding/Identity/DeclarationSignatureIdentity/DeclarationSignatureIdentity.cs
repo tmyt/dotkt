@@ -132,16 +132,15 @@ static partial class DeclarationSignatureIdentity
     static string[] OverrideIds(BirOverride[] overrides) => overrides.Select(edge => edge.DeclarationId.OrDefault())
         .Where(id => id != null).Distinct(StringComparer.Ordinal).ToArray();
 
-    // One intersection, one discriminator. In particular a second
-    // constraint must not cost a C# candidate an extra optional modifier.
-    static TypeNode[] CaptureBounds(TypeNode type, OptionalField<BirTypeParameter[]> variables)
+    // A single discriminator describes the whole method's bound vector.
+    // C# counts modifiers across all parameters when breaking a tie.
+    static TypeNode[] CaptureBounds(OptionalField<BirTypeParameter[]> variables)
     {
-        if (!variables.HasValue) return [];
+        if (!variables.HasValue || variables.Value.Length == 0) return [];
         var keys = new List<string>();
         var free = new List<TypeNode>();
-        foreach (var index in MethodVariables(type).Distinct().Order())
+        for (int index = 0; index < variables.Value.Length; index++)
         {
-            if (index < 0 || index >= variables.Value.Length) continue;
             var bounds = variables.Value[index].Constraints.OrEmpty()
                 .GroupBy(PublishedCallableShape.SignatureTypeKey, StringComparer.Ordinal)
                 .OrderBy(group => group.Key, StringComparer.Ordinal);
@@ -153,34 +152,45 @@ static partial class DeclarationSignatureIdentity
                 });
             }
         }
-        return keys.Count == 0 ? [] : [Marker("bounds:" + string.Join(";", keys), free.ToArray())];
+        return [Marker("bounds:" + string.Join(";", keys), free.ToArray())];
     }
 
     static OptionalField<BirParameter[]> CaptureParameters(OptionalField<BirParameter[]> parameters,
-        OptionalField<BirTypeParameter[]> variables) => !parameters.HasValue ? parameters
-        : parameters.Value.Select(parameter => {
+        OptionalField<BirTypeParameter[]> variables)
+    {
+        if (!parameters.HasValue) return parameters;
+        var slots = parameters.Value;
+        var position = Array.FindIndex(slots, p => MethodVariables(p.Type.OrDefault()).Any());
+        // Even the empty vector has the same weight as a constrained sibling.
+        // Include indirect bounds through variables not in the value parameters.
+        var bounds = position < 0 ? [] : CaptureBounds(variables);
+        return slots.Select((parameter, index) => {
             if (!parameter.Type.HasValue) return parameter;
             var nominal = Encode(parameter.Type.Value);
-            var bounds = CaptureBounds(parameter.Type.Value, variables);
             return parameter with { NominalParameterSignatureIdentity = nominal,
-                GenericParameterSignatureBounds = bounds.Length == 0 ? parameter.GenericParameterSignatureBounds : bounds };
+                GenericParameterSignatureBounds = index == position && bounds.Length != 0 ? bounds : parameter.GenericParameterSignatureBounds };
         }).ToArray();
+    }
 
     static OptionalField<BirLambdaParameter[]> CaptureParameters(OptionalField<BirLambdaParameter[]> parameters,
         OptionalField<BirTypeParameter[]> variables) => !parameters.HasValue ? parameters
         : parameters.Value.Select(parameter => {
             if (!parameter.Type.HasValue) return parameter;
             var nominal = Encode(parameter.Type.Value);
-            var bounds = CaptureBounds(parameter.Type.Value, variables);
+            var bounds = MethodVariables(parameter.Type.Value).Any() ? CaptureBounds(variables) : [];
             return parameter with { NominalParameterSignatureIdentity = nominal,
                 GenericParameterSignatureBounds = bounds.Length == 0 ? parameter.GenericParameterSignatureBounds : bounds };
         }).ToArray();
-    internal static TypeNode WithIdentityModifiers(TypeNode signature, TypeNode valueType)
+    internal static TypeNode WithIdentityModifiers(TypeNode signature, TypeNode valueType, TypeNode pendingCallback = null)
     {
         if (signature is not TypeNode.Mod modifier) return valueType;
+        // The planning graph has completed its function signatures. On the
+        // live declaration that same modifier still belongs to completion.
+        if (!modifier.Req && pendingCallback != null && modifier.M == FunctionSignatureIdentity.DeclarationType(pendingCallback))
+            return WithIdentityModifiers(modifier.Of, valueType);
         if (valueType is TypeNode.Mod existing && existing.Req == modifier.Req && existing.M == modifier.M)
-            return new TypeNode.Mod(existing.Req, existing.M, WithIdentityModifiers(modifier.Of, existing.Of));
-        var underlying = WithIdentityModifiers(modifier.Of, valueType);
+            return new TypeNode.Mod(existing.Req, existing.M, WithIdentityModifiers(modifier.Of, existing.Of, pendingCallback));
+        var underlying = WithIdentityModifiers(modifier.Of, valueType, pendingCallback);
         return modifier.M is TypeNode.Fqn marker && (Markers.ContainsKey(marker.Name)
                 || ReferencedModifiers.Contains((modifier.Req, marker.Name, marker.Args?.Length ?? 0)))
             ? new TypeNode.Mod(modifier.Req, modifier.M, underlying) : underlying;
@@ -302,7 +312,7 @@ static partial class DeclarationSignatureIdentity
         var capturedMethod = ownedType.Methods.Value[0];
         var slot = capturedMethod.Params.Value[0];
         if (slot.NominalParameterSignatureIdentity.Value is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
-            || slot.GenericParameterSignatureBounds.Value[0] is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] }
+            || slot.GenericParameterSignatureBounds.Value[0] is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }, TypeNode.Tv { Scope: "method", I: 0 }] }
             || capturedMethod.OwnerDependentSourceSlots[0] is not [0] || capturedMethod.OwnerDependentSourceSlots[1] is not [0]
             || capturedMethod.OwnerDependentSourceSlots[2] is not []
             || capturedMethod.DeclarationId.Value != "selected"

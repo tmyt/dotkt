@@ -171,8 +171,8 @@ static partial class DeclarationSignatureIdentity
             && !ReferenceEquals(call.CalleeParams.Value, instance.CalleeParams.Value)
             && !ReferenceEquals(call.CalleeParams.Value, plan.Parameters["first"]), "signature snapshots alias current vectors or change value ABI");
 
-        // Allocated local override families close the owner's frame exactly
-        // once, while keeping method variables open and avoiding redundant bodies.
+        // A new interface closes its own owner frame without changing the
+        // authored MethodDef. A distinct closed signature needs a bridge.
         {
             BirFunctionDeclaration GenericMethod(string id, string nominal, TypeNode argument)
             {
@@ -196,14 +196,17 @@ static partial class DeclarationSignatureIdentity
             foreach (var implementation in owner.Methods.Value) implementation.Params.Value[0].Type = new TypeNode.Fqn("object");
             var allocation = PlanForTest(file);
             Require(allocation.Parameters.Count == 4
-                && allocation.Parameters["body-left"][0] == SupertypeGraph.SubstOwnerTvs(allocation.Parameters["slot-left"][0], new TypeNode[] { obj }),
-                "allocated override did not inherit the selected closed signature");
+                && allocation.Parameters["body-left"][0] != SupertypeGraph.SubstOwnerTvs(allocation.Parameters["slot-left"][0], new TypeNode[] { obj }),
+                "an interface replaced the authored method signature");
             ApplyPrivate(file, allocation);
             BindSelectedOverridesSource(new[] { file }, allocation, null, _ => false,
-                (_, _, _) => throw new InvalidOperationException("Physical object aliases produced a redundant signature bridge"), _ => { }, _ => { });
-            Require(owner.Methods.Value.Length == 2 && owner.Methods.Value.All(method => {
+                (_, _, _) => { }, _ => { }, _ => { });
+            Require(owner.Methods.Value.Length == 4 && owner.Methods.Value.Skip(2).All(method => {
                 var descriptor = method.ClrInterfaceImpls.Value.Single();
-                return descriptor.Owner.Value == new TypeNode.Fqn("FrameSlot", new TypeNode[] { obj })
+                return descriptor.Params.Value[0] == method.Params.Value[0].Type.Value
+                    && descriptor.Params.Value[0] == SupertypeGraph.SubstOwnerTvs(
+                        allocation.Parameters[descriptor.LocalOverrideTarget][0], new TypeNode[] { obj })
+                    && descriptor.Owner.Value == new TypeNode.Fqn("FrameSlot", new TypeNode[] { obj })
                     && descriptor.Arity.Value == 1 && descriptor.Ret.Value == methodVariable;
             }), "selected local descriptor lost its closed owner or open method frame");
         }

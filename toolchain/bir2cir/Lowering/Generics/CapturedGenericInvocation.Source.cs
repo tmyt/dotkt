@@ -18,6 +18,7 @@ static partial class CapturedGenericInvocation
         readonly ExternalGenericConstraintValidation.Prepared constraintValidation;
         readonly Lazy<Dictionary<string, SupertypeGraph.Def>> classGraph;
         readonly Func<BirStaticFieldGet> unitValue;
+        CapturedOperationSlot capturedOperationSlot;
 
         internal PreparedInvocation(Dictionary<MethodDefinitionIdentity, MethodBinding> declarations,
             Dictionary<string, ContainerBinding> definitions, bool flatten,
@@ -717,7 +718,8 @@ static partial class CapturedGenericInvocation
                 .Concat(Enumerable.Range(0, methodFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index))).ToArray();
             var runtimeMethod = returnsVoid && receiverPlan == null ? "starProjectionInvokeCapturedHelperUnit" : "starProjectionInvokeCapturedHelper";
             var operation = receiverPlan == null
-                ? CapturedOperation(name, lexicalOwner, invokeMethod, rows, fallback, generated, refs)
+                ? CapturedOperation(name, lexicalOwner, invokeMethod, rows, fallback, generated, refs,
+                    () => capturedOperationSlot ??= BindCapturedOperation(refs, definitions))
                 : Null();
             var runtimeArguments = new IBirExpression[] { RuntimeMethodDefinitions.SelectLocal(invokeMethod, refs),
                 TypeTokens(refs, fallback.Select(ClassRef)),

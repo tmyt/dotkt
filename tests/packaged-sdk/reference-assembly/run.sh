@@ -283,7 +283,14 @@ interface Left
 interface Right
 interface ExtraRight
 class OnlyLeft : Left
-fun <T : Left> chooseErased(value: T): Int = 42
+fun <T : Left, U> chooseErased(value: T, other: U): Int = 42
+fun <T : Right, U> chooseErased(value: T, other: U): Int = 21
+interface CallbackParent {
+    fun <T : Left> applyTo(value: T, callback: () -> Int): Int
+}
+interface CallbackChild : CallbackParent {
+    override fun <T : Left> applyTo(value: T, callback: () -> Int): Int = callback()
+}
 
 fun readErasedRows(keys: Iterable<String>): Int = keys.count()
 class ErasedRows {
@@ -441,7 +448,7 @@ fun main() {
     check(refprobe.Colliding("a", listOf<Long?>(null)).code == 2)
     val erasedKeys: Iterable<String> = listOf("one", "two")
     check(refprobe.readErasedRows(erasedKeys) == 2 && refprobe.ErasedRows(erasedKeys).code == 12)
-    check(refprobe.chooseErased(refprobe.OnlyLeft()) == 42)
+    check(refprobe.chooseErased(refprobe.OnlyLeft(), 1) == 42)
     check((object : refprobe.Source<String> {}).collect())
     check((object : refprobe.Sink<String> {}).put(System.Collections.Generic.List<String>()))
     check(Box.Named.named() + Box.marker() == 42)
@@ -482,7 +489,7 @@ using Phase = refprobe.CallbackOwner.Phase;
 
 var erasedKeys = new List<string> { "one", "two" };
 if (ApiKt.readErasedRows(erasedKeys) != 2 || new ErasedRows(erasedKeys).code != 12 ||
-    ApiKt.chooseErased<OnlyLeft>(new OnlyLeft()) != 42)
+    ApiKt.chooseErased<OnlyLeft, int>(new OnlyLeft(), 1) != 42)
     throw new Exception("An added overload changed the selected CLR binary entry");
 
 var derivedIndex = new OverriddenIndex();
@@ -576,6 +583,11 @@ string first = constructed.choose(echoed, 42);
 int second = constructed.second(first, 42);
 if (currentText != text || first != "typed" || second != 42) throw new Exception("Incorrect owner or method argument.");
 InvariantBox<string> made = ApiKt.makeBox("made");
+Func<InvariantBox<string>, InvariantBox<string>> pass = ApiKt.passBox;
+Func<InvariantBox<int>, int, int> swap = ApiKt.swapBoxValue;
+if (pass.Method.GetParameters()[0].ParameterType != typeof(InvariantBox<string>) ||
+    swap.Method.GetParameters()[0].ParameterType != typeof(InvariantBox<int>))
+    throw new Exception("Nominal CLR parameters were replaced with erased carriers.");
 if (text != "constructed" || made.value != "made" || made.GetType() != typeof(InvariantBox<string>) ||
     !ReferenceEquals(ApiKt.passBox(made), made) || !ReferenceEquals(ApiKt.passBox(constructed), constructed))
     throw new Exception("CLR construction and Kotlin factories must share the same nominal owner and identity.");
@@ -989,7 +1001,7 @@ sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key:
 # A different number of bounds must not remove the original CLR facade.
 sed -i '/^fun readErasedRows(keys: Iterable<String>)/i\fun readErasedRows(keys: MutableIterable<String>): Int = 70 + keys.count()
         /^    constructor(keys: Iterable<String>) { code = 10 + /i\    constructor(keys: MutableIterable<String>) { code = 80 + keys.count() }
-        /^fun <T : Left> chooseErased(/i\fun <T> chooseErased(value: T): Int where T : Right, T : ExtraRight = 84' "$lib/Api.kt"
+        /^fun <T : Left, U> chooseErased(/i\fun <T : ExtraRight, U : Right> chooseErased(value: T, other: U): Int = 84' "$lib/Api.kt"
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
@@ -1016,7 +1028,7 @@ sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): 
 # Compile both callers against the original reference, before the overloads exist.
 sed -i '/^fun readErasedRows(keys: MutableIterable<String>)/d;
         /^    constructor(keys: MutableIterable<String>) { code = 80 + /d;
-        /^fun <T> chooseErased(/d' "$lib/Api.kt"
+        /^fun <T : ExtraRight, U : Right> chooseErased(/d' "$lib/Api.kt"
 # Let the same C# client distinguish the two wide callback bodies after the swap.
 sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'

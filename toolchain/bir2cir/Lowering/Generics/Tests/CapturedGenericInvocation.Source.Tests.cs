@@ -89,17 +89,26 @@ static partial class CapturedGenericInvocation
         var runtimeSignature = RuntimeSignature(references, ClrMemberReferences.MethodHandleResult(references));
         var runtime = Method("starProjectionInvokeCapturedHelper", [], runtimeSignature, Object, [], true, "public");
         runtime.DeclarationId = "runtime-id";
+        var operationParameter = new TypeNode.Mod(false, references.PlatformTypeNode("System.ObsoleteAttribute"),
+            new TypeNode.Array(Object));
+        var operationDeclaration = Method("applyCaptured", [new BirTypeParameter { Name = "T" }],
+            [operationParameter], Object, [], false, "public") with {
+            DeclarationId = "operation-slot", Abstract = true, Virtual = true, Body = default,
+        };
         var roots = PreserveSourceFacts(new[] {
             new BirFileDeclaration { FileClass = "First", Methods = new[] { Caller() }, Types = new IBirTypeDeclaration[] {
                 new BirClassDefinition { Name = "Key", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } } },
                 new BirClassDefinition { Name = "Local", Kind = "class", Methods = new[] { selected } },
             } },
             new BirFileDeclaration { FileClass = "Second", Types = Array.Empty<IBirTypeDeclaration>(), Methods = new[] { Caller() } },
-            new BirFileDeclaration { FileClass = RuntimeOwner, Methods = new[] { runtime } },
+            new BirFileDeclaration { FileClass = RuntimeOwner, Methods = new[] { runtime }, Types = new IBirTypeDeclaration[] {
+                new BirInterfaceDefinition { Name = OperationContract, Kind = "interface", Methods = new[] { operationDeclaration } },
+            } },
             new BirFileDeclaration { FileClass = FunctionValueRepresentation.FunctionRuntime, Methods = new[] {
                 Method("kotlinGenericSlot", [], [Object, references.PlatformTypeNode("System.Type")], Object, [], true, "public"),
             } },
         }, references);
+        references.CaptureCompilerRuntimeDeclarations(roots);
         CaptureParameterWitnesses(roots);
         var selectedSource = roots[0].Types.Value[1].Methods.Value[0];
         var pending = PrepareLocalDeclarations(roots, flattenMissingOwners: false);
@@ -162,11 +171,18 @@ static partial class CapturedGenericInvocation
             "typed invocation must continue live owners, preserve module order and append fresh unmarked helpers");
         RuntimeMethodDefinitions.BindLocalSlots(physical, references);
         var secondHelper = physical[1].Types.Value[0];
-        var direct = (BirCallStatic)((BirReturn)operation.Methods.Value.Single().Body.Value.Single()).Value.Value;
+        var operationBody = operation.Methods.Value.Single();
+        var contractDeclaration = physical[2].Types.Value.Single().Methods.Value.Single();
+        var operationImplementation = operationBody.ClrInterfaceImpls.Value.Single();
+        var direct = (BirCallStatic)((BirReturn)operationBody.Body.Value.Single()).Value.Value;
         Require(replacement.Args.Value[^1] is BirNew { Type.Value: TypeNode.Fqn op } && op.Name == operation.Name.Value
             && direct.LocalMethodDefinitionSlot.Value == helper.Methods.Value[0].LocalMethodDefinitionSlot.Value
-            && direct.TypeArgs.Value.Single() == variable,
-            "the generic virtual operation must call the same selected helper with the captured variable");
+            && direct.TypeArgs.Value.Single() == variable
+            && operationImplementation.LocalMethodDefinitionSlot.HasValue
+            && operationImplementation.LocalMethodDefinitionSlot == contractDeclaration.LocalMethodDefinitionSlot
+            && operationImplementation.Params.Value.Single() == operationParameter
+            && operationBody.Params.Value.Single().Type.Value == operationParameter,
+            "the generic virtual operation must implement the selected runtime slot and call the selected helper");
         Require(replacement.LocalMethodDefinitionSlot.HasValue
             && forward.LocalMethodDefinitionSlot.Value == target.LocalMethodDefinitionSlot.Value
             && replacement.LocalMethodDefinitionSlot == physical[2].Methods.Value.Single().LocalMethodDefinitionSlot

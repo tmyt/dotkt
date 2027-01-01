@@ -16,7 +16,8 @@ sealed partial class Emitter
     readonly Dictionary<(Module Module, int Token), TypeNode> _orderedFieldDeclarations = new();
     readonly List<(TypeNode Shape, Func<PEReader, MetadataReader, int> Token)> _orderedFieldOperands = [];
 
-    readonly record struct MethodImplSite(TypeBuilder Owner, MethodInfo Body, MethodInfo Target, MethodInfo Definition, TypeNode[] OwnerArguments);
+    readonly record struct MethodImplSite(TypeBuilder Owner, MethodInfo Body, MethodInfo Target, MethodInfo Definition,
+        TypeNode[] OwnerArguments, OrderedMethodShape Shape);
     readonly List<MethodImplSite> _methodImpls = [];
     bool _writeExactMethodImpls;
 
@@ -33,8 +34,6 @@ sealed partial class Emitter
         if (!_writeExactMethodImpls) return;
         // A metadata writer owns the whole sorted MethodImpl table, rather
         // than trying to identify or replace rows after the assembly is built.
-        var localShapes = _types.Values.SelectMany(type => type.DeclaredMethods)
-            .ToDictionary(row => row.Value, row => new OrderedMethodShape(row.Key.Ret, row.Key.Params.Select(p => p.Type).ToArray()));
         var memberRefs = new Dictionary<(EntityHandle Parent, string Name, BlobHandle Signature), MemberReferenceHandle>();
         var declared = new HashSet<(TypeDefinitionHandle, EntityHandle)>();
         foreach (var site in _methodImpls.OrderBy(site => site.Owner.MetadataToken))
@@ -43,23 +42,21 @@ sealed partial class Emitter
             var body = (MethodDefinitionHandle)MetadataTokens.Handle(site.Body.MetadataToken);
             var definition = site.Definition;
             EntityHandle target;
-            if (site.OwnerArguments is not { Length: > 0 } && definition is MethodBuilder)
+            if (site.OwnerArguments.Length == 0 && definition is MethodBuilder)
                 target = MetadataTokens.EntityHandle(definition.MetadataToken);
-            else if (site.OwnerArguments is not { } arguments || definition is not MethodBuilder && !_orderedDeclarations.ContainsKey(definition))
-                target = MetadataTokens.EntityHandle(_mod.GetMethodMetadataToken(site.Target));
             else
             {
-                // The selected declaration owns the TypeDef. Only its arguments
-                // come from CIR; do not resolve the owner again by its name.
+                // Metadata generation did not register the ordinary override
+                // operands in this mode. Write each selected MemberRef directly,
+                // including targets that do not themselves need ordered slots.
                 var parent = TypeToken(definition.DeclaringType);
-                if (arguments.Length != 0 && definition.DeclaringType.IsGenericTypeDefinition)
+                if (site.OwnerArguments.Length != 0 && definition.DeclaringType.IsGenericTypeDefinition)
                 {
                     var ownerSignature = new BlobBuilder();
-                    EncodeConstructedType(metadata, ownerSignature, definition.DeclaringType, arguments);
+                    EncodeConstructedType(metadata, ownerSignature, definition.DeclaringType, site.OwnerArguments);
                     parent = InternSignatureTypeSpec(metadata, ownerSignature);
                 }
-                var shape = _orderedDeclarations.GetValueOrDefault(definition) ?? localShapes[(MethodBuilder)definition];
-                var blob = metadata.GetOrAddBlob(EncodeSignature(metadata, definition, shape));
+                var blob = metadata.GetOrAddBlob(EncodeSignature(metadata, definition, site.Shape));
                 var key = (parent, definition.Name, blob);
                 if (!memberRefs.TryGetValue(key, out var member))
                     memberRefs[key] = member = metadata.AddMemberReference(parent, metadata.GetOrAddString(definition.Name), blob);

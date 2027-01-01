@@ -794,10 +794,18 @@ File order, absolute paths and unrelated private siblings cannot be inputs.
 
 Two *authored* Kotlin overloads can have the same C# key. Keep the binary
 entry of each existing declaration even when new C# source would be
-ambiguous. An erased generic argument list or a bound on an argument's
-method variable gets its discriminator in the open declaration, independent
-of sibling order. A selected CLR override inherits the slot instead. The
-discriminator never asks the caller for an extra argument. On nonvirtual
+ambiguous. Allocate a discriminator on the open declaration for a lost
+type argument list or a classifier erased to object. Include object itself:
+leaving it unmodified would give it precedence over other erased inputs.
+For a generic method with an argument carrying a method variable, put one
+discriminator for the entire bound vector (even an empty one) on the first
+such argument. Distinguish indirect constraints without letting the number
+of bounds choose an overload.
+
+An override inherits the selected class slot, even if it is unmodified.
+Implementing an interface must not replace the class's own binary entry:
+map the selected interface slot separately when the signatures differ.
+Neither discriminator asks the caller for an extra argument. On nonvirtual
 scalar projections, distinct CLR constraints can filter applicability: a
 caller satisfying only one bound can still call that ordinary generic
 method. Do not use modifier counts to break a tie between applicable views.

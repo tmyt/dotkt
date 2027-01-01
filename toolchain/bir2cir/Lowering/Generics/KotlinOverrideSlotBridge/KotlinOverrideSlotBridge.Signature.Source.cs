@@ -21,8 +21,11 @@ static partial class KotlinOverrideSlotBridge
             value.Type = SignatureValueTypes.Of(parameter.Type.OrDefault());
             return value;
         }).ToArray();
+        // This is an already lowered result: ordinary Kotlin Unit is void,
+        // whereas a surviving Unit token is a value to return.
         var bridge = BuildBridgeSource(owner, header, OwnTarget(owner, implementation), signature.Select(SignatureValueTypes.Of).ToArray(),
-            result, name, isValue, refs, declarationSignature: declarationSignature);
+            result, name, isValue, refs, unitValueReturn: IsUnitValueSlot(result), declarationSignature: declarationSignature);
+        bridge.DotktValueReturn = default;
         for (var index = 0; index < signature.Length; index++) bridge.Params.Value[index].Type = BirGraphValue.CopyType(signature[index]);
         return bridge;
     }

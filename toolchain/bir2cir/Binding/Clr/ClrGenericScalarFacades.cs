@@ -666,7 +666,7 @@ sealed partial class ClrGenericScalarFacades
                 return new(wide.Slot, Adapter: adapter, Wide: wide);
             }
             return ProjectCallback(source, physical, context, position == signature.Parameters.Count)
-                ?? (project(source, physical) is { } nominal ? new SurfaceSlot(nominal) : null);
+                ?? (project(source, SignatureValueTypes.Of(physical)) is { } nominal ? new SurfaceSlot(nominal) : null);
         }
         var slots = original.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         var projected = signature.Parameters.Select((s, i) => Slot(s, slots[i], i)).ToArray();

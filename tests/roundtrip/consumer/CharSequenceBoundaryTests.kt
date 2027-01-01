@@ -43,7 +43,7 @@ class CharSequenceBoundaryTests {
         val target: Appendable = object : Appendable {
             override fun append(value: Char) = builder
             override fun append(value: CharSequence?) = builder
-            override fun append(value: CharSequence?, startIndex: Int, endIndex: Int) = builder
+            override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): Appendable = builder
         }
         check(appendText(target, "text") === builder)
         val append: (Char) -> Appendable = target::append

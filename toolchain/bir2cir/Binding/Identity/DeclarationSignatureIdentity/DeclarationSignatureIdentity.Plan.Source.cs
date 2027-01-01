@@ -36,7 +36,12 @@ static partial class DeclarationSignatureIdentity
                 var generated = method.Generated.OrDefault();
                 rows.Add(new(owner, id == null ? method.Name.OrDefault() : names.PreferredNames[id],
                     id, names.Authored(method) && !alias && !method.HasNativeOverrideSlot
-                        && !method.RequiresClrOverride.OrDefault(), generated && method.GeneratedNameCanMove && id != null && !method.ExplicitClrName.HasValue,
+                        && !method.ObjectOverride.OrDefault() && !method.PendingOverrideNativeKey.HasValue
+                        && !HasSelectedClassSlot(method) && !method.RequiresClrOverride.OrDefault()
+                        // An implicit class override inherits its signature even
+                        // when the selected base declaration needs no modifier.
+                        && method.LocalMethodDefinition?.ImplicitDispatchSlots?.Any(slot => !slot.IsInterface) != true,
+                    generated && method.GeneratedNameCanMove && id != null && !method.ExplicitClrName.HasValue,
                     method.TypeParams.OrEmpty().Length,
                     method.Ret.OrDefault(), ReadParameters(method.Params.OrEmpty()), method.SignatureOverrideDeclarations.OrEmpty(),
                     method.ConstructedOverrideOwners, names.Private(method)));
@@ -90,7 +95,7 @@ static partial class DeclarationSignatureIdentity
         // overload must never be needed to trigger its discriminator.
         foreach (var method in methods)
         {
-            if (!method.Eligible || method.Private || method.Overrides.Length != 0) continue;
+            if (!method.Eligible || method.Private) continue;
             if (!method.Parameters.Any(p => NeedsNominal(p.Source, p.Type) || p.Bounds.Length != 0)) continue;
             result[method.Identity] = Project(method.Parameters, nominal: false, intrinsic: true);
         }
@@ -150,6 +155,10 @@ static partial class DeclarationSignatureIdentity
                     selectedMethod = referenced.RequireReference();
                 }
                 else continue;
+                // Adding an interface must not replace an already callable
+                // MethodDef. Its selected slot is implemented separately.
+                if (selectedMethod?.DeclaringType?.IsInterface
+                    ?? definitions[selectedOwnerName].Kind == "interface") continue;
                 var owners = SupertypeGraph.SelectedOverrideOwners(definitions[method.Owner], definitions, refs, method.Constructions,
                     target, selectedOwnerName, selectedMethod);
                 var closed = owners.Select(owner => signature.Select(type => SupertypeGraph.SubstOwnerTvs(type, owner.Args ?? [])).ToArray())
@@ -170,9 +179,12 @@ static partial class DeclarationSignatureIdentity
         (TypeNode.Oblivious oblivious, _) => NeedsNominal(oblivious.Of, physical),
         (TypeNode.Array array, TypeNode.Array vector) => NeedsNominal(array.Elem, vector.Elem),
         (TypeNode.ByRef byRef, TypeNode.ByRef location) => NeedsNominal(byRef.Of, location.Of),
+        // Object is also the erasure of other source classifiers. Give
+        // its own declarations the same weight in CLR overload resolution.
+        // Classify logical text at the common ABI boundary: it still has
+        // a nominal view in the reference image but ships as object.
         (TypeNode.Fqn or TypeNode.Fn, TypeNode.Fqn)
-            when FBoundStarProjectionErasure.IsObjectish(physical) =>
-            !FBoundStarProjectionErasure.IsObjectish(source),
+            when LogicalText.IsLogical(physical) || FBoundStarProjectionErasure.IsObjectish(physical) => true,
         (TypeNode.Fqn { Args: { } args }, TypeNode.Fqn { Args: { } target }) =>
             args.Length == target.Length && args.Zip(target, NeedsNominal).Any(value => value),
         (TypeNode.Fqn { Args: { Length: > 0 } }, TypeNode.Fqn { Args: null }) => true,

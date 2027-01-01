@@ -16,7 +16,8 @@ static partial class DeclarationSignatureIdentity
             if (parameters.Length != selected.Length)
                 throw new InvalidOperationException("Generic signature allocation changed parameter arity");
             for (var index = 0; index < parameters.Length; index++)
-                parameters[index].Type = BirGraphValue.CopyType(WithIdentityModifiers(selected[index], parameters[index].Type.OrDefault()));
+                parameters[index].Type = BirGraphValue.CopyType(WithIdentityModifiers(selected[index],
+                    parameters[index].Type.OrDefault(), parameters[index].FunctionSignatureType.OrDefault()));
         }
         void Walk(BirGraphValue node)
         {
@@ -31,7 +32,8 @@ static partial class DeclarationSignatureIdentity
                 for (var index = 0; index < targetTypes.Length; index++)
                 {
                     var parameter = accessor.Params.Value[index + offset];
-                    parameter.Type = BirGraphValue.CopyType(WithIdentityModifiers(targetTypes[index], parameter.Type.OrDefault()));
+                    parameter.Type = BirGraphValue.CopyType(WithIdentityModifiers(targetTypes[index],
+                        parameter.Type.OrDefault(), parameter.FunctionSignatureType.OrDefault()));
                 }
             }
             if (node is BirFunctionDeclaration method)

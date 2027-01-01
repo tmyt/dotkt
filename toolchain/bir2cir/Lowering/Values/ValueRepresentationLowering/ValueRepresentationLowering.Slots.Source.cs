@@ -151,7 +151,7 @@ sealed partial class ValueRepresentationLowering
                         && existing.Method.IsVirtual && !existing.Method.IsFinal && existing.Method.Name == name
                         && ClrMemberResolution.IsPublicOrProtected(existing.Method),
                     DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(sourceId, "value-slot:" + cls.Name),
-                    Abstract = abstractSlot, Vis = "protected", Generated = true,
+                    Abstract = abstractSlot, Vis = "protected", Generated = true, PhysicalSlotBridge = true,
                     Params = inputs,
                     Ret = TypeFact(declaration.Return),
                     Body = abstractSlot || hasSelectedBody ? Array.Empty<IBirStatement>()

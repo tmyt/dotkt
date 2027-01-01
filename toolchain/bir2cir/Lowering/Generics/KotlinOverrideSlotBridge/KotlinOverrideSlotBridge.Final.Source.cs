@@ -463,16 +463,18 @@ static partial class KotlinOverrideSlotBridge
             if (!needsSignature && definition.Kind == "class" && selectedBody == null && implementation.Source is { } body)
             {
                 var native = IsNativeSlotOwner(slot.DescriptorSpec, defs, refs);
+                // Name/signature reuse can cease after allocation. Keep the
+                // actual local MethodDef even for an inherited interface slot
+                // or a Kotlin alias emitted only in the reference image.
                 var implicitDispatch = !needsProperty && !needsInterface && !needsBase
-                    && (slot.ReferenceMethod != null || !slot.IsInterface && slot.SelectedLocal != null);
+                    && (slot.ReferenceMethod != null || slot.SelectedLocal != null);
                 if (native || implicitDispatch)
                 {
                     var descriptor = Descriptor();
                     descriptor.RewriteOwnTypeFieldsInPlace((_, _, type) => context.Physical(type));
                     if (native) DeclarationSignatureIdentity.RecordSelectedPhysicalSlot(body, descriptor, slot.IsInterface);
                     // Signature allocation uses the source ID before publication.
-                    // Dispatch needs the same slot on the surviving MethodDef,
-                    // and also records reuse of selected Kotlin class slots.
+                    // Dispatch needs the same slot on the surviving MethodDef.
                     if (implicitDispatch)
                         (RuntimeMethodDefinitions.IdentityOf(body).ImplicitDispatchSlots ??= []).Add((descriptor, slot.IsInterface));
                 }
