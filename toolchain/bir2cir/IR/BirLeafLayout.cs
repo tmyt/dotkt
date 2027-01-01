@@ -1,42 +1,56 @@
 global using FileBirMessagePack = DotKt.Bir.Lowering.BirGraphMessagePack<DotKt.Bir.Lowering.FileBirLeafLayout>;
 global using EmbeddedBirMessagePack = DotKt.Bir.Lowering.BirGraphMessagePack<DotKt.Bir.Lowering.EmbeddedBirLeafLayout>;
 using System.Text.Json;
+using DotKt.Toolchain;
 using MessagePack;
 
 namespace DotKt.Bir.Lowering;
 
 // In a published executable, a producer-local definition uses its metadata
-// token and a selected private stdlib definition uses its portable key.
-// Foreign definitions, literals and splice-local declarations are unchanged.
+// token, a foreign one a MemberRef and a private stdlib one a portable key.
+// Literals and splice-local declarations are unchanged.
 internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayout
 {
     internal static readonly BirGraphMessagePack<TLayout> Plain = new();
     readonly Guid? _module;
-    readonly DefinitionOperands? _operands;
-    readonly IReadOnlyDictionary<string, string>? _definitions;
-    readonly StdlibDefinitionScope _stdlibDefinitions;
+    readonly DefinitionOperands _operands;
+    readonly IReadOnlyDictionary<string, string> _definitions;
+    readonly DefinitionImports _imports;
+    readonly DefinitionPublication _publication;
 
-    internal BirGraphMessagePack(Guid? module = null, StdlibDefinitionScope stdlibDefinitions = null) =>
-        (_module, _stdlibDefinitions) = (module, stdlibDefinitions);
-    internal BirGraphMessagePack(IReadOnlyDictionary<string, string> definitions, StdlibDefinitionScope stdlibDefinitions)
+    internal BirGraphMessagePack(Guid? module = null, DefinitionImports imports = null) =>
+        (_module, _imports) = (module, imports);
+    internal BirGraphMessagePack(IReadOnlyDictionary<string, string> definitions, DefinitionPublication publication)
     {
         _definitions = definitions;
-        _operands = StdlibDefinitionScope.PublicationOperands(definitions, stdlibDefinitions);
-        _stdlibDefinitions = stdlibDefinitions;
+        _operands = DefinitionPublication.PublicationOperands(definitions, publication);
+        _publication = publication;
     }
 
     string ReadDefinition(ref MessagePackReader reader) =>
-        StdlibDefinitionScope.Resolve(DefinitionOperands.ReadSelected(ref reader, _module), _stdlibDefinitions);
+        DefinitionImports.Resolve(DefinitionOperands.ReadSelected(ref reader, _module), _imports);
 
     void WriteDefinition(ref MessagePackWriter writer, string id) =>
         DefinitionOperands.WriteSelected(ref writer, new(id), _operands);
+
+    string ReadNativeKey(ref MessagePackReader reader) =>
+        reader.NextMessagePackType == MessagePackType.Binary
+            ? _imports.Members.NativeKey(ReadDefinition(ref reader))
+            : IrMessagePack.ReadString(ref reader);
+
+    void WriteNativeKey(ref MessagePackWriter writer, string key)
+    {
+        if (_operands != null && RawSignatureTypeProvider<object>.IsDefinitionReference(key))
+            WriteDefinition(ref writer, RawSignatureTypeProvider<object>.SelectedDefinition(key));
+        else IrMessagePack.WriteString(ref writer, key);
+    }
 
     internal void Publish(BirOpaqueBytes bytes, BirGraphValue body)
     {
         // A saved inline body can itself own parameters with opaque defaults.
         body.Visit(node => {
             if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
-                new EmbeddedBirMessagePack(_definitions!, _stdlibDefinitions).Publish((BirOpaqueBytes)attribute.Args.Value[2],
+                new EmbeddedBirMessagePack(_definitions!, _publication).Publish((BirOpaqueBytes)attribute.Args.Value[2],
                     (BirGraphValue)DefaultBirCarrier.Decode(attribute));
         });
         var writer = new MessagePackWriter(_operands!.Output);

@@ -449,6 +449,7 @@ sealed partial class Emitter
                 }
         T("save: writing PE");
         Save(ab, entry, localAssemblyAttrs, files.SelectMany(file => file.LinkedResources.OrEmpty()).ToArray(),
+            files.SelectMany(file => file.DefinitionReferences.OrEmpty()),
             implementationDefinitions, mergedFrom, debug);
         T("save: done");
     }
@@ -891,7 +892,8 @@ sealed partial class Emitter
     }
 
     void Save(PersistedAssemblyBuilder ab, MethodBuilder entry, IReadOnlyList<EncodedAttribute> localAssemblyAttrs,
-        CirLinkedResource[] linked, Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions,
+        CirLinkedResource[] linked, IEnumerable<CirDefinitionReference> references,
+        Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions,
         Dictionary<CirFileDeclaration, List<CirFileDeclaration>> mergedFrom, IlEmitOptions debug)
     {
         // How much of what these documents carry this build put through the parity check. A measurement, not
@@ -900,6 +902,7 @@ sealed partial class Emitter
         WriteExactMethodImpls(metadata);
         var rows = linked.Length != 0 || _linkedAttributes.Count != 0
             ? EmittedRows().ToDictionary(row => row.Key, row => row.Token, StringComparer.Ordinal) : null;
+        if (rows != null) WriteLinkedDefinitionReferences(metadata, references, rows);
         WriteLinkedAttributes(metadata, rows);
         foreach (var attribute in localAssemblyAttrs)
             metadata.AddCustomAttribute(MetadataTokens.EntityHandle(0x20000001),

@@ -203,8 +203,13 @@ graph; the compiler host's installed runtime does not choose a target ABI.
 
 Keep the FIR-to-CLR links **inside the image**. Do not restore a global
 KotlinDeclarationIdentity attribute, an ID on every parameter, or a second
-Kotlin declaration for a CLR projection. The current [operand writer](../toolchain/bir-common/DeclarationIdentityMetadata.cs)
-can persist foreign MVIDs; a row belongs to an image, not a library version.
+Kotlin declaration for a CLR projection. A row belongs to an image, not a
+library version. The [operand writer](../toolchain/bir-common/DeclarationIdentityMetadata.cs)
+and [publication plan](../toolchain/bir2cir/Metadata/PublishedDefinitions.cs)
+use the publishing image's MemberRefs for selected external methods,
+constructors and fields in executable payloads and inherited lineage.
+Only the [importing graph](../toolchain/bir2cir/Metadata/PublishedMemberResolver.cs)
+maps those operands to its own selected definition rows.
 Use this closed reference vocabulary at publication:
 
 | Reference | Written by the producer | Bound by the consumer |

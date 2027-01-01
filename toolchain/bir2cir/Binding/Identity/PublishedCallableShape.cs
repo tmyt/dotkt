@@ -50,7 +50,8 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
     }
 
     internal string LinkageStem => Kind switch {
-        CallableKind.Getter => "get_" + Name, CallableKind.Setter => "set_" + Name,
+        CallableKind.Getter => KotlinPropertyAccessors.PhysicalName(Name, "get"),
+        CallableKind.Setter => KotlinPropertyAccessors.PhysicalName(Name, "set"),
         CallableKind.FieldRead => Name + "$field$get", CallableKind.FieldWrite => Name + "$field$set",
         _ => Name,
     };

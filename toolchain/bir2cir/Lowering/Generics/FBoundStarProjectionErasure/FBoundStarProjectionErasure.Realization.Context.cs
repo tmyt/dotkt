@@ -66,6 +66,9 @@ static partial class FBoundStarProjectionErasure
 
     internal sealed record InheritedBaseSlot(string DeclaringOwner, BirFunctionDeclaration Source, BirFunctionDeclaration Emitted);
 
+    internal sealed record PrivateAccessSlot(string Carrier, TypeNode.Fqn AccessOwner, string SourceId,
+        MethodDefinitionIdentity SourceDefinition);
+
     internal sealed class SourceCarrierDeclarations
     {
         internal Dictionary<string, (string Owner, string Member, TypeNode[] Parameters)> ConstructedDispatch { get; } = new(StringComparer.Ordinal);
@@ -76,6 +79,7 @@ static partial class FBoundStarProjectionErasure
         readonly Dictionary<(Owner Carrier, string Declaration), InheritedBaseSlot> inherited = new();
         internal Dictionary<string, string> PhysicalDeclarationSources { get; } = new(StringComparer.Ordinal);
         internal Dictionary<MethodDefinitionIdentity, ReferenceMetadataIndex.MetadataMethodSlot[]> NativeAccessorSlots { get; } = new();
+        internal Dictionary<MethodDefinitionIdentity, PrivateAccessSlot> PrivateAccessSlots { get; } = new();
 
         internal IReadOnlyDictionary<DeclarationBinding, SourceSlot> Slots(Owner owner) =>
             MutableSlots(owner);

@@ -159,6 +159,7 @@ public static partial class IlEmit
                     Properties = Append(first.Properties, file.Properties), Types = [.. first.Types, .. file.Types],
                     AssemblyAttrs = Append(first.AssemblyAttrs, file.AssemblyAttrs),
                     LinkedResources = Append(first.LinkedResources, file.LinkedResources),
+                    DefinitionReferences = Append(first.DefinitionReferences, file.DefinitionReferences),
                     Attrs = Append(first.Attrs, file.Attrs),
                 };
                 // Members keep their object identity; only the facade container is replaced.
