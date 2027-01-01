@@ -434,8 +434,11 @@ static partial class KotlinOverrideSlotBridge
             if (!slot.IsInterface)
             {
                 string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)));
+                // This groups candidates for the selected override-lineage proof, not
+                // MethodImpl signatures. A local override can still be waiting for
+                // the modifiers already present on its imported base declaration.
                 var shape = slot.DescriptorMember + "`" + implementation.Arity + "("
-                    + string.Join(",",(slot.Signature ?? slot.Parameters).Select(Key)) + ")->" + Key(slot.Return)
+                    + string.Join(",",slot.Parameters.Select(Key)) + ")->" + Key(slot.Return)
                     + MethodTypeParameterShapeKey(typeParameters,ownArguments,
                         type => BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)))
                     + (slot.UnitValueReturn ? "[value-return]" : "");
