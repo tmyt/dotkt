@@ -10,8 +10,19 @@ namespace DotKt.Bir;
 
 public static class TypeNodeMessagePack
 {
+    readonly struct Internal { }
+    internal readonly struct Published { }
+    public static TypeNode Read(ref MessagePackReader reader) => TypeWire<Internal>.Read(ref reader);
+    public static void Write(ref MessagePackWriter writer, TypeNode value) => TypeWire<Internal>.Write(ref writer, value, 0);
+    public static void Write(ref MessagePackWriter writer, TypeNode value, int depth) => TypeWire<Internal>.Write(ref writer, value, depth);
+    public static TypeNode ReadBody(ref MessagePackReader reader) => TypeWire<Published>.Read(ref reader);
+    public static void WriteBody(ref MessagePackWriter writer, TypeNode value, int depth) => TypeWire<Published>.Write(ref writer, value, depth);
+}
+
+internal static class TypeWire<TLayout>
+{
+    static bool PublishedBody => typeof(TLayout) == typeof(TypeNodeMessagePack.Published);
     public static TypeNode Read(ref MessagePackReader reader) => Read_type(ref reader);
-    public static void Write(ref MessagePackWriter writer, TypeNode value) => Write_type(ref writer, value, 0);
     public static void Write(ref MessagePackWriter writer, TypeNode value, int depth) => Write_type(ref writer, value, depth);
 
     private static TypeNode Read_type(ref MessagePackReader reader) =>
@@ -26,9 +37,9 @@ public static class TypeNodeMessagePack
             "oblivious" => Read_tOblivious(ref reader),
             "array" => Read_tArray(ref reader),
             "byRef" => Read_tByRef(ref reader),
-            "ptr" => Read_tPtr(ref reader),
-            "fnPtr" => Read_tFnPtr(ref reader),
-            "mod" => Read_tMod(ref reader),
+            "ptr" when !PublishedBody => Read_tPtr(ref reader),
+            "fnPtr" when !PublishedBody => Read_tFnPtr(ref reader),
+            "mod" when !PublishedBody => Read_tMod(ref reader),
             _ => throw new FormatException(),
         };
 
@@ -45,10 +56,10 @@ public static class TypeNodeMessagePack
             case TypeNode.Oblivious value: Write_tOblivious(ref writer, value, depth); break;
             case TypeNode.Array value: Write_tArray(ref writer, value, depth); break;
             case TypeNode.ByRef value: Write_tByRef(ref writer, value, depth); break;
-            case TypeNode.Ptr value: Write_tPtr(ref writer, value, depth); break;
-            case TypeNode.FnPtr value: Write_tFnPtr(ref writer, value, depth); break;
-            case TypeNode.Mod value: Write_tMod(ref writer, value, depth); break;
-            default: throw new FormatException();
+            case TypeNode.Ptr value when !PublishedBody: Write_tPtr(ref writer, value, depth); break;
+            case TypeNode.FnPtr value when !PublishedBody: Write_tFnPtr(ref writer, value, depth); break;
+            case TypeNode.Mod value when !PublishedBody: Write_tMod(ref writer, value, depth); break;
+            default: throw new FormatException($"Unsupported type in executable payload: {node.GetType().Name}");
         }
     }
 
@@ -95,7 +106,7 @@ public static class TypeNodeMessagePack
                     Seen(ref seen, 64UL);
                     field_producerRelative = Read_value18(ref reader);
                     break;
-                case "localDefinition":
+                case "localDefinition" when !PublishedBody:
                     Seen(ref seen, 128UL);
                     field_localDefinition = Read_value19(ref reader);
                     break;
@@ -111,6 +122,7 @@ public static class TypeNodeMessagePack
     private static void Write_tFqn(ref MessagePackWriter writer, TypeNode.Fqn node, int depth)
     {
         CheckDepth(depth);
+        if (PublishedBody && (node.LocalDefinition) is not null) throw new InvalidOperationException("Not a KotlinBody V1 type field: tFqn.localDefinition");
         writer.WriteMapHeader(2 + ((node.Args) is null ? 0 : 1) + ((node.Classifier) is null ? 0 : 1) + ((node.Assembly) is null ? 0 : 1) + ((node.KotlinAssembly) is null ? 0 : 1) + ((node.ProducerRelative) is null ? 0 : 1) + ((node.LocalDefinition) is null ? 0 : 1));
         writer.Write("t");
         writer.Write("fqn");
@@ -316,7 +328,7 @@ public static class TypeNodeMessagePack
                     Seen(ref seen, 64UL);
                     field_ctx = Read_value27(ref reader);
                     break;
-                case "clr":
+                case "clr" when !PublishedBody:
                     Seen(ref seen, 128UL);
                     field_clr = Read_value28(ref reader);
                     break;
@@ -332,6 +344,7 @@ public static class TypeNodeMessagePack
     private static void Write_tFn(ref MessagePackWriter writer, TypeNode.Fn node, int depth)
     {
         CheckDepth(depth);
+        if (PublishedBody && (node.Clr) is not null) throw new InvalidOperationException("Not a KotlinBody V1 type field: tFn.clr");
         writer.WriteMapHeader(4 + ((node.Recv) is null ? 0 : 1) + ((node.Reflective) is null ? 0 : 1) + ((node.Ctx) is { Length: > 0 } ? 1 : 0) + ((node.Clr) is null ? 0 : 1));
         writer.Write("t");
         writer.Write("fn");
@@ -455,15 +468,15 @@ public static class TypeNodeMessagePack
                     Seen(ref seen, 2UL);
                     field_elem = Read_type(ref reader);
                     break;
-                case "rank":
+                case "rank" when !PublishedBody:
                     Seen(ref seen, 4UL);
                     field_rank = Read_value29(ref reader);
                     break;
-                case "sizes":
+                case "sizes" when !PublishedBody:
                     Seen(ref seen, 8UL);
                     field_sizes = Read_value30(ref reader);
                     break;
-                case "lowerBounds":
+                case "lowerBounds" when !PublishedBody:
                     Seen(ref seen, 16UL);
                     field_lowerBounds = Read_value31(ref reader);
                     break;
@@ -480,6 +493,9 @@ public static class TypeNodeMessagePack
     {
         CheckDepth(depth);
         TypeNode.ValidateArrayWire(node);
+        if (PublishedBody && (node.SzArray ? (int?)null : node.Rank) is not null) throw new InvalidOperationException("Not a KotlinBody V1 type field: tArray.rank");
+        if (PublishedBody && (node.Sizes) is not null) throw new InvalidOperationException("Not a KotlinBody V1 type field: tArray.sizes");
+        if (PublishedBody && (node.LowerBounds) is not null) throw new InvalidOperationException("Not a KotlinBody V1 type field: tArray.lowerBounds");
         writer.WriteMapHeader(2 + ((node.SzArray ? (int?)null : node.Rank) is null ? 0 : 1) + ((node.Sizes) is null ? 0 : 1) + ((node.LowerBounds) is null ? 0 : 1));
         writer.Write("t");
         writer.Write("array");

@@ -2,7 +2,8 @@
 import json
 
 
-def generate(definitions, model_type, non_null_field, allows_null, *, type_only=False):
+def generate(definitions, model_type, non_null_field, allows_null, *, body_types=None):
+    type_only = body_types is not None
     types = {item["$ref"].split("/")[-1] for item in definitions["type"]["oneOf"]}
     attributes = {item["$ref"].split("/")[-1] for item in definitions["cirAttributeArgument"]["oneOf"]}
     pending = []
@@ -13,8 +14,15 @@ def generate(definitions, model_type, non_null_field, allows_null, *, type_only=
              "public static class TypeNodeMessagePack" if type_only else "public static class CirMessagePack", "{"]
     if type_only:
         lines.extend([
+             "    readonly struct Internal { }", "    internal readonly struct Published { }",
+             "    public static TypeNode Read(ref MessagePackReader reader) => TypeWire<Internal>.Read(ref reader);",
+             "    public static void Write(ref MessagePackWriter writer, TypeNode value) => TypeWire<Internal>.Write(ref writer, value, 0);",
+             "    public static void Write(ref MessagePackWriter writer, TypeNode value, int depth) => TypeWire<Internal>.Write(ref writer, value, depth);",
+             "    public static TypeNode ReadBody(ref MessagePackReader reader) => TypeWire<Published>.Read(ref reader);",
+             "    public static void WriteBody(ref MessagePackWriter writer, TypeNode value, int depth) => TypeWire<Published>.Write(ref writer, value, depth);",
+             "}", "", "internal static class TypeWire<TLayout>", "{",
+             "    static bool PublishedBody => typeof(TLayout) == typeof(TypeNodeMessagePack.Published);",
              "    public static TypeNode Read(ref MessagePackReader reader) => Read_type(ref reader);",
-             "    public static void Write(ref MessagePackWriter writer, TypeNode value) => Write_type(ref writer, value, 0);",
              "    public static void Write(ref MessagePackWriter writer, TypeNode value, int depth) => Write_type(ref writer, value, depth);", ""])
     else:
         lines.extend([
@@ -119,7 +127,8 @@ def generate(definitions, model_type, non_null_field, allows_null, *, type_only=
             bit = 1 << index
             if k in required:
                 mask |= bit
-            lines.extend([f"                case {json.dumps(k)}:", f"                    Seen(ref seen, {bit}UL);"])
+            guard = " when !PublishedBody" if type_only and key in body_types and k not in body_types[key] else ""
+            lines.extend([f"                case {json.dumps(k)}{guard}:", f"                    Seen(ref seen, {bit}UL);"])
             if k == discriminator:
                 lines.append(f"                    if (IrMessagePack.ReadString(ref reader) != {json.dumps(field['const'])}) throw new FormatException();")
             else:
@@ -157,6 +166,8 @@ def generate(definitions, model_type, non_null_field, allows_null, *, type_only=
         values = {}
         for k, field in fields:
             values[k] = field.get("x-dotkt-csharp-wire-value", f"node.{prop(k, field)}")
+            if type_only and key in body_types and k not in body_types[key]:
+                lines.append(f'        if (PublishedBody && ({values[k]}) is not null) throw new InvalidOperationException("Not a KotlinBody V1 type field: {key}.{k}");')
         count = str(len(required))
         for k, field in fields:
             if k not in required:
@@ -215,14 +226,20 @@ def generate(definitions, model_type, non_null_field, allows_null, *, type_only=
             for variant in variants:
                 target = register({"$ref": "#/$defs/" + variant})
                 value = definitions[variant]["properties"][tag]["const"]
-                lines.append(f"            {json.dumps(value)} => Read_{target}(ref reader),")
+                guard = " when !PublishedBody" if type_only and variant not in body_types else ""
+                lines.append(f"            {json.dumps(value)}{guard} => Read_{target}(ref reader),")
             lines.extend(["            _ => throw new FormatException(),", "        };", "",
                           f"    private static void Write_{name}(ref MessagePackWriter writer, {value_type} node, int depth)",
                           "    {", "        switch (node)", "        {"])
             for variant in variants:
                 target = register({"$ref": "#/$defs/" + variant})
-                lines.append(f"            case {definition_type(variant)} value: Write_{target}(ref writer, value, depth); break;")
-            lines.extend(["            default: throw new FormatException();", "        }", "    }", ""])
+                guard = " when !PublishedBody" if type_only and variant not in body_types else ""
+                lines.append(f"            case {definition_type(variant)} value{guard}: Write_{target}(ref writer, value, depth); break;")
+            if type_only:
+                lines.append('            default: throw new FormatException($"Unsupported type in executable payload: {node.GetType().Name}");')
+            else:
+                lines.append("            default: throw new FormatException();")
+            lines.extend(["        }", "    }", ""])
             continue
         if enumeration := enum_model(shape):
             pairs = [(item, item[0].upper() + item[1:]) for item in shape["enum"]]

@@ -1,8 +1,9 @@
 # BIR/CIR specification
 
-> This specification defines the BIR/CIR serialization contract for all producers and consumers,
-> including executable BIR carried across modules by `KotlinBody`.
-> This is a same-toolchain internal ABI, not a compatibility promise across compiler versions.
+> BIR and CIR files are same-toolchain internal transports. The executable subset
+> published in DLLs has its own [KotlinBody V1 contract](kotlin-body-v1.json);
+> see [carrier envelopes](#carrier-envelopes). The two contracts share semantics,
+> not a version number or a promise to preserve an entire compiler graph.
 > Keep it uniform, self-describing and codec-agnostic. **Types are nodes, not compound string tokens.**
 
 ## 0. Envelope & versioning
@@ -392,16 +393,43 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   The canonical stdlib's unscoped scalar and array vocabulary remains unscoped, as it is in BIR.
   A projected method plan's facet bounds are physical constraints: there an application module marks
   every TypeDef it emits, synthesized star-projection carriers included, with the same flag.
-- For an inline method, the decoded `[KotlinBody]` content is
-  `{fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`.
-  `body` is the executable body. Its schema follows the assembly profile.
-  `lifted` is the transitive closure of executable-body lifts (`payloadLift:true`) reached by selected,
+- Public inline and default bodies use the closed [KotlinBody V1](kotlin-body-v1.json)
+  vocabulary. The compiler captures selected operations after module-wide representation
+  and default preparation, before per-file expansion. It publishes that snapshot after
+  binding classifier scopes and definition operands to the output image. An importer
+  binds these operands to its selected references and materializes a fresh occurrence;
+  it does not replay the producer's lowering or inspect IL. File transport, in-memory
+  spools and private stdlib constructor adapters do not define the published vocabulary.
+- An inline envelope identifies its declaration and owner, receiver and type frame,
+  formals, result, ordered body and lifts. The assembly profile selects the schema;
+  the envelope carries no separate version. Formals bind by lexical identity and carry their source type;
+  `parameterStorage` and `dispatchType` distinguish producer-relative storage from that
+  source signature. An omitted argument refers to its original source index and expression
+  (`defaultBir`), not another encoded attribute. A top-level parameter's default still
+  uses its own attribute index. An inline body and its defaults retain evaluation order,
+  shared captures, control targets and non-local returns; local identities are scoped to
+  their owning graph. Evaluation-plan bindings and their reads use graph-relative
+  decimal ordinals on the wire, not the producer's allocation counter. Lift membership
+  is explicit; the producer's eligibility flag and closure placement are not published.
+  Retain the pre-erasure types, bounds and representation frame needed to instantiate
+  a generated declaration. In particular a generic application does not replace a suspend
+  lambda's declaration frame. Array reads and writes may carry an explicit element
+  type. In particular, passing an indexed location by reference preserves the
+  producer's selected storage type, not just the type of a value read from it.
+  `lifted` is the transitive closure of executable-body lifts reached by selected,
   producer-local delegate or static call edges from `body`. Every entry carries its declaration ID,
   `generated:true`, `static:true`, `params`, `ret`, and `body`. A separately owned compiler-generated
   assembly method is not an executable-body lift, regardless of visibility or spelling.
   At a cross-module splice, bir2cir re-hoists the complete `lifted` set into the consuming file class under
   fresh names and rewrites the delegate edges before normal lowering. Same-module splices use the original
   declarations. Carried edges keep their selected ID, method name and owner in step when relocated.
+  The schema names wire operations and field roles, not CLR opcodes. `definition` and
+  `native-key` bind selected operands; `birLocalBinding` is an occurrence-relative ordinal.
+  `type`, `frozen-type` and declaration type leaves carry structured types, including
+  nullability-oblivious signatures from native declarations. Literal leaves retain
+  UTF-16 code units and floating-point bits. The generator checks the shared layouts
+  against the published vocabulary; a changed internal representation needs an adapter,
+  not regeneration of V1 from the new compiler graph.
 
 ## 1. Type — the universal type representation (FULL structured, no exceptions)
 
@@ -1475,7 +1503,8 @@ pass's terminal chokepoint with no way back to the producer that emitted it.
 
 **Id namespaces.** kotc mints `dotkt$bN`; bir2cir mints `cir$bN`, both from their own counters, and `$` is not
 writable in a plain Kotlin identifier, so neither can alias a user name or the other's. An id is unique only within
-its PRODUCER, which matters at the two points where a plan is CLONED into another document — an inline
+its producer. Publication rebinds these keys and their uses in lexical scope to
+payload-local ordinals. This matters at the two points where a plan is CLONED into another document — an inline
 `[KotlinBody]` body spliced at a call site, a `@KotlinBody` carrier materialised into a reserved binding. Both
 re-mint the ids they carry (`CallEvalLowering.FreshenPlanIds`), so a plan spliced twice into one frame, or a
 consumer's own `bindRef` substituted into a producer's carrier, cannot collide. If an evaluation needs a temporary,

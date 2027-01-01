@@ -330,9 +330,10 @@ fixed by making the final emitter search harder.
    from non-public annotations. A supported plugin extension indexing producer
    tables needs those tables or a translation of its indices, not a blind
    byte copy into freshly numbered tables.
-4. Separate `KotlinBody` from the generated internal graph codec. Seed V1
-   from the reachable publication subset; generate an explicit closed wire
-   schema and adapters, not a second full compiler or an archived old SDK.
+4. [KotlinBody V1](kotlin-body-v1.json) is the published wire contract,
+   not a snapshot refreshed by the internal IR generator. Generate its
+   [adapters](../scripts/kotlin_body_v1.py) alongside the internal codec.
+   See the [publication boundary](bir-cir-spec.md#carrier-envelopes).
    Specify the exact admission phase, operand order and evaluation, captures,
    generic binders, control targets, non-local returns, reified operations,
    default arguments, transitive lifts and call targets. Exclude caches,
