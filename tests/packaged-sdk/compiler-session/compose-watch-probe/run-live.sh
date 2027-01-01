@@ -47,7 +47,7 @@ cd "$out"
 app="$fixture/ComposeWatchProbe.ktproj"
 panel="$fixture/Panel.kt"
 tools="$NUGET_PACKAGES/dotkt.toolchain/$version/tools"
-opts=("-p:DotKtVersion=$version" "-p:DotKtComposeRuntimeVersion=$runtime")
+opts=("-p:DotKtComposeRuntimeVersion=$runtime")
 if [[ "${DOTKT_COMPOSE_CACHE_PROBE:-}" == 1 ]]; then
     cp -- "$here/cache/Panel.kt.in" "$panel"
 elif [[ "${DOTKT_COMPOSE_LAYOUT_PROBE:-}" == 1 ]]; then

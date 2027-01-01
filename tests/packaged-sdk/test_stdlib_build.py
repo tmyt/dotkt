@@ -237,7 +237,13 @@ class StdlibBuildTests(unittest.TestCase):
         major, minor, patch = map(int, kotlin.split("."))
         patch = (patch + 1) % 255  # A different version that can never equal the upstream placeholder.
         version = f"{major}.{minor}.{patch}"
-        props.write_text(text.replace(f"<DotKtKotlinVersion>{kotlin}<", f"<DotKtKotlinVersion>{version}<"))
+        release = re.search(r"<DotKtVersionPrefix>([^<]+)", text)[1]
+        series, _, revision = release.rpartition(".")
+        next_release = f"{series}.{int(revision) + 1}"
+        suffix = re.search(r"<DotKtVersionSuffix>([^<]*)", text)[1]
+        release_core = next_release + (f"-{suffix}" if suffix else "")
+        props.write_text(text.replace(f"<DotKtKotlinVersion>{kotlin}<", f"<DotKtKotlinVersion>{version}<")
+                              .replace(f"<DotKtVersionPrefix>{release}<", f"<DotKtVersionPrefix>{next_release}<"))
         self.trace.unlink()
         trace.unlink()
         result = self.run_bash("source scripts/lib.sh; need_fe_klib; need_stdlib_rt")
@@ -252,7 +258,13 @@ class StdlibBuildTests(unittest.TestCase):
         self.assertEqual(after["ref:ilemit"], after["rt:ilemit"])
         options = json.loads(Path(after["rt:ilemit"]).read_text())
         self.assertEqual(options["assemblyMetadata"], {"KotlinVersion": version})
-        self.assertIn("+kotlin-" + version, options["attributes"][2]["value"])
+        before_attributes = json.loads(Path(before["rt:ilemit"]).read_text())["attributes"]
+        self.assertEqual({a["type"]: a["value"] for a in before_attributes}["AssemblyVersion"], "0.10.0.0")
+        self.assertEqual({a["type"]: a["value"] for a in options["attributes"]}, {
+            "AssemblyVersion": "0.10.0.0",
+            "AssemblyFileVersion": f"{next_release}.0",
+            "AssemblyInformationalVersion": f"{release_core}+kotlin-{version}",
+        })
 
     def test_ordered_dictionary_source_matches_target_in_every_builder(self):
         base = "libraries/stdlib/clr/kotlin/collections/NativeMapCopies.kt"

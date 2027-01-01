@@ -216,6 +216,38 @@ class DeclarationIdentityTest {
     }
 
     @Test
+    fun callableKeysUseBinderPositionsRatherThanSourceNames() {
+        val container = owner("Box")
+        val outer = parameter(container, "T", 0)
+        container.typeParameters = listOf(outer)
+        fun key(name: String, useOwner: Boolean): String {
+            val fn = IrFactoryImpl.buildFun { this.name = Name.identifier("get"); returnType = outer.defaultType }
+                .apply { parent = container }
+            val inner = parameter(fn, name, 0)
+            fn.typeParameters = listOf(inner)
+            fn.addValueParameter("value", (if (useOwner) outer else inner).defaultType)
+            return BirEmitter().declarationId(fn)
+        }
+        // Independently encoded V1 vector: identitytest.Box<!0>.get<!!0>(!!0): !0.
+        assertEquals("dotkt-declaration-v1:e9025e7c9decc614261d1ec8976e63210ef2840a2e8b271af672e190166dbcbe", key("U", false))
+        assertEquals(key("U", false), key("Renamed", false))
+        assertNotEquals(key("T", false), key("T", true))
+
+        val array = owner("Array", fragment(FqName("kotlin")))
+        array.typeParameters = listOf(parameter(array, "E", 0))
+        fun overload(isVararg: Boolean): String {
+            val fn = IrFactoryImpl.buildFun { name = Name.identifier("choose"); returnType = outer.defaultType }
+                .apply { parent = container }
+            val item = parameter(fn, if (isVararg) "U" else "V", 0)
+            fn.typeParameters = listOf(item)
+            val slot = fn.addValueParameter("items", array.symbol.typeWith(item.defaultType))
+            if (isVararg) slot.varargElementType = item.defaultType
+            return BirEmitter().declarationId(fn)
+        }
+        assertNotEquals(overload(false), overload(true))
+    }
+
+    @Test
     fun selectedDeclarationsIgnoreAmbientGenericFramesAndRestoreCallerState() {
         val outer = owner("Outer")
         val t = parameter(outer, "T", 0)

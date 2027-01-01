@@ -802,7 +802,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             : throw new InvalidOperationException($"'{id}' is not a definition of the selected private stdlib");
 
     internal StdlibDefinitionKey OwnedStdlibDefinitionKey(HandleKind kind, string sourceDeclaration) =>
-        CompilesStdlib ? StdlibDefinitionKey.FromCompilerKey(kind, sourceDeclaration)
+        CompilesStdlib ? StdlibDefinitionKey.ForMember(kind, sourceDeclaration)
             : throw new InvalidOperationException("Only the stdlib producer owns its source definition keys");
 
     ReferenceMetadataIndex(List<ReferenceAssembly> assemblies, ManagedReferenceCatalog compileRefs, bool metadataBuild = false)

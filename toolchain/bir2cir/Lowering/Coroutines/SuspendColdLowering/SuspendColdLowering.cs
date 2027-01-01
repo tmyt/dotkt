@@ -64,15 +64,6 @@ static partial class SuspendColdLowering
 
     const string StartSuspendOwner = "kotlin.coroutines.clr.internal.ContinuationImplKt";
 
-    // Null-check blocks and smart-cast locals may retain the declared nullable surface. Nullability does not
-    // change the function-value ABI; receiver evaluation still performs the source null check before invocation.
-    static bool IsSuspendFunctionType(TypeNode type) => type switch
-    {
-        TypeNode.Fn { Suspend: true } => true,
-        TypeNode.Nullable nullable => IsSuspendFunctionType(nullable.Of),
-        TypeNode.Oblivious oblivious => IsSuspendFunctionType(oblivious.Of),
-        _ => false,
-    };
     internal static bool IsCoroutineContextRead(BirCallStatic call,
         Func<string, SourceModuleIndex.Declaration?> selectedStdlibDeclaration) =>
         IsSelectedCoroutineGetter(call, selectedStdlibDeclaration, "kotlin.coroutines.ContinuationKt", "coroutineContext");

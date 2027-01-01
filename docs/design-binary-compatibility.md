@@ -254,9 +254,10 @@ resolution rules, including references through derived types. A new member
 can intercept such a reference even if the old base declaration still exists.
 
 For generated names, stdlib and irreducible semantic-only keys specify a versioned
-canonical grammar, independent of the current [BIR-derived ID](../toolchain/kotc/src/main/kotlin/kotc/backend/BirEmitter.kt).
+canonical grammar, independent of BIR serialization. For source callables see
+[the positional V1 grammar](../toolchain/kotc/src/main/kotlin/kotc/backend/SourceCallableKey.kt).
 Use a scoped declaration path and kind, binder counts and positions, receiver
-kinds, ordered semantic argument and result types (including nullability,
+kinds, ordinary versus vararg parameters, ordered semantic argument and result types (including nullability,
 projections, function kind, context and byref roles), and any actual overload
 discriminator. Distinguish owner `!i` and method `!!i`. A synthetic key derives
 from its owning exported key + defined role + semantic slot, never traversal
@@ -334,6 +335,9 @@ fixed by making the final emitter search harder.
 5. Keep exact `.links` MVID checks. Keys for aliases/intrinsics and callable
    equality must survive rebuilding and reordering the stdlib. Keep compile-only
    selections in the private index even where the runtime has no row.
+   The [V1 member key](architecture.md#standard-library-artifacts) must not depend on
+   a compiler graph serializer. A lifted or generated role that escapes needs
+   a stable owner and role, not the producer's source coordinates.
    Never use a producer's private KLIB, link file or SDK cache as the solution.
 
 ## 3. Make the published shape independent of the implementation
@@ -843,10 +847,11 @@ signatures**. Examples, not an allowlist:
 
 Use the [.NET assembly version guidance](https://learn.microsoft.com/en-us/dotnet/standard/library-guidance/versioning)
 for stable identity; it does not solve a NuGet downgrade or a missing helper.
-At restore use an exact private Toolchain. For Stdlib separate build selection
-from published dependency constraints: keep the normal minimum, check the actual
-resolved build asset against the selected SDK tuple before use. Compare
-evaluated MPP and base SDK versions too. Keep explicit no-stdlib mode separate.
+The SDK pins its private Toolchain at restore. For Stdlib, the published
+dependency is a minimum. The SDK checks the separately evaluated MPP and
+base versions and [checks the selected assets](../toolchain/msbuild/ValidateSdkAssets.cs)
+against the loaded Toolchain version and the module identities in the shipped
+link file. Explicit no-stdlib mode skips the stdlib pair check only.
 Reject a mixed tuple with actionable version/target information, not a late
 missing row. Run checks per target even for multi-target projects and direct
 references, including compile and runtime winners that differ. No synthesis of
@@ -1077,6 +1082,26 @@ The SDK does not consume this artifact. CI must work without yesterday's JVM,
 compiler installation or overwritten developer cache. For the first release,
 verify that its own baseline is complete and usable. Thereafter a missing
 required stable baseline fails the release check, not the library import path.
+
+**Writer and pin lifecycle.** The packaged SDK compiler shard runs
+[the graph](../tests/packaged-sdk/abi-baseline/README.md) from the current
+pack, with [reviewed stable pins](../tests/packaged-sdk/abi-baselines.json).
+Release captures the actual tagged writer's output before publication. Only
+DotKt stable releases starting at 0.10.0 attach `DotKt-abi-<version>.zip`;
+the zip and the nupkgs are separate release assets. No NuGet indexing wait
+or previous toolchain is involved. The zip's `manifest.json` records
+the full writer version, source revision, .NET SDK, targets, configuration,
+package digests and graph file digests.
+
+After publication, record the version (without build metadata) and zip
+SHA-256 printed by the release job as a JSON key/value in a reviewed pin
+change. The initial map is empty until 0.10.0. Keep 0.10.0 permanently.
+Advance the cumulative pin only after verification, retaining the first
+writer of each new profile and any otherwise uncovered client obligations.
+Verify checks the downloaded archive against its pin before use. In CI, both
+Verify and release require the first stable writer and the most recent
+preceding stable tag after V1. A major or
+minor number change does not authorize deleting previous obligations.
 
 **Static check.** Use [.NET package validation](https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/package-validation/overview)
 for the managed API baseline and compatible assets of the shipped runtime and
