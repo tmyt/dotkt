@@ -36,6 +36,15 @@ cd hello
 dotnet run
 ```
 
+## Binary compatibility
+
+DotKt 0.10.0 stable establishes the first binary compatibility baseline.
+Rebuild Kotlin libraries and their consumers when moving from 0.9.x or a
+0.10.0 preview. A library built with a stable SDK can use a newer compatible
+`DotKt.Stdlib` without recompilation. See the
+[ABI support window](https://github.com/tmyt/dotkt/blob/main/docs/user/libraries.md#binary-compatibility)
+for how newer SDKs import existing DLLs.
+
 ## Provenance & licensing
 
 - Licensed under **Apache-2.0**. See the repository `LICENSE`.

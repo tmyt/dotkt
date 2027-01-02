@@ -8,18 +8,17 @@ compatibility guarantee. Rebuild the whole graph at that transition. Do not
 retain a signature, reader, runtime protocol, fallback or diagnostic to
 accommodate those artifacts, even where they happen to work today.
 
-After that transition an SDK upgrade alone must not require a rebuild of
-the user's dependency graph. In this document "old" means a supported
-stable output starting with 0.10.0. Before the first release it means
-the unchanged consumer in a controlled substitution experiment, **not**
-an earlier SDK's output. Four boundaries must change before the promise:
+Within the [Kotlin import window](#kotlin-import-window), an SDK upgrade
+alone must not require a rebuild of the user's dependency graph. An old
+compiled client and an old DLL used as compiler input have different
+obligations. Four boundaries define the contract:
 
 1. An image-local identity lasts until that image is replaced. Publish an
    exact relocatable reference across that boundary, not a foreign row ID.
 2. A callable contract outlives the current body. Determine it before lowering
    an implementation, including the meaning and order of its hidden operands.
-3. A library outlives the SDK that wrote it. Specify what is published, keep
-   old readers at the import boundary, and distribute a replaceable runtime.
+3. A library outlives the SDK that wrote it. Bound the lifetime of Kotlin
+   readers at the import boundary and distribute a replaceable runtime.
 4. A CLR API is for ordinary callers **and implementers**, not just for another
    DotKt compiler. A stable but unusable signature is a freeze veto. A .NET
    caller must not choose a carrier, manufacture evidence, implement a compiler
@@ -36,18 +35,40 @@ its file, MVID, incidental row order, private implementation or build machine.
 | Operation | What stays frozen | What must work |
 |---|---|---|
 | Run old code | C and B, already compiled | Substitute a compatible newer runtime stdlib, or a compatible new A, **without recompiling** C or B. Link, load, dispatch, call and interpret shared values correctly. |
-| Import old code | B's original distributed DLL, or its own reference + implementation pair | A newer SDK projects it as Kotlin, binds the intended declarations, can subclass it, use defaults and inline code, and run against its implementation. No old SDK, producer cache or source. |
+| Import old code | B's original distributed DLL, or its own reference + implementation pair | Within the Kotlin import window, bind the intended declarations, subclass, use defaults and inline code, and run against the implementation. Outside it, only ordinary CLR import is promised for retired profiles. No old SDK, producer cache or source. |
 | Rebuild a producer | Old Kotlin and C# clients, derived types and interface implementers | Recompile the same supported library with a newer SDK. With the same public inputs and assembly identity, old clients must still work. Private implementation and compatible additive edits must not invalidate existing contracts. |
 | Mix generations | Old B built against A1; only A2 available | New C uses old B against compatible A2, even when B embeds references into A1, or C consumes a reference image different from B's input. Old C must also run against the replacement graph. |
 | Move up a target family | Old lower-target managed library | A supported higher-target app can consume it when the SDK/NuGet selects that asset. No recompilation of the library or change of Kotlin meaning merely because a different stdlib asset won. |
 
-This is **backward**, not forward. A new reader supports all stable profiles
-since the baseline, not just the previous release. A new library can require a
-new runtime. A future SDK release number, including 1.0, does not reset the
-baseline. A new profile adds a reader, not an excuse to remove an old one.
-A genuinely incompatible product line would need an explicit new identity,
-migration and release decision. No automatic escape on minor/major bumps.
-Once a stable baseline exists, previews exercise it but never become baselines.
+This is **backward**, not forward. A new library can require a new SDK or
+runtime. Package version changes alone do not reset the contract. Previews
+exercise the stable baseline but never establish one.
+
+### Kotlin import window
+
+Count published **ABI profiles** (`DotKt.Abi`), not SDK, Kotlin, package or
+assembly versions. V1 starts at stable 0.10.0. There are no earlier stable
+profiles at that release. For a consuming SDK with current profile N:
+
+| Stable input | Import decision for both compiler readers |
+|---|---|
+| N | Full Kotlin import, no ABI warning. |
+| N−1 | Warn and retain full Kotlin import, including K1 and K2 below. |
+| N−2 and earlier | Warn and use ordinary CLR import only. No Kotlin metadata reader is required. |
+
+Decide once per assembly, before decoding Kotlin payloads. A retired profile
+needs only recognition of the envelope, not a chain of translators. Use the
+same ordinary CLR surface as for a non-DotKt assembly. Do not recover Kotlin
+declarations from names, signatures or method bodies. An unknown future
+profile or a decoding error in a supported profile is not a retired profile.
+
+The window governs **new compilations**. A Kotlin source call requiring
+an inline body or omitted argument may need an updated dependency after
+retirement. Already emitted IL does not re-import that metadata. Retiring
+the reader does not authorize breaking CLR links or runtime protocols used
+by compiled clients, nor does CLR import guarantee a compatible runtime.
+
+### Scope and limits
 
 **Migration evidence, not a gate.** Compare representative 0.9.45 programs
 with the candidate to estimate disruption. Distinguish running an unchanged
@@ -147,6 +168,8 @@ and runtime-interpreted attributes even where there is no ordinary MemberRef.
 
 ### Additional Kotlin contracts
 
+K1–2 apply to full Kotlin import within the window. R1–3 cover compiled
+participants independently of the compiler's import mode.
 Add a fact only by naming an independent reader or participant and the lost
 operation if it changes. Reuse C1–7 for physical references. This is an
 audit vocabulary, **not** another metadata format.
@@ -305,14 +328,12 @@ fixed by making the final emitter search harder.
    Both ordinary images advertise the same profile. Runtime-only and private
    stdlib modes retain their different documented payload sets.
 2. Read provenance and profile **before** either reader decodes any payload.
-   Unmarked assemblies follow ordinary CLR import. Marked unsupported profiles
-   must not silently lose Kotlin semantics via CLR projection. A missing profile
-   on a pre-baseline artifact creates no support obligation or fallback.
-   For supported releases use one shared profile reader, map once to the
-   current internal model, then discard the wire representation. Keep the
-   writer on the oldest lossless profile. A new required meaning needs a new
-   profile plus a retained reader and fixtures for prior stable profiles.
-   Old SDKs need not read future profiles.
+   Unmarked assemblies follow ordinary CLR import. Apply the
+   [Kotlin import window](#kotlin-import-window) to stable DotKt inputs.
+   For full import use one shared profile decision, map once to the current
+   internal model, then discard the wire representation. Write the current
+   profile; advance it only for a required meaning the existing profile
+   cannot express. Old SDKs need not read future profiles.
 3. The [private resource](design-kotlin-metadata-attributes.md) keeps FIR's
    declaration graph and its explicit links. ECMA rows remain authoritative
    for CLR facts. `KotlinDotKtAbi` stores only irreducible lowering decisions.
@@ -920,7 +941,7 @@ signatures**. Examples, not an allowlist:
 | Runtime assembly | Fix DotKt.Stdlib's AssemblyVersion at `0.10.0.0` for the compatible line, across assets. Preserve name, culture and signing identity. Give the stdlib its own property in [version generation](../scripts/build-stdlib-version.py), not a global change to all tools or user DLL versions. FileVersion, informational version and NuGet version continue to advance. |
 | Compiler distribution | One exact SDK, MPP/base pair, private build-only Toolchain, private stdlib, frontend KLIB and matching reference/runtime links per inner build. Preserve the selected reference assembly universe, not host-runtime guesses. |
 | Runtime dependency in a packed ordinary library | Minimum stable runtime used to build it, e.g. `DotKt.Stdlib >= 0.10.0` (bare NuGet version), **not** `[0.10.0]`. No private SDK packages. A consumer SDK supplies its coherent version at least that new. A C# host without DotKt resolves one compatible runtime by normal NuGet rules. |
-| Import format | ABI profile, not package number. Read all stable profiles, maintain their meanings. |
+| Import format | Use the [Kotlin import window](#kotlin-import-window), not the package number. |
 | Kotlin compiler plugins | Separate build inputs matched to their actual compiler/plugin protocol. A build-only dependency is private. Where consumer-side code generation is necessary, choose a compatible plugin for the *consuming* frontend; an old library must not force the old toolchain. |
 
 Use the [.NET assembly version guidance](https://learn.microsoft.com/en-us/dotnet/standard/library-guidance/versioning)
@@ -952,7 +973,7 @@ only the middle package B, never helping C out with a manual reference to A.
 | New optimization, local IR node or cached value | No wire change. Convert at publication or keep local. Test unchanged old readers' inputs with the new compiler. |
 | New helper or opt-in entry | Keep all old slots and protocols. Raise the producer package's runtime floor where needed; add a frozen client for the new entry. |
 | New meaning for an existing flag, witness or calling convention | Never reinterpret old callers. Retain the old protocol; add an explicitly distinct entry or a lossless adapter. A reader version alone cannot fix executing old IL. |
-| New KLIB or executable encoding | Add an explicit profile only if necessary. Keep a reader for every shipped stable profile. Test preserved bytes before updating the frontend. |
+| New KLIB or executable encoding | Advance the profile only if necessary. Retain the previous reader and retire older ones. Test preserved inputs in their promised import mode before updating the frontend. |
 | Changed closed generic type, externally relied-on layout or virtual slot | No metadata-only repair. Preserve the original binary type, layout and slot or offer a new surface beside it. Reject an incompatible replacement. |
 | Removing an old target | Independent target-support decision. Check the minimum surviving asset against compatible consumers from the retired family. |
 
@@ -1101,7 +1122,7 @@ new defensive validation path for compiler-internal inputs.
 | Package → selected assets (C1, C7, section 4) | Check compile, runtime and publication-only dependencies at each supported target and substitution edge. The compatible winner must satisfy the old operations; a new private SDK tuple need not match the old one. |
 | Old caller → replacement (C1–7) | Resolve each old operation in the candidate graph. Require at least the old binding, access, construction and storage rights. Recurse through the full signature, constraints and layout. Compare associations, not raw tokens. |
 | Replacement → old implementer (C2–4) | Requirements on old external types must not grow. Check old overrides and implementations against the new base, then exercise dispatch from **both** old and new callers. Preserving all old rows while adding an abstract obligation fails. |
-| New reader → frozen inputs (K1–2) | Normalize each image in its own scope, compare selected declarations and role links, check both allowed and denied access, and materialize through a replaced dependency. An old body is input, not output to reproduce byte for byte. |
+| New reader → frozen inputs (K1–2) | For full Kotlin import, normalize each image in its own scope, compare selected declarations and role links, check both allowed and denied access, and materialize through a replaced dependency. For retired profiles verify the warning and ordinary CLR import instead. |
 | Old ↔ new participants on a shared protocol (R1–3) | Pass values, callbacks and evidence across generations **in one process** on the candidate runtime, including return paths. Assert target, aliasing, order, outcomes and retained dependencies. Do not require a new library to run on an old runtime. |
 | Same public inputs, different implementation | Perturb private demand, local naming/order and body strategies. Require the same external operations and no additional obligations. A checker that rejects a purely private rewrite is also wrong. |
 
@@ -1196,7 +1217,10 @@ package digests and graph file digests.
 
 After publication, record the version (without build metadata) and zip
 SHA-256 printed by the release job as a JSON key/value in a reviewed pin
-change. The initial map is empty until 0.10.0. Keep 0.10.0 permanently.
+change. The initial map is empty until 0.10.0. Keep 0.10.0 permanently
+as evidence for compiled clients, not as a mandate to retain its Kotlin reader.
+When a profile retires, replace its K1–2 replay with a warning and CLR
+surface check. Keep running the frozen clients against compatible replacements.
 Advance the cumulative pin only after verification, retaining the first
 writer of each new profile and any otherwise uncovered client obligations.
 Verify checks the downloaded archive against its pin before use. In CI, both
@@ -1271,9 +1295,10 @@ full downstream rebuilds, feed polling or permanent tests per bug report.
 unclassified dependencies or unverified obligations, an agreed policy, a closed
 published vocabulary with a producer and readers for every retained field,
 passing independent replacement probes, reproducible baselines and a gated
-distribution transition. Later releases must pass all older-profile reads and
-cumulative compatibility checks. An incompatible change requires preserving
+distribution transition. Later releases must check each profile according to
+the [Kotlin import window](#kotlin-import-window) and pass cumulative CLR and
+runtime compatibility checks. An incompatible change requires preserving
 the old entry/reader, an additive opt-in surface, or a separate explicit
 breaking decision. Shipping a regression and replacing the baseline is not a
-decision. A future Kotlin bump must demonstrate old FIR and executable imports
-*before* adopting the frontend.
+decision. A future Kotlin bump must demonstrate FIR and executable imports
+for fully supported profiles *before* adopting the frontend.

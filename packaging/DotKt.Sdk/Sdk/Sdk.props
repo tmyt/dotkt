@@ -7,7 +7,7 @@
   <PropertyGroup>
     <!-- Ship the SDK's own identity even when the project sets DotKtVersion.
          NuGet resolves the nested base SDK independently of the MPP SDK. -->
-    <_DotKtSdkVersion>0.10.0-rc1</_DotKtSdkVersion>
+    <_DotKtSdkVersion>0.10.0</_DotKtSdkVersion>
     <DotKtVersion Condition="'$(DotKtVersion)' == ''">$(_DotKtSdkVersion)</DotKtVersion>
     <!-- Target capabilities use the framework identifier and version, independently of the platform suffix
          and the runtime that hosts the compiler tools. -->

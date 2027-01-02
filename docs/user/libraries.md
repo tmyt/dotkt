@@ -4,7 +4,7 @@ A DotKt library builds to a .NET DLL. Use a `ProjectReference` while developing
 the library and its consumer together, or pack it as a NuGet package for
 consumers in other workspaces.
 
-This walkthrough uses **DotKt 0.9.45** for both projects. See
+This walkthrough uses **DotKt 0.10.0** for both projects. See
 [Getting started](getting-started.md) for the build prerequisites. The example
 needs both the .NET 8 and .NET 10 targeting packs; it runs the app on .NET 10.
 
@@ -76,7 +76,7 @@ Pin both projects to the same SDK in `global.json`:
 ```json
 {
   "msbuild-sdks": {
-    "DotKt.Sdk": "0.9.45"
+    "DotKt.Sdk": "0.10.0"
   }
 }
 ```
@@ -240,22 +240,35 @@ runtime to an exact version in a library package: its dependency is a minimum.
 
 ## Binary compatibility
 
-**Before 0.10.0 stable**, including its previews, use the same SDK for Kotlin
-libraries and their consumers. When upgrading, rebuild and repack those libraries,
-then rebuild their Kotlin and .NET consumers. This includes the move to the first
-stable baseline.
+**DotKt 0.10.0 stable is the first stable ABI (V1).** When moving from
+0.9.x or a 0.10.0 preview, rebuild and repack Kotlin libraries first, then
+rebuild their Kotlin and .NET callers. Preview builds do not set a baseline.
 
-**Starting with the planned 0.10.0 stable baseline**, upgrading the SDK alone
-must not force a rebuild of managed libraries produced by a stable SDK on or
-after that baseline. Preview builds do not establish a baseline. A newer SDK
-must be able to import the original DLLs, including inline functions and
-default arguments. Existing Kotlin and .NET clients must run with a compatible
-newer runtime. Rebuilding the same library with a newer SDK must also preserve
-already compiled callers, subclasses and interface implementations. Keep the
-published Kotlin metadata in the library, including its reference DLL if you
-ship one.
+**Referencing an existing DLL from Kotlin.** The SDK checks the DLL's
+`DotKt.Abi` generation, not its NuGet version. Several SDK releases can
+share one generation. Only V1 exists in 0.10.0.
 
-This is a backward guarantee: a newer library may require a newer SDK or
-runtime. It does not make incompatible changes to your own public API safe.
-Build intermediates and compiler plugins are outside the
-[published binary contract](../design-binary-compatibility.md#the-promise).
+| Library ABI relative to the consuming SDK | What the compiler does |
+|---|---|
+| Current | Imports the full Kotlin API without an ABI warning. |
+| One generation behind | Warns and still imports the full Kotlin API, including inline functions and default arguments. |
+| Two or more generations behind | Warns and imports the DLL as an ordinary .NET assembly. Only the CLR API is available. |
+
+For example, when V2 is current, a V1 library still works as Kotlin. When
+V3 is current, you can call the library's accessible CLR methods, but cannot
+rely on Kotlin names, omitted arguments or inline bodies from its metadata.
+To keep the Kotlin API, update the dependency or ask its author for a build
+using a supported ABI. Keep the published Kotlin metadata in both the library
+and its reference DLL if you ship one.
+
+**Running already compiled code.** The import policy applies when compiling,
+not when loading a DLL at runtime. Existing managed callers, subclasses and
+interface implementations can use a compatible replacement without recompiling.
+This requires compatible public contracts, targets and runtime dependencies.
+CLR import does not supply missing methods or make incompatible runtimes work.
+
+**Publishing a library.** For a package built with 0.10.0 stable, use a
+minimum `DotKt.Stdlib` dependency of `0.10.0`, not an exact `[0.10.0]` pin.
+You do not need to republish for each SDK release. A newer library may
+require a newer SDK or runtime. Build intermediates and compiler plugins are
+outside the [published binary contract](../design-binary-compatibility.md#the-promise).

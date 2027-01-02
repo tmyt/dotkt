@@ -76,7 +76,7 @@ in CI. Use the same Java selection settings when creating and using a lock.
 
 ## 2. Install
 
-DotKt 0.9.45 ships five packages together on NuGet.org. The optional
+DotKt 0.10.0 ships five packages together on NuGet.org. The optional
 [Temurin packages](https://github.com/tmyt/dotkt.build.jre) have their own
 release cycle.
 
@@ -91,10 +91,12 @@ release cycle.
 Create a workspace directory and install the DotKt project templates from NuGet.org:
 
 ```bash
-dotnet new install DotKt.Templates@0.9.45
+dotnet new install DotKt.Templates@0.10.0
 ```
 
-The generated project pins the matching DotKt SDK.
+The generated project pins the matching DotKt SDK. Moving an existing
+solution from 0.9.x or a 0.10.0 preview? Rebuild its Kotlin libraries and
+their callers for the [first stable ABI](libraries.md#binary-compatibility).
 
 If your workspace restricts package sources, enable NuGet.org
 (`https://api.nuget.org/v3/index.json`) for both template installation and
@@ -120,7 +122,7 @@ The template generates two files: `hello.csproj` and `Program.kt`. The project u
 `DotKt.Sdk`, so the `.csproj` extension does not make it a C# compilation. The project file:
 
 ```xml
-<Project Sdk="DotKt.Sdk/0.9.45">
+<Project Sdk="DotKt.Sdk/0.10.0">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
