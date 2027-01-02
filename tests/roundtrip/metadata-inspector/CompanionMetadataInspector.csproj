@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../msbuild/CarrierAbiDeltaInspector.cs" Link="CarrierAbiDeltaInspector.cs" />
+    <Compile Include="../../packaged-sdk/abi-baseline/layout/Program.cs" Link="PublishedLayouts.cs" />
     <Compile Include="../../../toolchain/bir2cir/Metadata/StdlibLinkMap.cs" Link="StdlibLinkMap.cs" />
     <Compile Include="../../../toolchain/ref-common/StdlibImagePair.cs" Link="StdlibImagePair.cs" />
     <ProjectReference Include="../../../toolchain/dll2klib/dll2klib.csproj" />

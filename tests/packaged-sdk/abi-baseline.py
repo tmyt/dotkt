@@ -92,9 +92,12 @@ def build_inspector(project, work):
     return output / "bin" / (project.stem + ".dll")
 
 
-def check_layouts(graph, previous, work):
-    inspector = build_inspector(HERE / "abi-baseline/layout/CheckLayouts.csproj", work)
-    subprocess.run(["dotnet", inspector, "--ref", graph, *previous], check=True)
+def families():
+    return (("net8.0", None), ("net10.0", "net8.0"))
+
+
+def target_project(graph, family):
+    return graph.parent / "projects/kotlin/obj/Release" / family
 
 
 def check_portable_operations(inspector, graph, previous, tools):
@@ -103,7 +106,7 @@ def check_portable_operations(inspector, graph, previous, tools):
     # a higher target even when there is no shipped MethodDef to compare.
     # These are substitution edges exercised by run.sh, not an inference
     # from the numeric ordering of arbitrary target frameworks.
-    for family, lower in (("net8.0", None), ("net10.0", "net8.0")):
+    for family, lower in families():
         reference = tools / "stdlib" / family
         output = graph / family / "stdlib-operations.json"
         inputs = [p / family / output.name for p in previous if (p / family).is_dir()]
@@ -113,7 +116,7 @@ def check_portable_operations(inspector, graph, previous, tools):
         command = ["dotnet", inspector, "--stdlib-portable-roots",
                    reference / "kotlin-stdlib-clr-frontend.klib",
                    reference / "DotKt.Private.Stdlib.dll", graph / family / "DotKt.Stdlib.dll",
-                   graph.parent / "projects/kotlin/obj/Release" / family]
+                   target_project(graph, family)]
         subprocess.run([*command, output, *inputs], check=True)
         if not previous and not lower:
             check_operation_controls(command, output)
@@ -154,20 +157,28 @@ def check_operation_controls(command, output):
             raise SystemExit(f"missing operation did not fail as expected: {rejected.stderr}")
 
 
-def check_roles(inspector, graph, previous):
-    for current in sorted(graph.glob("net*")):
+def check_images(inspector, graph, previous, snapshots):
+    # The first dry run restores a copy of this build for same-family checks.
+    # It does not introduce a second lower-family cohort.
+    for family, lower in families():
+        current = graph / family
+        same_family = [p / family for p in snapshots if (p / family).is_dir()]
+        lower_family = [p / lower for p in (graph, *previous) if (p / lower).is_dir()] if lower else []
+        subprocess.run(["dotnet", inspector, "--compare-layouts", current, *same_family], check=True)
+        target = target_project(graph, family)
+        if lower_family:
+            subprocess.run(["dotnet", inspector, "--compare-family-layouts",
+                            target, current, *lower_family], check=True)
         # Only the fixture's own ref and implementation share a FIR payload.
         # The public stdlib package supplies a single image per target.
         for image in ("AbiProducer.dll", "AbiMiddle.dll"):
             subprocess.run(["dotnet", inspector, "--compare-roles",
                             current / "ref" / image, current / image], check=True)
-        for snapshot in previous:
-            frozen = snapshot / current.name
-            if not frozen.is_dir():
-                continue
-            for image in ("AbiProducer.dll", "AbiMiddle.dll", "DotKt.Stdlib.dll"):
-                subprocess.run(["dotnet", inspector, "--compare-published-roles",
-                                frozen / image, current / image], check=True)
+        for mode, replaced, inputs in (("--compare-published-roles", same_family, []),
+                                       ("--compare-family-roles", lower_family, [target])):
+            for frozen in replaced:
+                for image in ("AbiProducer.dll", "AbiMiddle.dll", "DotKt.Stdlib.dll"):
+                    subprocess.run(["dotnet", inspector, mode, frozen / image, current / image, *inputs], check=True)
 
 
 def capture(feed, full_version, work):
@@ -215,14 +226,14 @@ def main():
         ROOT / "tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj", args.work)
     tools = args.work / "packages" / "dotkt.toolchain" / version / "tools"
     check_portable_operations(inspector, graph, previous, tools)
+    snapshots = previous
     if not previous and not args.release:
         # Exercise the archive paths and directional API check before V1.
         snapshot = args.work / "previous" / version
         shutil.unpack_archive(capture(args.feed, args.version, args.work), snapshot)
-        previous.append(snapshot)
-    check_packages(version, graph, previous)
-    check_layouts(graph, previous, args.work)
-    check_roles(inspector, graph, previous)
+        snapshots = [snapshot]
+    check_packages(version, graph, snapshots)
+    check_images(inspector, graph, previous, snapshots)
     if args.release:
         archive = capture(args.feed, args.version, args.work)
         print(f"ABI baseline pin: {json.dumps({version: digest(archive)})}")
