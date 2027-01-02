@@ -120,7 +120,8 @@ both the imported bound and the annotation's effect on resolution,
 not their byte encoding.
 Both clients call a static extension on the generic owner. C# infers
 the reified method argument from a nullable value; the receiver's
-type argument cannot stand in for it.
+type argument cannot stand in for it. Kotlin passes the same string
+under both reference nullabilities, which the CLR alone cannot distinguish.
 Both clients also suspend inside the producer, then resume across both
 library boundaries, using a Kotlin continuation or an incomplete CLR task.
 

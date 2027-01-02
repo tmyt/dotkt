@@ -41,7 +41,7 @@ fun replaceTexts(values: NullableTexts, update: (String?) -> String?): NullableT
 class StepSource<T : Step>(val current: T)
 
 companion inline fun <reified R> StepSource.accepts(value: R): Boolean =
-    typeOf<R>() == typeOf<Int?>() && value == null
+    if (value == null) typeOf<R>() == typeOf<Int?>() else typeOf<R>() == typeOf<String?>()
 
 @Deprecated("Use the general overload", level = DeprecationLevel.HIDDEN)
 fun selectText(value: Step): String = "hidden"

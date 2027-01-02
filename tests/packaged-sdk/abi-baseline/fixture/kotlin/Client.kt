@@ -59,7 +59,8 @@ fun main(args: Array<String>) {
     val source: StepSource<*> = StepSource(Step(7))
     val current: Step = source.current
     check(selectText(current) == "public:$current")
-    check(StepSource.accepts<Int?>(null))
+    // CLR type arguments alone cannot distinguish these two calls.
+    check(StepSource.accepts<String?>("same") && !StepSource.accepts<String>("same"))
     println("visibility=${selectText("text")}")
 
     var pending: Continuation<Int>? = null

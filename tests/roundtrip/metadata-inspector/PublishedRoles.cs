@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -320,17 +321,35 @@ internal static class PublishedRoles
         if (mode == Mode.SameWriter)
         {
             var site = 0;
+            void Link(EntityHandle handle, string role)
+            {
+                if (!firSites.TryGetValue(handle, out var sites)) firSites.Add(handle, sites = []);
+                sites.Add(($"FIR site {site++}", role));
+            }
             foreach (var part in facts.ReadDeclarations().Parts)
             {
                 var fir = new FirCallableTypes(part.Message);
-                foreach (var (token, role) in fir.TypeLinks().Select(link => (link.Operand, "type"))
-                    .Concat(fir.FieldLinks().Select(link => (link.Operand, "field")))
-                    .Concat(fir.Links().Select(link => (link.Operand, link.Types.AccessorKind ?? "callable"))))
+                foreach (var (token, _) in fir.TypeLinks())
                 {
-                    var handle = MetadataTokens.EntityHandle(token);
-                    if (!firSites.TryGetValue(handle, out var sites)) firSites.Add(handle, sites = []);
-                    sites.Add(($"FIR site {site++}", role));
+                    var owner = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);
+                    Link(owner, "type");
+                    if (!facts.RichEnums.TryGetValue(owner, out var rich)) continue;
+                    Link(rich.NameField, "enum name");
+                    Link(rich.OrdinalField, "enum ordinal");
+                    Link(rich.ValuesMethod, "enum values");
+                    Link(rich.ValueOfMethod, "enum valueOf");
+                    foreach (var entry in rich.Entries) Link(entry.Field, $"enum entry {entry.Name}");
                 }
+                // Native classes are replaced during import, not Kotlin type links.
+                foreach (var item in part.Message.Class.SelectMany(c => c.CompilerPluginData))
+                    if (part.Message.Strings.String[item.PluginId] == "dotkt.nativeType")
+                    {
+                        var target = MetadataTokens.EntityHandle(BinaryPrimitives.ReadInt32LittleEndian(item.Data.Span));
+                        if (!target.IsNil) Link(target, "native type");
+                    }
+                foreach (var field in fir.FieldLinks()) Link(MetadataTokens.EntityHandle(field.Operand), "field");
+                foreach (var call in fir.Links())
+                    Link(MetadataTokens.EntityHandle(call.Operand), call.Types.AccessorKind ?? "callable");
             }
         }
 
@@ -443,7 +462,7 @@ internal static class PublishedRoles
                 if (extension != null) roles += $"; extension={extension.Kind}";
                 Record(handle, Method(handle), Invocation(roles, handle, method.MethodArity, member?.InvocationPlan, Bound(extension?.Receiver))
                     with { Binders = binders, MemberRights = rights, Slot = slot,
-                        AllocatedSignature = independent && extensible ? identity?.SignatureAllocated == true : null }, published);
+                        AllocatedSignature = extensible ? identity?.SignatureAllocated == true : null }, published);
             }
         }
         if (firSites.Count != 0)

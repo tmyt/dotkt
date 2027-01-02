@@ -9,6 +9,10 @@ Console.WriteLine("visibility=" + ProducerKt.selectText("text"));
 if (!StepSource<Step>.accepts((int?)null) || StepSource<Step>.accepts((long?)null))
     throw new InvalidOperationException("Static extension lost its reified argument");
 
+var step = new Step(7);
+if (!ReferenceEquals(new StepSource<Step>(step).current, step))
+    throw new InvalidOperationException("Property did not return the original instance");
+
 var record = new LayoutRecord { left = 4, right = 9 };
 if (record.checksum() != 493 ||
     Marshal.OffsetOf<LayoutRecord>(nameof(LayoutRecord.left)).ToInt32() != 0 ||
