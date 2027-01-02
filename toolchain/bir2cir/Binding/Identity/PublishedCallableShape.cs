@@ -161,6 +161,22 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
         return Convert.ToHexString(SHA256.HashData(bytes.GetBuffer().AsSpan(0, (int)bytes.Length)));
     }
 
+    // This identifies the property slot, not any accessor that currently fills it.
+    internal static string ExtensionIndexerKey(TypeNode receiver, IReadOnlyList<TypeNode> indexes,
+        IReadOnlyList<BirTypeParameter> binders)
+    {
+        using var bytes = new MemoryStream();
+        using var writer = new BinaryWriter(bytes);
+        writer.Write("dotkt-extension-indexer");
+        writer.Write((byte)1);
+        writer.Write(binders.Count);
+        foreach (var binder in binders) WriteBinder(writer, binder);
+        WriteType(writer, receiver);
+        WriteTypes(writer, indexes);
+        writer.Flush();
+        return Convert.ToHexString(SHA256.HashData(bytes.GetBuffer().AsSpan(0, (int)bytes.Length)).AsSpan(0, 16));
+    }
+
     static void WriteType(BinaryWriter writer, TypeNode type)
     {
         switch (type)

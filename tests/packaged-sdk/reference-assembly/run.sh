@@ -145,8 +145,12 @@ class MixedIndex : System.Collections.ObjectModel.Collection<Int>() {
 }
 
 class ExtensionIndex {
+    private var bias = 0
     val String.Item: Int get() = 71
-    operator fun get(key: String): Int = key.length
+    @kotlin.clr.ClrName("ReadKey")
+    operator fun get(key: String): Int = key.length + bias
+    operator fun set(key: String, replacement: Int) { bias = replacement - key.length }
+    @kotlin.clr.ClrName("ReadNumber")
     operator fun get(index: Int): Int = index
 }
 
@@ -261,6 +265,8 @@ open class InlineSource<X>(val item: X) {
 }
 class InlineChild<U>(item: U) : InlineSource<U>(item)
 open class DispatchCollision<T> {
+    fun existing(): Int = 42
+    fun added(): Int = 43
     open fun <U> f(x: U): Int = 1
     @kotlin.clr.ClrName("f") fun <U> other(x: U): T = error("wrong target")
 }
@@ -496,6 +502,7 @@ import refprobe.supplied
 import refprobe.via
 
 private data class PeerValue<T>(private val payload: T)
+private class DerivedView : refprobe.DispatchCollision<String>()
 
 fun result(): Int {
     val value = Bound(41)
@@ -615,6 +622,8 @@ private fun introducedProjection(): String {
 }
 
 fun main() {
+    val view: refprobe.DispatchCollision<*> = DerivedView()
+    check(view.existing() == 42)
     check(leaveInline() == 42)
     check(leaveForwarded() == 42 && refprobe.forward { 41 } == 42)
     println("introduced:" + introducedProjection())
@@ -632,6 +641,7 @@ fun main() {
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
+    check(refprobe.MemberSlot(42)[0] == 42 && refprobe.ExtensionIndex()[42] == 42)
     check(InvariantBox("different T").readPeer(InvariantBox(42)) == 42)
     check(leaveReceiver() == 1)
     val projectedSource: refprobe.InlineChild<*> = refprobe.InlineChild<Int?>(42)
@@ -725,8 +735,26 @@ mixedIndex.Add(0);
 mixedIndex[0] = 41;
 if (mixedIndex["x"] != 42 || mixedIndex[0] != 41 || mixedIndex.Item != 19)
     throw new Exception("The new overload did not preserve the existing CLR default indexer or normal Item property");
-if (new ExtensionIndex()["abc"] != 3 || new ExtensionIndex()[42] != 42)
-    throw new Exception("An unrelated indexed PropertyDef displaced the operator projection");
+var extensionIndex = new ExtensionIndex();
+if (extensionIndex["abc"] != 3 || extensionIndex[42] != 42)
+    throw new Exception("A historical or unrelated indexed property displaced a bracket call");
+extensionIndex["abc"] = 7;
+if (extensionIndex["abc"] != 7)
+    throw new Exception("A competing historical getter displaced the paired setter");
+if (args.Length == 0) {
+    // The frozen binary also checks the new signatures; it cannot reference them directly.
+    var indexes = typeof(ExtensionIndex).GetDefaultMembers().OfType<System.Reflection.PropertyInfo>()
+        .Where(p => p.GetIndexParameters().Length == 2).ToArray();
+    if ((int)indexes.Single(p => p.GetIndexParameters()[0].ParameterType == typeof(string))
+            .GetValue(extensionIndex, new object[] { "abc", 5 })! != 108 ||
+        (int)indexes.Single(p => p.GetIndexParameters()[0].ParameterType == typeof(int))
+            .GetValue(extensionIndex, new object[] { 42, 5 })! != 47)
+        throw new Exception("Retaining an earlier indexer removed the current overload");
+    var currentSlot = (MemberSlot<string>)typeof(MemberSlot<string>).GetConstructor(new[] { typeof(string), typeof(int) })!
+        .Invoke(new object[] { "current", 1 });
+    if (currentSlot["key"] != "current")
+        throw new Exception("Retaining the old constructor removed the current typed constructor");
+}
 
 var memberSlot = new MemberSlot<string>("first");
 string original = memberSlot["key"];
@@ -1381,6 +1409,7 @@ package roleprobe
 const val storage: Int = 23
 @kotlin.clr.ClrField var added: Int = 23
 abstract class Constructible
+interface Required<T> { fun value(): T; fun added(): Int }
 open class Parent { open fun call() = 1 }
 open class Derived : Parent() { @kotlin.clr.ClrName("call") open fun independent() = 2 }
 
@@ -1392,6 +1421,14 @@ EOF
 # ordinary private members named Item and get_Item with an indexer's signature.
 sed -i '/^open class MemberIndex : MemberRead {$/a\    private val Item = 1\n    private fun get_Item(key: String): Int = key.length * Item\n    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70' "$lib/Api.kt"
 sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key: String): Int = get_Item(key)/' "$lib/Api.kt"
+# Evolving an ordinary constructor or operator still publishes the earlier
+# erased owner frame and CLR indexer. The new short Int getter competes
+# with the old one, while for String it is the long getter that is new.
+sed -i 's/^class MemberSlot<T>(private var value: T) {$/class MemberSlot<T>(private var value: T, @IntroducedAt("2") extra: Int = 0) {/;
+        /^class ExtensionIndex {$/,/^}$/ {
+            /^    operator fun get(index: Int): Int = index$/c\    operator fun get(index: Int, @IntroducedAt("2") offset: Int = 0): Int = index + offset\n    @kotlin.clr.ClrName("ReadNewNumber") operator fun get(index: Int): Int = index + 200\n    @kotlin.clr.ClrName("ReadOffsetKey") operator fun get(key: String, @IntroducedAt("2") offset: Int = 0): Int = key.length + offset + 100
+        }' "$lib/Api.kt"
+grep -Fq 'operator fun get(key: String, @IntroducedAt("2") offset:' "$lib/Api.kt"
 # The added public overloads can collide under CLR erasure. Only the
 # already-compiled callers are expected to retain their original selection.
 # A different number of bounds must not remove the original CLR facade.
@@ -1407,6 +1444,9 @@ cp "$impl" "$ws/replacement.dll"
 # Compile the clients with a receiver-dependent inline expansion. The replacement
 # has no such demand, but must retain the same TypeDef and callable method.
 sed -i 's/InlineSource(accesses)/InlineSource(accesses + ArrayList<T>().size + ArrayList<T \& Any>().size)/' "$lib/Api.kt"
+# Only the replacement publishes this new slot. An old subclass inherits
+# its implementation and keeps calling the original slot through C<*>.
+sed -i '/^    fun added(): Int = 43$/d' "$lib/Api.kt"
 # Prepublish the longer signatures and their defaults. Only the short
 # projected entries change from authored declarations to version forwarders.
 sed -i '/^fun displaced(@IntroducedAt("2")/i\fun displaced(): Int = 3
@@ -1443,6 +1483,16 @@ sed -i '/^    private val privateList = /d;
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; /^    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"
+sed -i 's/^class MemberSlot<T>(private var value: T, @IntroducedAt("2") extra: Int = 0) {$/class MemberSlot<T>(private var value: T) {/;
+        /^class ExtensionIndex {$/,/^}$/ {
+            s/^    operator fun get(index: Int, @IntroducedAt("2") offset: Int = 0): Int = index + offset$/    operator fun get(index: Int): Int = index/
+            /^    @kotlin.clr.ClrName("ReadOffsetKey") operator fun get(key: String,/d
+            /^    @kotlin.clr.ClrName("ReadNewNumber") operator fun get(index: Int)/d
+        }' "$lib/Api.kt"
+if grep -Fq 'operator fun get(key: String, @IntroducedAt("2") offset:' "$lib/Api.kt"; then
+    echo 'The original producer still has the competing overload.' >&2
+    exit 1
+fi
 # Compile both callers against the original reference, before the overloads exist.
 sed -i '/^fun readErasedRows(keys: MutableIterable<String>)/d;
         /^    constructor(keys: MutableIterable<String>) { code = 80 + /d;
@@ -1472,6 +1522,7 @@ package roleprobe
 @kotlin.clr.ClrField var storage: Int = 23
 const val added: Int = 23
 open class Constructible
+interface Required<T> { fun value(): T }
 open class Parent { open fun call() = 1 }
 open class Derived : Parent() { override fun call() = 2 }
 
@@ -1487,10 +1538,6 @@ if cmp -s "$ref" "$impl"; then
     echo 'The reference and implementation images are identical.' >&2
     exit 1
 fi
-dotnet msbuild "$fixture/CheckCompatibility.proj" -nologo -t:CheckCompatibility \
-    "-p:ProducerReferencesFile=$obj/backend-compile-refs.txt" \
-    "-p:ProducerReferenceAssembly=$ref" "-p:ProducerImplementationAssembly=$impl" \
-    "-p:ProducerReplacementAssembly=$ws/replacement.dll" 2>&1 | tee "$ws/api-compat.log"
 # The inspector is a build-time tool, not a consumer of the isolated SDK feed.
 inspector="${METADATA_INSPECTOR_DLL:-}"
 if [[ -z "$inspector" ]]; then
@@ -1498,6 +1545,26 @@ if [[ -z "$inspector" ]]; then
         --artifacts-path "$ws/inspector-build" -o "$ws/inspector-bin" "-p:RestorePackagesPath=$ws/inspector-packages"
     inspector="$ws/inspector-bin/CompanionMetadataInspector.dll"
 fi
+inspector="$(realpath "$inspector")"
+dotnet msbuild "$fixture/CheckCompatibility.proj" -nologo -t:CheckCompatibility \
+    "-p:ProducerReferencesFile=$obj/backend-compile-refs.txt" \
+    "-p:ProducerReferenceAssembly=$ref" "-p:ProducerImplementationAssembly=$impl" \
+    "-p:ProducerReplacementAssembly=$ws/replacement.dll" \
+    "-p:ProducerDifferencesFile=$ws/replacement.xml" 2>&1 | tee "$ws/api-compat.log"
+# The same replacement adds a concrete class member and an unimplemented
+# interface member. Only the interface and its own projection must fail.
+if dotnet "$inspector" --check-api-differences "$ws/replacement.xml" "$impl" "$ws/replacement.dll" \
+    >"$ws/differences.log" 2>&1; then
+    echo 'The replacement imposed a new obligation on existing interface implementations.' >&2
+    exit 1
+elif [[ $? != 1 ]]; then
+    cat "$ws/differences.log" >&2
+    exit 1
+fi
+grep -Fxq 'Class projection gained a callable entry: M:refprobe.DispatchCollision$star.added' "$ws/differences.log"
+diff -u <(printf '%s\n' 'Incompatible API: CP0006 M:roleprobe.Required$star.added' \
+    'Incompatible API: CP0006 M:roleprobe.Required`1.added') \
+    <(sed -nE '/^Incompatible API:/s/ \[.*$//p' "$ws/differences.log" | LC_ALL=C sort)
 dotnet "$inspector" --compare-invocation-plans "$impl" "$ws/replacement.dll" 2>&1 | tee "$ws/invocation-plans.log"
 
 # Independent writers may reorder MethodDefs and change method bodies. Keep a
