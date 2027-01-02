@@ -4,6 +4,83 @@ using DotKt.Cir;
 
 sealed partial class ClrGenericScalarFacades
 {
+    sealed record OpenVector(TypeNode.Tv Element, int Depth, bool Invariant, bool TypedInput,
+        bool NullableElement, TypeNode Annotation)
+    {
+        // A typed input is the caller's actual vector, not an allocation.
+        // A nested Kotlin output can instead contain System.Array slots;
+        // an out-projected result can have a different CLR component.
+        internal bool CanUseTypedSurface(bool export) =>
+            TypedInput && (!export || Depth == 1 && Invariant);
+
+        internal TypeNode Close(TypeNode element)
+        {
+            for (var i = 0; i < Depth; i++) element = new TypeNode.Array(element);
+            return element;
+        }
+    }
+
+    // Only source SZ-vector links ending in a method binder are open here.
+    // Reference annotations on the links do not change their CLI shape;
+    // a nullable or oblivious leaf does not establish the ordinary element.
+    static OpenVector DeclaredVector(TypeNode slot)
+    {
+        List<TypeNode> links = null;
+        var invariant = true;
+        var writable = false;
+        var typed = true;
+        while (WithoutNominalNullability(slot) is TypeNode.Array { Rank: 1, SzArray: true } link)
+        {
+            (links ??= []).Add(slot);
+            slot = link.Elem;
+            if (slot is TypeNode.Projection projection)
+            {
+                invariant = false;
+                // A writable parent may store any vector permitted by this
+                // projected component, including a primitive vector into
+                // a row of Array<out Any>. T[] cannot represent that row.
+                typed &= projection.Variance == "out" && !writable;
+                slot = projection.Of;
+            }
+            else writable = true;
+        }
+        if (links == null || WithoutNominalNullability(slot) is not TypeNode.Tv { Scope: "method" } parameter)
+            return null;
+        var annotation = slot;
+        // Variance doesn't occupy a CLR annotation position. Retain each
+        // vector reference's annotation, including below an out projection.
+        for (var i = links.Count - 1; i >= 0; i--)
+            annotation = AnnotateVectorCarrier(links[i], new TypeNode.Array(annotation));
+        static bool Nullable(TypeNode type) => type switch {
+            TypeNode.Nullable => true,
+            TypeNode.Oblivious oblivious => Nullable(oblivious.Of),
+            _ => false,
+        };
+        return new(parameter, links.Count, invariant, typed && slot is TypeNode.Tv, Nullable(slot), annotation);
+    }
+
+    static bool AdmitsOpenVectorFamily(TypeNode[] slots, OpenVector[] vectors) =>
+        vectors.Any(vector => vector != null)
+        && !slots.Any(slot => ClrMemberResolution.FunctionTypeOf(slot) != null);
+
+    // Preserve the annotation at this link while replacing its head. For a
+    // System.Array surface only the outer link survives in the public walk.
+    static TypeNode AnnotateVectorCarrier(TypeNode slot, TypeNode carrier) => slot switch {
+        TypeNode.Nullable nullable => new TypeNode.Nullable(AnnotateVectorCarrier(nullable.Of, carrier)),
+        TypeNode.Oblivious oblivious => new TypeNode.Oblivious(AnnotateVectorCarrier(oblivious.Of, carrier)),
+        _ => carrier,
+    };
+
+    static bool ClosedArraySlot(TypeNode physical)
+    {
+        if (WithoutNominalNullability(SignatureValueTypes.Of(physical)) is not TypeNode.Array array) return false;
+        // No representation argument can change this selected CLR slot
+        // when the forwarding call instantiates the Kotlin frame.
+        var closed = true;
+        TypedExecutableFrames.RewriteType(array, _ => { closed = false; return null; });
+        return closed;
+    }
+
     // A CLR caller supplies the exact CLR component, not Kotlin's projected
     // storage arguments. A nullable component must still admit null when T
     // is a value type. Share the choice between all uses of that binder and

@@ -1496,7 +1496,7 @@ sealed class Pipeline
         companionExtensionBindings.CompleteWrapperSignatures(declarationCollisionSources);
         companionExtensionBindings.CompleteWrapperSignatures(captured);
         var collisionDisplacements = new Dictionary<string, string>(StringComparer.Ordinal);
-        var declarationPhysicalNames = names.Complete(out var declarationSemanticCarrierIds, collisionDisplacements);
+        var declarationPhysicalNames = names.Complete(out var declarationSemanticCarrierIds, collisionDisplacements, clrScalarFacades);
         // A hidden Kotlin implementation can share an implicit CLI slot. Inform
         // the exact override binder without displacing its separate public PropertyDef.
         var overrideDisplacements = new Dictionary<string, string>(collisionDisplacements, StringComparer.Ordinal);

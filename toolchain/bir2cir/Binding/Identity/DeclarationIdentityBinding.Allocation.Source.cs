@@ -74,11 +74,11 @@ static partial class DeclarationIdentityBinding
         }
 
         internal IReadOnlyDictionary<string, string> Complete(out IReadOnlySet<string> semanticCarrierIds,
-            IDictionary<string, string> displacedNames) =>
+            IDictionary<string, string> displacedNames, ClrGenericScalarFacades surfaces = null) =>
             AllocatePhysicalNamesCore(rows.Select(row => row with { Private = Private(row.Method), Sig = PhysicalSignature(row.MethodArity,
                 row.Method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()),
                 row.Method.Ret.OrDefault(), refs) }).ToArray(), PreferredNames, ReferencedSlot,
-                out semanticCarrierIds, displacedNames);
+                out semanticCarrierIds, displacedNames, surfaces);
     }
 
     static List<NameAllocationRow> CollectNames(IReadOnlyList<BirFileDeclaration> physicalProjectionRoots)
@@ -239,7 +239,7 @@ static partial class DeclarationIdentityBinding
     static IReadOnlyDictionary<string, string> AllocatePhysicalNamesCore(
         IReadOnlyList<NameAllocationRow> allDeclarations, IReadOnlyDictionary<string, string> preferredNames,
         Func<string, ReferencedDeclarationSlot> referencedSlot, out IReadOnlySet<string> semanticCarrierIds,
-        IDictionary<string, string> displacedNames)
+        IDictionary<string, string> displacedNames, ClrGenericScalarFacades surfaces)
     {
         var declarations = allDeclarations.Where(declaration => declaration.Id != null).ToArray();
         var physicalById = new Dictionary<string, string>(preferredNames, StringComparer.Ordinal);
@@ -321,8 +321,18 @@ static partial class DeclarationIdentityBinding
             // after physical binding. Reserve their stems here, while a
             // private declaration and all its uses can still move by ID.
             var roles = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var row in rows.Where(d => !d.Private && d.MethodArity > 0))
+            var exported = new HashSet<(string Name, int Arity, int Count)>();
+            foreach (var row in rows.Where(d => !d.Private))
             {
+                // A CLR entry drops the Kotlin-only operands. Reserve its source
+                // family before a private sibling can hide it or its core.
+                if (row.Id != null && surfaces?.SurfaceShape(row.Id) is { } shape)
+                {
+                    exported.Add((NameOf(row), shape.Arity, shape.Count));
+                    roles.Add(ClrGenericScalarFacades.KotlinName(NameOf(row)));
+                    roles.Add(ClrGenericScalarFacades.BaseName(NameOf(row)));
+                }
+                if (row.MethodArity == 0) continue;
                 roles.Add(ProjectedCallableEntries.ProjectedName(NameOf(row)));
                 if (row.Method.SourceCallableVirtual) roles.Add(ProjectedCallableEntries.MaterialCoreName(NameOf(row)));
             }
@@ -340,7 +350,7 @@ static partial class DeclarationIdentityBinding
             foreach (var row in rows)
                 if (row.Private && row.Id != null && !row.Generated && row.ExplicitName == null &&
                     !row.HasBaseSlot && !row.HasInterfaceSlot && !baseBound.Contains(row.Id) &&
-                    roles.Contains(NameOf(row))) Move(row);
+                    (roles.Contains(NameOf(row)) || exported.Contains((NameOf(row), row.MethodArity, row.ParamCount)))) Move(row);
             foreach (var group in rows.GroupBy(d => (Name: NameOf(d), d.Sig)).Where(g => g.Skip(1).Any())
                          .OrderBy(g => g.Key.Name, StringComparer.Ordinal).ThenBy(g => g.Key.Sig, StringComparer.Ordinal))
             {

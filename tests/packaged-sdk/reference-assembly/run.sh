@@ -366,6 +366,18 @@ inline fun <reified T> qualified(value: T & Any) = arrayOf(value)
 inline fun <reified T> initialized(size: Int, element: (Int) -> T) = Array<T>(size) { element(it) }
 fun <T> readQualified(values: Array<T & Any>): Any? = values[0]
 fun <T> readPlain(values: Array<T>): Any? = values[0]
+open class RowHost {
+    open fun <T> countRows(rows: Array<Array<T>>): Int = rows.size
+}
+interface RowReader { fun <T> readRows(rows: Array<Array<T & Any>>): Int }
+fun useRows(reader: RowReader): Int {
+    val row = arrayOf(40)
+    return reader.readRows<Int?>(arrayOf(row)) + row[0]
+}
+fun <T> nestedArray(values: Array<Array<T>>, value: T): Array<Array<T>> {
+    values[0][0] = value
+    return values
+}
 // The nullable result must not hide a missing element check behind a return guard.
 inline fun <reified T> readAfterEdit(value: T & Any, iterate: Boolean, noinline edit: (Any) -> Unit): Any? {
     val values = arrayOf(value)
@@ -557,6 +569,10 @@ fun main() {
     var nextIndex = 0
     val initialized = refprobe.initialized(2) { i -> check(i == nextIndex++); i + 1 }
     check(nextIndex == 2 && initialized[0] == 1 && initialized[1] == 2)
+    val row = arrayOf(41)
+    val nested = arrayOf(row)
+    check(refprobe.RowHost().countRows(nested) == 1)
+    check(refprobe.nestedArray(nested, 42) === nested && row[0] == 42)
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
@@ -727,6 +743,16 @@ try {
 var nativeInts = new[] { 42 };
 if (!ReferenceEquals(ApiKt.widenVector<object, int>(nativeInts), nativeInts))
     throw new Exception("Widening a Kotlin array view changed its CLR vector.");
+int[] originalNestedRow = [41];
+int[][] jaggedInput = [originalNestedRow];
+if (new RowHost().countRows<int>(jaggedInput) != 1 || ApiKt.useRows(new ClrRowReader()) != 42)
+    throw new Exception("A nested vector lost its virtual dispatch slot or original row.");
+var nestedResult = ApiKt.nestedArray(jaggedInput, 42);
+Func<int[][], int, Array> nestedEntry = ApiKt.nestedArray;
+if (nestedEntry.Method.ReturnType != typeof(Array) ||
+    !nestedEntry.Method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(int[][]), typeof(int) }) ||
+    !ReferenceEquals(nestedResult, jaggedInput) || originalNestedRow[0] != 42)
+    throw new Exception("A nested vector input must retain its ordinary binder and mutate the original row without narrowing the result.");
 if (ApiKt.privateUnsignedVector() is not uint[][] { Length: 0 })
     throw new Exception("A private inline callback lost the nested unsigned array type.");
 if (ApiKt.parse<DayOfWeek>("Monday") != DayOfWeek.Monday || ApiKt.numeric(42) != 42)
@@ -1203,6 +1229,13 @@ sealed class ExternalInterfaceCounter : InterfaceCounter
 }
 #nullable restore
 
+sealed class ClrRowReader : RowReader {
+    public int readRows<T>(Array rows) {
+        ((int[])rows.GetValue(0)!)[0]++;
+        return rows.Length;
+    }
+}
+
 sealed class ClrEcho : Echo {
     public int Calls { get; private set; }
     public T echo<T>(T value) { Calls++; return value; }
@@ -1294,6 +1327,8 @@ sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key:
 sed -i '/^fun readErasedRows(keys: Iterable<String>)/i\fun readErasedRows(keys: MutableIterable<String>): Int = 70 + keys.count()
         /^    constructor(keys: Iterable<String>) { code = 10 + /i\    constructor(keys: MutableIterable<String>) { code = 80 + keys.count() }
         /^fun <T : Left, U> chooseErased(/i\fun <T : ExtraRight, U : Right> chooseErased(value: T, other: U): Int = 84' "$lib/Api.kt"
+# A private declaration occupies the source-arity CLR key, not the Kotlin core's key.
+sed -i '/^open class RowHost {$/a\    private fun <U> countRows(rows: System.Array): Int = 0' "$lib/Api.kt"
 # A private sibling with a different signature must not rename the projected
 # virtual entry selected by the old Kotlin client's FixedBuilder call.
 sed -i '/^class FixedBuilder : Builder<Material> {$/a\    private fun <A, B, C> buildProjected(): Any = 73' "$lib/Api.kt"
@@ -1324,6 +1359,7 @@ sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): 
 sed -i '/^fun readErasedRows(keys: MutableIterable<String>)/d;
         /^    constructor(keys: MutableIterable<String>) { code = 80 + /d;
         /^fun <T : ExtraRight, U : Right> chooseErased(/d' "$lib/Api.kt"
+sed -i '/^    private fun <U> countRows(rows: System.Array): Int = 0$/d' "$lib/Api.kt"
 sed -i '/^    private fun <A, B, C> buildProjected(): Any = 73$/d' "$lib/Api.kt"
 # Let the same C# client distinguish the two wide callback bodies after the swap.
 sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"

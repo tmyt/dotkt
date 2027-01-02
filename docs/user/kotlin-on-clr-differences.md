@@ -145,11 +145,19 @@ For a declaration such as `fun <T> echo(value: T): T = value`, use
 uses one CLR type argument per Kotlin type parameter. Kotlin consumers use
 a separate compiler entry that can carry different storage types.
 
-This projection covers static and final methods on non-generic owners with
-direct scalar type parameters, when the constraints and storage slots can
-be represented by the supplied CLR types. It does not cover virtual slots,
-nested uses of a type parameter, or signatures that collide with another
-declaration. For a Kotlin `T : Comparable<T>` bound the projected method
+For an interface declaring this `echo` without a body, implement
+`public T echo<T>(T value)` in C#. The same typed slot serves calls from
+both languages. A virtual method with bounds that require independent
+Kotlin proofs may instead expose a customization method with a callback.
+
+For an ordinary nonvirtual method taking `Array<Array<T>>`, pass a jagged
+array such as `int[][]`, not a rectangular `int[,]`. The method receives
+the original rows. Kotlin can also produce arrays with a less specific
+runtime component, so a result can be `System.Array` rather than `T[][]`.
+
+The projection depends on the declared bounds and storage. It is not a
+general translation of every nested generic type. For a Kotlin
+`T : Comparable<T>` bound the projected method
 requires `System.IComparable<T>`. A CLR enum satisfies only the non-generic
 interface and therefore cannot be supplied through that entry. Kotlin
 callers retain the Kotlin constraint.
