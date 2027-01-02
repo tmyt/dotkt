@@ -45,7 +45,9 @@ sealed class ReferenceExecutablePayloads
     internal BirInlinePayload InlineByIdentity(string id) =>
         InlineTemplate(id) is { } payload ? (BirInlinePayload)payload.DeepClone() : null;
 
-    internal NullableRepresentationFrame ExpansionFrame(string id) => InlineTemplate(id)?.ExpansionFrame.OrDefault();
+    internal NullableRepresentationDemand.InlineFrame ExpansionFrame(string id) =>
+        InlineTemplate(id) is { ExpansionFrame.HasValue: true } template
+            ? new(template.ExpansionFrame.Value, template.CapturedDispatch.HasValue) : null;
 
     BirInlinePayload InlineTemplate(string id)
     {

@@ -13,7 +13,7 @@ static partial class NullableRepresentationMaterialization
         SupertypeGraph.NullableEdgeProjections edgeProjections = null, NullableWitnessDemand witnesses = null,
         IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> initializerStorage = null)
     {
-        var expansions = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
+        var expansions = new Dictionary<string, NullableRepresentationDemand.InlineFrame>(StringComparer.Ordinal);
         var importedMethods = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, NullableRepresentationFrame> importedTypes = references?.Vocabulary.NullableFrames
             ?? new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
@@ -66,17 +66,18 @@ static partial class NullableRepresentationMaterialization
         var types = new SpellingOverlay<NullableRepresentationFrame>(importedTypes);
         foreach (var owner in demands.Where(owner => owner.IsTypeDeclaration)) types[owner.View.Name] = owners[owner.Declaration];
         var methods = new Dictionary<string, NullableRepresentationFrame>(importedMethods, StringComparer.Ordinal);
-        foreach (var method in demands.SelectMany(owner => owner.Methods))
+        var dispatchTypes = applications.Project(types, retainPhysicalOrder: true);
+        foreach (var owner in demands)
+        foreach (var method in owner.Methods)
             if (method.View.Id is string id)
             {
                 methods[id] = method.Frame;
-                if (method.HasInlineBody) expansions[id] = method.ExpansionFrame;
+                if (method.HasInlineBody) expansions[id] = method.Expansion(owners[owner.Declaration], dispatchTypes, owner.View.Name);
             }
         var calls = new NullableRepresentationDemand.CallFrames(methods, expansions);
         foreach (var root in roots) NullableGenericErasure.PreserveSourceFacts(root, isValue);
         var empty = new NullableRepresentationFrame(0, Array.Empty<int>());
         var applicationTypes = applications.Project(types);
-        var dispatchTypes = applications.Project(types, retainPhysicalOrder: true);
         // A lexical capture can only forward evidence supplied by its
         // enclosing type. Extra storage for its private implementation
         // must be the same in open constructions and closed observations.

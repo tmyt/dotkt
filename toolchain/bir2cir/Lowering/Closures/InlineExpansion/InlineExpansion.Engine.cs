@@ -195,7 +195,7 @@ sealed partial class InlineExpansion
         var dispatch = payload.Recv.OrDefault() == "dispatch";
         var isStatic = payload.Static.OrDefault();
         var receivers = call.Recvs.OrDefault();
-        var readsDispatch = HasThisOutsideSynthClass(body);
+        var readsDispatch = payload.CapturedDispatch.HasValue || HasThisOutsideSynthClass(body);
         var coBind = extension && !isStatic && receivers?.Dispatch.HasValue == true && readsDispatch;
         if (extension && !coBind && readsDispatch)
             Fail(isStatic
@@ -286,6 +286,8 @@ sealed partial class InlineExpansion
                 Init = OptionalField<IBirExpression>.Of(Copy(receiver)) });
             statements.Add(thisSlot);
             defaultDispatch = new BirLocal { Binding = thisSlot.Binding };
+            if (payload.CapturedDispatch.HasValue)
+                substitutions[payload.CapturedDispatch.Value] = defaultDispatch;
             body = (BirValueBlock)RewriteThis(body, thisSlot.Binding.Value, thisType);
             result = (IBirExpression)RewriteThis((BirGraphValue)result, thisSlot.Binding.Value, thisType);
         }

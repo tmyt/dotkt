@@ -1982,6 +1982,7 @@ internal static class BirGraphDom
                 case "typeParams": break;
                 case "params": break;
                 case "parameterStorage": break;
+                case "capturedDispatch": break;
                 case "expansionFrame": break;
                 case "dispatchType": break;
                 case "ret": break;
@@ -2001,6 +2002,7 @@ internal static class BirGraphDom
             TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!, bindings)).ToArray()),
             ParameterStorage = Field<TypeNode[]>(fields, "parameterStorage", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            CapturedDispatch = Field<BirLocalBinding>(fields, "capturedDispatch", value => bindings.Intern(value!.GetValue<int>())),
             ExpansionFrame = Field<NullableRepresentationFrame>(fields, "expansionFrame", value => DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(value!.GetValue<string>())),
             DispatchType = Field<TypeNode>(fields, "dispatchType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
