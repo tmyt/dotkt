@@ -291,10 +291,9 @@ fixed by making the final emitter search harder.
 1. Keep the existing trusted origin check separate from version selection.
    The value `DotKt.Compiler=metadata-v1` is also consumed by
    [runtime reflection](../libraries/stdlib/clr/DotKt/Runtime/CompilerServices/EnumRuntime.kt);
-   update the writer and runtime reader together for V1. The current string
-   has no compatibility status. Add a single assembly-level
-   ABI descriptor (use standard AssemblyMetadata, not a per-symbol carrier).
-   `DotKt.Abi=1` selects a complete, specified profile. V1 fixes the
+   preserve recognition of this marker on V1 assemblies. It identifies the
+   producer, not the payload version. A separate, single assembly-level
+   `AssemblyMetadata` entry, `DotKt.Abi=1`, selects the profile. V1 fixes the
    common runtime protocol, metadata envelope and row/operand schemas, Kotlin
    metadata dialect and published executable dialect. Record the actual
    upstream metadata version once if not already in the selected header.
@@ -672,9 +671,9 @@ implementation is not such a limitation.
 
 ### Defaults and helper inputs
 
-The current [evaluator](../toolchain/bir2cir/Metadata/DefaultEvaluatorPublishing.cs)
-collects first reads. That order is not a callable interface. Give every
-eligible externally callable non-inline default an evaluator slot on its
+The [evaluator planner](../toolchain/bir2cir/Metadata/DefaultEvaluatorPublishing.cs)
+allocates inputs from the declaration before visiting the expression. Every
+eligible externally callable non-inline default has an evaluator slot on its
 **declaring** callable, keyed by owner, callable and logical parameter index.
 Emit it even when a new expression can be folded or the parameter is unused;
 an optimized current call must not make an old callable disappear. For V1
@@ -707,8 +706,8 @@ prior entries, including their default slots, for compatible evolution.
   Unaffected generic declarations stay
   thin. An imported entry's actual published frame wins.
 - [Body demand](../toolchain/bir2cir/Lowering/Generics/NullableRepresentationDemand.Typed.cs)
-  currently expands even a TypeDef via private code. Reuse fixed-slot
-  implementation lowering for additional *derivable* local representations.
+  must not expand a published TypeDef or MethodDef. Use fixed-slot lowering
+  for additional *derivable* local representations.
   Isolate private storage behind a private representation when legal. Never
   extend a public frame from a call graph or a private field, deduce an exact
   type from a sample value, or replace an invariant address with an object.
