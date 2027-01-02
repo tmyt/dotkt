@@ -11,7 +11,7 @@ static partial class NullableRepresentationMaterialization
         Func<TypeNode.Fqn, bool, NullableRepresentationFrame, TypeNode> argumentHead = null,
         GenericRepresentationPolicy policy = null, IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null,
         SupertypeGraph.NullableEdgeProjections edgeProjections = null, NullableWitnessDemand witnesses = null,
-        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> opaqueStorage = null)
+        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> initializerStorage = null)
     {
         var expansions = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
         var importedMethods = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
@@ -35,7 +35,7 @@ static partial class NullableRepresentationMaterialization
         foreach (var root in roots) FindCalls(root);
         var applications = new InnerApplicationFrames(roots, references);
         var inheritedBindings = InheritedMemberOwnerBinding.SelectMergedAbstractObligations(roots);
-        var initializers = NullableStorageInitializers.Collect(roots, opaqueStorage);
+        var initializers = NullableStorageInitializers.Collect(roots, initializerStorage);
         var demands = NullableRepresentationDemand.Collect(roots, importedTypes, importedMethods, policy, applications,
             declaredMethods, references, witnesses, inheritedBindings, initializers, expansions);
         if (initializers.Count != 0)

@@ -22,7 +22,12 @@ static partial class KotlinGenericScalarSlots
         && HasOrdinaryScalarConstructors(owner, binders, refs);
 
     static bool IsOrdinaryOwnerBinder(TypeNode.Tv variable, BirTypeParameter[] parameters) =>
-        variable is { Scope: "type", DefinitelyNotNull: not true } && (uint)variable.I < (uint)parameters.Length
+        variable.DefinitelyNotNull != true && IsManagedOwnerBinder(variable, parameters);
+
+    // Qualification affects a scalar value, not whether the enclosing
+    // constructed reference can be held in an opaque field.
+    static bool IsManagedOwnerBinder(TypeNode.Tv variable, BirTypeParameter[] parameters) =>
+        variable.Scope == "type" && (uint)variable.I < (uint)parameters.Length
         && !parameters[variable.I].SpecialConstraints.OrEmpty().Contains("allowsRefStruct");
 
     static IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> ProjectStorage(IReadOnlyList<BirFileDeclaration> roots,
@@ -30,7 +35,7 @@ static partial class KotlinGenericScalarSlots
         GenericRepresentationPolicy policy, ReferenceMetadataIndex refs)
     {
         var fields = new Dictionary<FieldDefinitionIdentity, (TypeNode Storage, bool Nested)>();
-        var opaqueStorage = new Dictionary<FieldDefinitionIdentity, TypeNode>();
+        var initializerStorage = new Dictionary<FieldDefinitionIdentity, TypeNode>();
         var accessors = new Dictionary<string, (TypeNode Storage, bool Getter)>(StringComparer.Ordinal);
         foreach (var (owner, scalarStorage) in owners)
         {
@@ -50,6 +55,12 @@ static partial class KotlinGenericScalarSlots
                 var type = field.Type.OrDefault();
                 var scalar = scalarStorage && type is TypeNode.Tv variable && IsOrdinaryOwnerBinder(variable, parameters);
                 var physical = scalar ? new TypeNode.Fqn("object") : NestedStorage(type, parameters, policy);
+                var chosen = physical ?? type;
+                // Initialization needs only the chosen FieldDef slot. It
+                // can transport a value without owning the producer's frame
+                // whether this pass changed storage or it was already closed.
+                if (NullableStorageInitializers.CanTransport(chosen))
+                    initializerStorage.Add(identity, chosen);
                 if (physical == null) continue;
 
                 // Keep the original source slot. The new definition transports
@@ -59,7 +70,6 @@ static partial class KotlinGenericScalarSlots
                 fields.Add(identity, (physical, !scalar));
                 if (!scalar)
                 {
-                    opaqueStorage.Add(identity, physical);
                     ProjectStorageResult(field.Init.OrDefault(), physical);
                     ProjectPrivateStorageAccessors(owner, field, identity, physical, accessors);
                 }
@@ -67,7 +77,7 @@ static partial class KotlinGenericScalarSlots
         }
         if (fields.Count != 0)
             foreach (var root in roots) Rewrite(root);
-        return opaqueStorage;
+        return initializerStorage;
 
         void Rewrite(BirGraphValue node)
         {
@@ -114,16 +124,14 @@ static partial class KotlinGenericScalarSlots
     // construction, casts and element operations still own their exact types.
     static void ProjectStorageResult(IBirExpression value, TypeNode physical)
     {
+        NullableStorageInitializers.ProjectResultType(value, physical);
         switch (value)
         {
             case BirConditional conditional:
-                conditional.Type = physical;
                 ProjectStorageResult(conditional.Then.OrDefault(), physical);
                 ProjectStorageResult(conditional.Else.OrDefault(), physical);
                 break;
             case BirValueBlock block:
-                if (block.Type.HasValue) block.Type = physical;
-                if (block.Sty.HasValue) block.Sty = physical;
                 ProjectStorageResult(block.Result.OrDefault(), physical);
                 break;
         }
@@ -141,7 +149,7 @@ static partial class KotlinGenericScalarSlots
         // The private carrier is independent of those transitive demands.
         var dependsOnOwner = false;
         BirGraphNameFields.VisitTypeNodes(type, node => {
-            if (node is TypeNode.Tv variable && IsOrdinaryOwnerBinder(variable, parameters))
+            if (node is TypeNode.Tv variable && IsManagedOwnerBinder(variable, parameters))
                 dependsOnOwner = true;
         });
         if (!dependsOnOwner) return null;

@@ -2,9 +2,9 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// A private storage initializer only needs to transport its result to the
-// selected FieldDef. Keep the store (including initonly) and its control
-// flow in the constructor. Only a closed, receiverless value may move.
+// A private storage initializer transports its result to the selected
+// FieldDef. Keep the store (including initonly) and its control flow in the
+// constructor. Only the closed, receiverless result producer may move.
 static class NullableStorageInitializers
 {
     internal sealed record Operands(TypeNode[] Types, IBirExpression[] Arguments, Action<IBirExpression[]> Substitute);
@@ -12,6 +12,31 @@ static class NullableStorageInitializers
         TypeNode Storage, Operands Inputs)
     {
         internal NullableRepresentationDemand.Variables Demand { get; } = new();
+    }
+
+    internal static bool CanTransport(TypeNode storage)
+    {
+        if (storage == null || SignatureValueTypes.IsVoid(storage)) return false;
+        var independent = true;
+        BirGraphNameFields.VisitTypeNodes(storage, type => independent &=
+            type is not (TypeNode.Tv or TypeNode.ByRef or TypeNode.Ptr or TypeNode.FnPtr));
+        return independent;
+    }
+
+    // A result join on the way to a selected storage slot transports that
+    // slot's type, not the component representation of the chosen arm.
+    internal static void ProjectResultType(IBirExpression value, TypeNode storage)
+    {
+        switch (value)
+        {
+            case BirConditional branch:
+                branch.Type = storage;
+                break;
+            case BirValueBlock block:
+                if (block.Type.HasValue) block.Type = storage;
+                if (block.Sty.HasValue) block.Sty = storage;
+                break;
+        }
     }
 
     internal static IReadOnlyDictionary<BirGraphValue, Plan> Collect(IReadOnlyList<BirFileDeclaration> roots,
@@ -55,6 +80,7 @@ static class NullableStorageInitializers
             {
                 // Keep each branch and value-block prefix at its original
                 // evaluation point, even when the producer itself can move.
+                ProjectResultType(value, physical);
                 switch (value)
                 {
                     case null:
@@ -95,7 +121,32 @@ static class NullableStorageInitializers
         };
         if (operands?.Arguments == null || operands.Types?.Length != operands.Arguments.Length ||
             operands.Types.Any(type => SignatureValueTypes.Of(type) is TypeNode.ByRef)) return null;
-        return Closed(expression, operands.Arguments) ? operands : null;
+        if (!Closed(expression, operands.Arguments)) return null;
+
+        // A formal parameter belongs to the operation, not necessarily to
+        // the cut. Leave independent producers with the operation. A closed
+        // argument cannot observe or write a constructor-local binding, so
+        // plain local reads can cross it. Keep the order of all other
+        // observable evaluations, including mutable-location reads.
+        var args = operands.Arguments;
+        var outside = new List<int>();
+        var laterEffect = false;
+        for (int i = args.Length - 1; i >= 0; i--)
+        {
+            var actual = (BirGraphValue)args[i];
+            var stable = ValueStability.IsReReadable((actual as BirGraphNode)?.Tag);
+            if ((!laterEffect || stable) && Closed(actual)) continue;
+            outside.Add(i);
+            if (actual is not BirLocal && !stable) laterEffect = true;
+        }
+        outside.Reverse();
+        if (outside.Count == args.Length) return operands;
+        return new(outside.Select(i => operands.Types[i]).ToArray(), outside.Select(i => args[i]).ToArray(),
+            replacements => {
+                var forwarded = args.ToArray();
+                for (int i = 0; i < replacements.Length; i++) forwarded[outside[i]] = replacements[i];
+                operands.Substitute(forwarded);
+            });
     }
 
     static bool Closed(BirGraphValue expression, IBirExpression[] excluded = null)
@@ -124,14 +175,14 @@ static class NullableStorageInitializers
     internal static void Materialize(IReadOnlyList<NullableRepresentationDemand.SourceOwnerDemand> demands,
         IReadOnlyDictionary<BirGraphValue, Plan> initializers, InnerApplicationOrder order)
     {
-        var plansByOwner = initializers.Values.Where(plan => plan.Demand.OwnerNullableOnly && plan.Demand.Type.Count != 0)
+        var plansByOwner = initializers.Values.Where(plan => plan.Demand.OwnerOnly && plan.Demand.Count != 0)
             .ToLookup(plan => plan.Owner, ReferenceEqualityComparer.Instance);
         foreach (var owner in demands)
         {
             if (!plansByOwner.Contains(owner.Declaration)) continue;
-            var plans = plansByOwner[owner.Declaration];
             var frame = owner.Frame;
-            if (!plans.Any(plan => plan.Demand.Type.Except(frame.NullableIndices).Any())) continue;
+            var plans = plansByOwner[owner.Declaration].Where(plan => plan.Demand.Missing("type", frame).Any()).ToArray();
+            if (plans.Length == 0) continue;
             var methods = owner.View.Methods.OrEmpty().ToList();
             var names = methods.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
             var application = new TypeNode.Fqn(owner.View.Name, Enumerable.Range(0, frame.SourceArity)
@@ -140,7 +191,6 @@ static class NullableStorageInitializers
             var suffix = 0;
             foreach (var plan in plans)
             {
-                if (!plan.Demand.Type.Except(frame.NullableIndices).Any()) continue;
                 string name;
                 do { name = "$storageInitializer$" + suffix++; } while (!names.Add(name));
                 var id = DeclarationIdentityBinding.PhysicalOnlyId(owner.View.Name, name);

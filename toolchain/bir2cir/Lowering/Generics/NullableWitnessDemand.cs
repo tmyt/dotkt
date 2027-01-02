@@ -16,9 +16,8 @@ sealed partial class NullableWitnessDemand
     readonly IReadOnlyDictionary<string, int[]> _localDeclarations;
     readonly IReadOnlyDictionary<string, int[]> _reifiedDeclarations;
     readonly ReferenceMetadataIndex _refs;
-    IReadOnlySet<string> Published { get; init; }
-    internal int[] PublishedReified(string id) =>
-        id != null && Published?.Contains(id) == true ? _reifiedDeclarations[id] : [];
+    internal int[] ReifiedBinders(string id) =>
+        id != null && _reifiedDeclarations.TryGetValue(id, out var binders) ? binders : [];
     bool reflectedOnly;
     internal NullableWitnessDemand Reflected { get; private set; }
 

@@ -83,7 +83,8 @@ sealed partial class ClrGenericScalarFacades
         call.Virtual = false;
     }
 
-    sealed record SlotProjection(BirMethodImpl Slot, NullableRepresentationFrame Frame, BirTypeParameter[] Parameters);
+    sealed record SlotProjection(BirMethodImpl Slot, NullableRepresentationFrame Frame, BirTypeParameter[] Parameters,
+        bool[] DisallowNullInputs);
 
     SlotProjection ProjectEdge(BirMethodImpl edge, ReferenceMetadataIndex refs)
     {
@@ -92,6 +93,7 @@ sealed partial class ClrGenericScalarFacades
         var slot = new BirMethodImpl { Owner = owner };
         NullableRepresentationFrame frame;
         BirTypeParameter[] rows;
+        bool[] disallowNull;
         if (edge.LocalMethodDefinition is { } local && virtualBodies.TryGetValue(local, out var pair))
         {
             var surface = pair.Surface;
@@ -100,6 +102,8 @@ sealed partial class ClrGenericScalarFacades
             slot.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(surface);
             slot.Member = surface.Name;
             slot.Params = surface.Params.Value.Select(p => Close(FunctionSignatureIdentity.SignatureType(p))).ToArray();
+            var attribute = ClrMemberResolution.CoreOwner(refs, DisallowNullType);
+            disallowNull = surface.Params.Value.Select(p => HasDisallowNull(p, attribute, refs)).ToArray();
             slot.Ret = Close(surface.Ret.Value);
         }
         else if (edge.SelectedReferenceMethod is { } declaration
@@ -112,11 +116,15 @@ sealed partial class ClrGenericScalarFacades
             slot.SelectedReferenceMethod = selected;
             slot.Member = selected.Name;
             slot.Params = signature.Parameters.Select(Close).ToArray();
+            var attribute = refs.CoreType(DisallowNullType);
+            disallowNull = selected.GetParameters().Select(p =>
+                p.GetCustomAttributesData().Any(a => a.AttributeType == attribute)).ToArray();
             slot.Ret = Close(signature.Return);
         }
         else return null;
         slot.Arity = rows.Length;
-        return new(slot, frame, KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(rows, owner.Args ?? []));
+        return new(slot, frame, KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(rows, owner.Args ?? []),
+            disallowNull);
     }
 
     // The actual implementation may be an inherited forwarding method, a
@@ -158,8 +166,14 @@ sealed partial class ClrGenericScalarFacades
                             Name = method.Params.Value[i].Name, Type = BirGraphValue.CopyType(type),
                         }).ToArray();
                         var signature = method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+                        // Even when the body is a generated covariant bridge, this
+                        // entry implements the selected CLR declaration's contract.
+                        var checks = new List<IBirStatement>();
+                        for (var i = 0; i < parameters.Length; i++)
+                            if (view.DisallowNullInputs[i])
+                                RequireNonNull(parameters[i], checks, refs, referenceBuild);
                         var draft = Forward(owner, method, refs, referenceBuild, view.Parameters, arguments,
-                            signature, method.Ret.Value, parameters, slot.Ret.Value, [],
+                            signature, method.Ret.Value, parameters, slot.Ret.Value, checks,
                             slot.Params.Value.Select(type => type is TypeNode.Tv).ToArray(), slot.Ret.Value is TypeNode.Tv, []);
                         BindArrayArguments(selected, selected.Name, draft, view.Frame, refs, _ => Allocate());
                         target = draft.Method;

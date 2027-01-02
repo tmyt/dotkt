@@ -21,7 +21,7 @@ static partial class NullableRepresentationDemand
         public HashSet<int> Type => For("type", RepresentationRole.Nullable);
         public HashSet<int> Method => For("method", RepresentationRole.Nullable);
         public int Count => _indices.Values.Sum(indices => indices.Count);
-        internal bool OwnerNullableOnly => Count == Type.Count;
+        internal bool OwnerOnly => CompanionRoles.All(role => For("method", role).Count == 0);
 
         internal IEnumerable<NullableRepresentationFrame.Slot> Missing(string scope, NullableRepresentationFrame frame) =>
             CompanionRoles.SelectMany(role => For(scope, role).Order()

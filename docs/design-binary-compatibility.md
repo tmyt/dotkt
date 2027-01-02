@@ -746,6 +746,16 @@ prior entries, including their default slots, for compatible evolution.
   before erasure. For separately callable reified operations prove that
   the declaration-time evidence actually supports the same operation.
   A descriptor usable in a predicate is not by itself a CLR type argument.
+- A definitely-not-null use of a **non-reified** binder restricts the value.
+  It does not introduce a new reification capability. Preserve a component
+  required by the public declaration, and keep an exact component supplied
+  by an inline expansion. For an implementation-only use, derive the local
+  representation from the declaration's available arguments. In particular,
+  when a Kotlin caller's nullable value type has already erased to object,
+  a list local to that body may have object storage. Do not infer a component
+  from a value or promise a more specific CLR construction behind an
+  `Any` result. A C# caller's explicit closed type, including `int?`, is
+  still the supplied type; a `T & Any` input rejects null.
 - Evidence that a callee cannot derive must cross the boundary **before it
   first needs it**. For public semantic reified parameters reserve the complete
   evidence capability per reified binder in source order at the Kotlin entry,

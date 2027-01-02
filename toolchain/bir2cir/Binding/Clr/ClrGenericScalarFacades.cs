@@ -271,7 +271,9 @@ sealed partial class ClrGenericScalarFacades
     };
 
     static bool Scalar(TypeNode type) =>
-        type is TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } || ConcreteScalar(type);
+        // Qualification constrains the value, not the explicit CLR type argument.
+        // Create applies the same DisallowNull contract and check as for reified T.
+        type is TypeNode.Tv { Scope: "method" } || ConcreteScalar(type);
 
     internal static bool ConcreteScalar(TypeNode type) => type switch {
         TypeNode.Fqn { Args: null or { Length: 0 } } => true,
@@ -808,8 +810,7 @@ sealed partial class ClrGenericScalarFacades
         {
             if (source.Parameters[i] is not { DefinitelyNotNull: true }) continue;
             // T & Any restricts this value, not the caller's choice of T.
-            DisallowNull(parameters[i], refs);
-            if (!referenceBuild) checks.Add(CheckNonNullArgument(parameters[i], refs));
+            RequireNonNull(parameters[i], checks, refs, referenceBuild);
         }
         if (source.NominalInputs is { } logicalInputs)
             for (var i = 0; i < parameters.Length; i++)
@@ -953,11 +954,17 @@ sealed partial class ClrGenericScalarFacades
             ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)p.Default.Value).DeepClone()) : default,
     };
 
-    static void DisallowNull(BirParameter parameter, ReferenceMetadataIndex refs)
+    const string DisallowNullType = "System.Diagnostics.CodeAnalysis.DisallowNullAttribute";
+
+    static bool HasDisallowNull(BirParameter parameter, TypeNode.Fqn attribute, ReferenceMetadataIndex refs) =>
+        parameter.Attrs.OrEmpty().Any(a => a.Attr.OrDefault() is TypeNode.Fqn type
+            && refs.SameNominalTypeDefinition(type, attribute));
+
+    static void RequireNonNull(BirParameter parameter, List<IBirStatement> checks, ReferenceMetadataIndex refs, bool referenceBuild)
     {
-        var attribute = ClrMemberResolution.CoreOwner(refs, "System.Diagnostics.CodeAnalysis.DisallowNullAttribute");
-        if (parameter.Attrs.OrEmpty().Any(a => a.Attr.OrDefault() is TypeNode.Fqn type
-            && refs.SameNominalTypeDefinition(type, attribute))) return;
+        if (!referenceBuild) checks.Add(CheckNonNullArgument(parameter, refs));
+        var attribute = ClrMemberResolution.CoreOwner(refs, DisallowNullType);
+        if (HasDisallowNull(parameter, attribute, refs)) return;
         parameter.Attrs = parameter.Attrs.OrEmpty().Append(new BirAttribute {
             Attr = attribute, AttrAssembly = attribute.Assembly, AttrExternal = true,
             ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirAttributeValue>(),
