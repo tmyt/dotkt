@@ -22,6 +22,10 @@ static partial class NullableRepresentationDemand
         public HashSet<int> Method => For("method", RepresentationRole.Nullable);
         public int Count => _indices.Values.Sum(indices => indices.Count);
         internal bool OwnerNullableOnly => Count == Type.Count;
+        // A region has only its enclosing instance's type arguments. Never
+        // outline an operand that private body dispatch cannot supply.
+        internal bool CanOutline => CompanionRoles.All(role => For("method", role).Count == 0
+            && (BodyDispatchRole(role) || For("type", role).Count == 0));
 
         internal IEnumerable<NullableRepresentationFrame.Slot> Missing(string scope, NullableRepresentationFrame frame) =>
             CompanionRoles.SelectMany(role => For(scope, role).Order()
