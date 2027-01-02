@@ -19,6 +19,10 @@ private class GenericJaggedArrayEcho : JaggedTransform {
     override fun <T> Apply(values: Array<Array<T>>): Array<Array<T>> = values
 }
 
+private fun swapProjected(values: Array<*>): String = Api.SwapFirstPair(values)
+
+private fun swapProjected(receiver: ArrayElements, values: Array<*>): String = receiver.SwapFirstPair(values)
+
 private fun <T> checkNativeJaggedArrays(values: Array<Array<T>>, replacement: Array<Array<T>>) {
     val nested = System.Collections.Generic.List<Array<Array<T>>>()
     nested.Add(values)
@@ -78,5 +82,23 @@ class GenericArrayBoundaryTests {
         checkNativeJaggedArrays(arrayOf(arrayOf(1)), arrayOf(arrayOf(2)))
         val scalar = GenericNativeScalar(42)
         check(Api.ReadScalar(scalar) == 42 && Api.ScalarSignatureMatches(scalar))
+        checkProjectedNativeGenericVectors()
+    }
+
+    private fun checkProjectedNativeGenericVectors() {
+        val numbers = arrayOf(1, 2)
+        check(Api.SwapFirstPair(numbers) == "System.Int32")
+        check(numbers[0] == 2 && numbers[1] == 1)
+        check(swapProjected(numbers) == "System.Int32")
+        check(numbers[0] == 1 && numbers[1] == 2)
+
+        // A String[] could reach an object[] parameter by CLR covariance, but T must still be String.
+        val texts = arrayOf("first", "second")
+        check(swapProjected(texts) == "System.String")
+        check(texts[0] == "second" && texts[1] == "first")
+        check(swapProjected(emptyArray<String>()) == "System.String")
+
+        check(swapProjected(ArrayElements(), numbers) == "System.Int32")
+        check(numbers[0] == 2 && numbers[1] == 1)
     }
 }

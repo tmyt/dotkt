@@ -93,7 +93,7 @@ static partial class CapturedGenericInvocation
             return lexical.GetValueOrDefault(id);
         }
 
-        CapturedGenericArgument[] Capture(IBirExpression[] arguments, TypeNode[] signature)
+        CapturedGenericArgument[] Capture(IBirExpression[] arguments, TypeNode[] signature, bool native)
         {
             // Use-site projections hide the invariant owner's actual argument:
             // neither an out bound nor an in bound is the CLR construction.
@@ -107,12 +107,33 @@ static partial class CapturedGenericInvocation
             // Do not look through nullable or constructed types: their storage need not be T.
             static bool IsMethodSlot(TypeNode type) => type is TypeNode.Oblivious oblivious
                 ? IsMethodSlot(oblivious.Of) : type is TypeNode.Tv { Scope: "method" };
+            // A CLR T[] fixes T even when Kotlin only sees Array<*>. Follow
+            // the declared vector depth, not the nesting of the runtime value:
+            // for T[] receiving int[][] the witness is int[], not int.
+            static bool ProjectedVector(TypeNode formal, TypeNode actual)
+            {
+                while (FBoundStarProjectionErasure.StripSourceNullability(formal) is TypeNode.Array { Rank: 1, SzArray: true } parameter
+                    && FBoundStarProjectionErasure.StripSourceNullability(actual) is TypeNode.Array argument)
+                {
+                    formal = parameter.Elem;
+                    actual = argument.Elem;
+                    if (IsMethodSlot(formal)) return actual is TypeNode.Star or TypeNode.Projection;
+                }
+                return false;
+            }
+
             var captures = new List<CapturedGenericArgument>();
             for (var index = 0; index < arguments.Length && index < signature.Length; index++)
             {
+                var argument = BirNodeType.Of(arguments[index] as BirGraphNode);
+                if (native && ProjectedVector(signature[index], argument))
+                {
+                    captures.Add(new CapturedGenericArgument { Argument = index, OwnerPositions = Array.Empty<int>() });
+                    continue;
+                }
                 if (CaptureOwner(signature[index]) is not { Args: { } formalArgs } formal
                     || !formalArgs.Any(IsMethodSlot)
-                    || CaptureOwner(BirNodeType.Of(arguments[index] as BirGraphNode)) is not { Args: { } actualArgs } actual
+                    || CaptureOwner(argument) is not { Args: { } actualArgs } actual
                     || !actualArgs.Any(NeedsCapture)) continue;
                 var formalOwner = OwnerIdentity(formal);
                 actualArgs = View(actual, formalOwner);
@@ -234,7 +255,7 @@ static partial class CapturedGenericInvocation
                 case BirCallStatic call when call.TypeArgs.OrDefault() is { Length: > 0 }
                     && !call.SuspendCall.OrDefault() && call.Args.HasValue
                     && (call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault()) is { } signature:
-                    var staticCaptures = Capture(call.Args.Value, signature);
+                    var staticCaptures = Capture(call.Args.Value, signature, call.Target.Kind.OrDefault() == "native");
                     return staticCaptures.Length == 0 ? call : call with {
                         _capturedGenericArgument = staticCaptures,
                         _capturedGenericTarget = call.DeclarationId.HasValue ? call.DeclarationId : call._capturedGenericTarget,
@@ -243,7 +264,7 @@ static partial class CapturedGenericInvocation
                 case BirCallInstance call when call.TypeArgs.OrDefault() is { Length: > 0 }
                     && !call.SuspendCall.OrDefault() && call.Args.HasValue
                     && (call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault()) is { } signature:
-                    var instanceCaptures = Capture(call.Args.Value, signature);
+                    var instanceCaptures = Capture(call.Args.Value, signature, call.Target.Kind.OrDefault() == "native");
                     return instanceCaptures.Length == 0 ? call : call with {
                         _capturedGenericArgument = instanceCaptures,
                         _capturedGenericTarget = call.DeclarationId.HasValue ? call.DeclarationId : call._capturedGenericTarget,
