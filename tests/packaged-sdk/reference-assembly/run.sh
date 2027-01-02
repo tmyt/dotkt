@@ -150,6 +150,7 @@ class ExtensionIndex {
     @kotlin.clr.ClrName("ReadKey")
     operator fun get(key: String): Int = key.length + bias
     operator fun set(key: String, replacement: Int) { bias = replacement - key.length }
+    @kotlin.clr.ClrName("ReadNumber")
     operator fun get(index: Int): Int = index
 }
 
@@ -1381,10 +1382,11 @@ EOF
 sed -i '/^open class MemberIndex : MemberRead {$/a\    private val Item = 1\n    private fun get_Item(key: String): Int = key.length * Item\n    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70' "$lib/Api.kt"
 sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key: String): Int = get_Item(key)/' "$lib/Api.kt"
 # Evolving an ordinary constructor or operator still publishes the earlier
-# erased owner frame and CLR indexer. The existing frozen callers use both.
+# erased owner frame and CLR indexer. The new short Int getter competes
+# with the old one, while for String it is the long getter that is new.
 sed -i 's/^class MemberSlot<T>(private var value: T) {$/class MemberSlot<T>(private var value: T, @IntroducedAt("2") extra: Int = 0) {/;
         /^class ExtensionIndex {$/,/^}$/ {
-            /^    operator fun get(index: Int): Int = index$/c\    operator fun get(index: Int, @IntroducedAt("2") offset: Int = 0): Int = index + offset\n    @kotlin.clr.ClrName("ReadOffsetKey") operator fun get(key: String, @IntroducedAt("2") offset: Int = 0): Int = key.length + offset + 100
+            /^    operator fun get(index: Int): Int = index$/c\    operator fun get(index: Int, @IntroducedAt("2") offset: Int = 0): Int = index + offset\n    @kotlin.clr.ClrName("ReadNewNumber") operator fun get(index: Int): Int = index + 200\n    @kotlin.clr.ClrName("ReadOffsetKey") operator fun get(key: String, @IntroducedAt("2") offset: Int = 0): Int = key.length + offset + 100
         }' "$lib/Api.kt"
 grep -Fq 'operator fun get(key: String, @IntroducedAt("2") offset:' "$lib/Api.kt"
 # The added public overloads can collide under CLR erasure. Only the
@@ -1434,6 +1436,7 @@ sed -i 's/^class MemberSlot<T>(private var value: T, @IntroducedAt("2") extra: I
         /^class ExtensionIndex {$/,/^}$/ {
             s/^    operator fun get(index: Int, @IntroducedAt("2") offset: Int = 0): Int = index + offset$/    operator fun get(index: Int): Int = index/
             /^    @kotlin.clr.ClrName("ReadOffsetKey") operator fun get(key: String,/d
+            /^    @kotlin.clr.ClrName("ReadNewNumber") operator fun get(index: Int)/d
         }' "$lib/Api.kt"
 if grep -Fq 'operator fun get(key: String, @IntroducedAt("2") offset:' "$lib/Api.kt"; then
     echo 'The original producer still has the competing overload.' >&2

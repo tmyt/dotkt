@@ -61,23 +61,27 @@ static partial class CompanionExtensionBinding
                 slots[1..(setter ? ^1 : ^0)].Select(InBlock).ToArray(), InBlock(result), block, forward));
         }
 
-        if (accessors.Count == 0) return;
-        var sameIndexes = EqualityComparer<TypeNode[]>.Create((a, b) => a.SequenceEqual(b), a => a.Length);
-        foreach (var block in accessors.GroupBy(a => (Namespace: NamespaceOf(a.File.FileClass.Value), a.Receiver)))
-        foreach (var group in block.GroupBy(a => a.Indexes, sameIndexes))
+        // The indexer is a CLR view. In particular, an ordinary function and
+        // a reflective function can have exactly the same delegate slot.
+        TypeNode View(TypeNode type) => FunctionValueRepresentation.RepresentType(type, refs.IsByRefLikeFqn);
+
+        // The published slot key is also the grouping key: constraints and
+        // scoped types must discriminate consistently at both steps.
+        foreach (var group in accessors.GroupBy(a => (Namespace: NamespaceOf(a.File.FileClass.Value),
+            Slot: PublishedCallableShape.ExtensionIndexerKey(View(a.Receiver), a.Indexes.Select(View).ToArray(), a.Parameters))))
         {
-            // A historical forwarder can fill a role, but must not displace an
-            // authored accessor. Keep ties so we still reject ambiguous groups.
-            var members = group.GroupBy(a => a.Role, StringComparer.Ordinal)
-                .OrderBy(role => role.Key, StringComparer.Ordinal)
-                .SelectMany(role => role.GroupBy(a => a.Method.VersionOverload.HasValue).MinBy(rank => rank.Key).Take(2))
-                .ToArray();
-            var first = members[0];
-            if (members.Length > 2 || members.Length == 2 &&
-                (first.Role == members[1].Role || first.Value != members[1].Value
-                    || !SameBounds(first.Parameters, members[1].Parameters))) continue;
+            var getters = group.Where(a => a.Role == "get").ToArray();
+            var getter = UniquePreferred(getters);
+            var setters = group.Where(a => a.Role == "set");
+            if (getter != null)
+            {
+                // An incompatible or ambiguous setter must not hide a getter.
+                var valueKey = PublishedCallableShape.SignatureTypeKey(getter.Value);
+                setters = setters.Where(a => PublishedCallableShape.SignatureTypeKey(a.Value) == valueKey);
+            }
+            var setter = getter == null && getters.Length != 0 ? null : UniquePreferred(setters);
             marker ??= new ExtensionMarker(refs.RuntimeCapabilities.ExtensionMarkerConstructor());
-            PublishIndexer(block.Key.Namespace, first, members, refs, marker);
+            PublishIndexer(group.Key.Namespace, group.Key.Slot, group, getter, setter, signatures.Overloads, refs, marker);
         }
 
         bool IsClass(TypeNode.Fqn type) => type.DeclarationAssembly == null && localTypes.TryGetValue(type.Name, out var local)
@@ -99,10 +103,11 @@ static partial class CompanionExtensionBinding
 
         static string NamespaceOf(string owner) => owner[..(owner.LastIndexOf('.') + 1)];
 
-        static bool SameBounds(BirTypeParameter[] left, BirTypeParameter[] right) =>
-            left.Length == right.Length && left.Zip(right).All(pair =>
-                pair.First.SpecialConstraints.OrEmpty().SequenceEqual(pair.Second.SpecialConstraints.OrEmpty())
-                && pair.First.Constraints.OrEmpty().SequenceEqual(pair.Second.Constraints.OrEmpty()));
+        // A historical forwarder can fill a role but not displace an authored
+        // accessor. Equal best candidates remain ambiguous.
+        static IndexerAccessor UniquePreferred(IEnumerable<IndexerAccessor> candidates) =>
+            candidates.GroupBy(a => a.Method.VersionOverload.HasValue).MinBy(rank => rank.Key)?.Take(2).ToArray()
+                is [var only] ? only : null;
     }
 
     // Only receiver variables can bind the extension block. A storage
@@ -138,25 +143,24 @@ static partial class CompanionExtensionBinding
         return true;
     }
 
-    static void PublishIndexer(string ns, IndexerAccessor first, IndexerAccessor[] members, ReferenceMetadataIndex refs,
-        ExtensionMarker marker)
+    static void PublishIndexer(string ns, string key, IEnumerable<IndexerAccessor> candidates, IndexerAccessor getter,
+        IndexerAccessor setter, PublishedCallableShapes shapes, ReferenceMetadataIndex refs, ExtensionMarker marker)
     {
-        // A call to the published slot must not depend on the accessor that
-        // supplies it today. The receiver is first, followed by ordered indices;
-        // SignatureTypeKey uses scoped types and returns fixed-size hex strings.
-        var key = StableId("dotkt-extension-indexer:v1:" + string.Join(":",
-            first.Indexes.Prepend(first.Receiver).Select(PublishedCallableShape.SignatureTypeKey)));
+        var first = getter ?? setter ?? candidates.First();
         var container = ns + "<>dotkt$Indexers$" + key;
         var markerName = "<M>$" + key;
         var implementations = new List<BirFunctionDeclaration>();
         var signatures = new List<BirFunctionDeclaration>();
         var parameters = PhysicalReceiverTypeParameters(first.Parameters);
         foreach (var parameter in parameters) parameter.RewriteTypeFieldsInPlace(InGroup);
-        foreach (var accessor in members)
+        // A compiled C# access names the static implementation, not the
+        // property. Publish each source slot independently of which accessor
+        // a new C# caller selects through the current property.
+        foreach (var accessor in candidates)
         {
             var source = accessor.Method;
-            var name = accessor.Role + "_Item";
             var owner = accessor.File.FileClass.Value;
+            var name = accessor.Role + "_Item$" + shapes.Method(source).Suffix("extension-indexer", owner);
             TypeNode[] arguments = accessor.Role == "get" ? [accessor.Receiver, .. accessor.Indexes]
                 : [accessor.Receiver, .. accessor.Indexes, accessor.Value];
             var result = accessor.Role == "get" ? accessor.Value : source.Ret.Value;
@@ -166,6 +170,7 @@ static partial class CompanionExtensionBinding
                 Ret = Physical(result), RetNullableFlags = Annotations(result),
                 TypeParams = accessor.Parameters.Select(p => (BirTypeParameter)p.DeepClone()).ToArray(),
             };
+            implementation.DeclarationSourceName = source.Name;
             SetPhysicalOnlyIdentity(implementation, source, "indexer-implementation");
             var call = new BirCallStatic {
                 Target = BirStaticTarget.Kotlin(source.DeclarationId.Value, owner: new TypeNode.Fqn(owner)),
@@ -179,6 +184,7 @@ static partial class CompanionExtensionBinding
                 : new IBirStatement[] { new BirExpressionStatement { Expr = call }, new BirReturn() };
             implementations.Add(implementation);
 
+            if (accessor != getter && accessor != setter) continue;
             var signature = new BirFunctionDeclaration {
                 Name = name, Vis = "public", Static = false, SpecialName = true, Virtual = false, Override = false,
                 PropertyName = "Item", PropertyAccessor = accessor.Role, PropertyAssociation = key, _physicalDeclarationSignature = true,
@@ -187,15 +193,17 @@ static partial class CompanionExtensionBinding
                 Body = ThrowStubBody(refs), BodyTerminates = true,
                 Attrs = new[] { marker.Apply(markerName) },
             };
+            signature.DeclarationSourceName = source.Name;
             SetPhysicalOnlyIdentity(signature, source, "indexer-signature");
             signatures.Add(signature);
         }
         var property = new BirPropertyDeclaration {
             Name = "Item", Type = InGroup(Physical(first.Value)), NullableFlags = Annotations(first.Value), PropertyAssociation = key,
-            KotlinAccessors = members.Select(a => a.Role).ToArray(), Attrs = new[] { marker.Apply(markerName) },
+            KotlinAccessors = signatures.Select(m => m.PropertyAccessor.Value).ToArray(), Attrs = new[] { marker.Apply(markerName) },
         };
         PublishExtensionGroup(first.File, container, "<G>$" + key, markerName, InGroup(Physical(first.Receiver)), parameters,
-            implementations, signatures, [property], refs, defaultMember: "Item");
+            implementations, signatures, signatures.Count == 0 ? [] : [property], refs,
+            defaultMember: signatures.Count == 0 ? null : "Item");
 
         // A reference-bound T? is a CLR variable with a nullable annotation,
         // not the erased object slot used for Kotlin's unconstrained T?.

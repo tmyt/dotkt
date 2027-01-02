@@ -2305,7 +2305,9 @@ on the target stay on the call, not on the public property signature.
 Pairs agree on their declaring receiver, indices and value contract. An
 accessor may also stand alone. An `@IntroducedAt` forwarder can retain an earlier
 indexer accessor. If an ordinary operator and a historical forwarder can both
-fill the same getter or setter role, the ordinary operator wins. Getters still
+fill the same getter or setter role, the ordinary operator wins for a new
+source call. Compiled bracket calls name a forwarder specific to the original
+operator, even if a new overload now supplies the property. Getters still
 determine the property contract when present, and equally preferred candidates
 are not resolved arbitrarily. Inherited indexers retain their accessor set;
 an explicit operator redeclaration on an interface can resolve competing
@@ -2323,13 +2325,21 @@ by identity. The group binds the receiver's generic parameters; the executable
 methods bind those same parameters in method scope.
 
 Only public operators with a representable property value and no suspension
-or context parameters contribute. The namespace, normalized receiver type,
-and ordered index types name the published extension group, independent of
-which file or operator supplies each accessor. A read/write pair must also
-agree on value type and generic constraints. A historical `@IntroducedAt`
-forwarder can fill a getter or setter role, but an ordinary operator takes
-precedence in the same role. An incompatible or ambiguous set has no combined
-C# view. The extension block binds only parameters present in the receiver.
+or context parameters contribute. The namespace, receiver binder constraints,
+receiver and ordered index types identify the extension group. Grouping and
+naming use the same CLR view, including the delegate representation of a
+function index. A write must agree with the read's value type to join the
+same property. An incompatible write does not suppress a unique getter.
+
+The property determines which accessor **new** C# code selects. An ordinary
+operator takes precedence over an `@IntroducedAt` forwarder in the same
+role. Equally preferred operators do not get an arbitrary winner. A compiled
+access calls a static entry identified by the original file facade and
+published callable shape. These entries stay separate even when an operator
+no longer supplies the current property. Changing the overload set cannot
+redirect compiled calls; moving the original facade still breaks linkage.
+
+The extension block binds only parameters present in the receiver.
 An extra unconstrained storage slot can use the same exact CLR argument as
 its source variable. A nullable scalar `T?` can use `T` when its class bound
 proves that it is a reference type. The compiler skips the additional view

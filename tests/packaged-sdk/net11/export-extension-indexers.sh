@@ -49,6 +49,7 @@ package exportindexers
 
 operator fun Bag.set(index: Int, value: Int) { number = value - index }
 operator fun Bag.set(row: Int, col: Int, value: Int) { number = value - row - col }
+operator fun Bag.set(key: () -> Int, value: Int) { number = value }
 EOF
 cat > csharp/Use.csproj <<'EOF'
 <Project Sdk="Microsoft.NET.Sdk">
@@ -87,6 +88,9 @@ if (!ReferenceEquals(first, initial) || !ReferenceEquals(box[0], replacement)
     throw new Exception("Wrong generic indexer result");
 if (new Item()[9] != 9 || new VarargBag()[1, 2, 3] != 3)
     throw new Exception("Wrong constrained receiver or vararg indexer result");
+Func<object> key = () => 1;
+bag[key] = 23;
+if (bag[0] != 23) throw new Exception("The function-indexed setter moved");
 EOF
 dotnet build csharp/Use.csproj --nologo
 mkdir -p frozen-csharp
@@ -141,14 +145,19 @@ EOF
 dotnet build kotlin/Use.ktproj --nologo
 dotnet kotlin/bin/Debug/net11.0/Use.dll
 
-# Evolve the String getter and supply a getter from a new file for the old
-# setter-only two-Int indexer. Neither change can move the old CLR entry.
+# Evolve the original String getter while giving fresh source a different
+# short overload. Also add complementary reads and a disjoint receiver.
+# A frozen C# call must keep its selected implementation in every case.
 sed -i 's/^operator fun Bag.get(index: String): Int = number + index.length$/operator fun Bag.get(index: String, @IntroducedAt("2") offset: Int = 1): Int = number + index.length + offset - 1/' lib/Api.kt
 grep -Fq 'operator fun Bag.get(index: String, @IntroducedAt("2")' lib/Api.kt
 cat > lib/Reads.kt <<'EOF'
 package exportindexers
 
+operator fun Bag.get(index: String): Int = -1
 operator fun Bag.get(row: Int, col: Int): Int = number + row + col
+operator fun Bag.get(key: kotlin.reflect.KFunction0<Int>): Int = number
+open class OtherPayload
+operator fun <T : OtherPayload> T.get(index: Int): Int = index + 1
 EOF
 dotnet build lib/ExportedIndexers.ktproj --no-restore --nologo -o "$PWD/replacement"
 if cmp -s replacement/ExportedIndexers.dll frozen-csharp/ExportedIndexers.dll; then

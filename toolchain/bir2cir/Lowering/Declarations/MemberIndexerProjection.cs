@@ -10,7 +10,7 @@ sealed class MemberIndexerProjection
     // Angle brackets cannot be spelled in even a backticked Kotlin identifier.
     const string SyntheticDefault = "<Item>";
 
-    sealed record Operator(bool Set, bool Historical, TypeNode[] Indexes, bool[] Varargs, TypeNode Value);
+    sealed record Operator(bool Set, bool Historical, string LinkageName, TypeNode[] Indexes, bool[] Varargs, TypeNode Value);
     sealed record Accessor(Operator Source, BirFunctionDeclaration Method, TypeNode[] Indexes, TypeNode Value);
     sealed record AccessorChoices(Accessor Original, Accessor Surface, bool NominalView);
     sealed record Indexer(Accessor Get, Accessor Set)
@@ -33,8 +33,8 @@ sealed class MemberIndexerProjection
         foreach (var owner in roots.SelectMany(file => file.Types.OrEmpty()))
         foreach (var method in owner.Methods.OrEmpty())
         {
-            // A historical operator's own signature retains its CLR indexer.
-            // Its BIR identity selects the forwarder without adding a Kotlin overload.
+            // Authored and historical operators have the same published naming
+            // rule. Their source identity survives physical facade selection.
             if (method.Mods.OrDefault() is not { } mods || !mods.Operator.OrDefault() || mods.Suspend.OrDefault()
                 || mods.InlineOnly.OrDefault() || method.Static.OrDefault() || method.Generated.OrDefault()
                 || method.FakeOverride.OrDefault()
@@ -47,7 +47,9 @@ sealed class MemberIndexerProjection
             if (indexCount <= 0 || parameters.Any(parameter => parameter.Mods.OrDefault() is { } parameterMods &&
                 (parameterMods.ExtensionReceiver.OrDefault() || parameterMods.Context.OrDefault()))) continue;
             if (!signatures.TryGetValue(id, out var signature) || set && !SignatureValueTypes.IsUnitOrVoid(signature.Return)) continue;
-            result.operators.Add(id, new(set, method.VersionOverload.HasValue, signature.Parameters.Take(indexCount).ToArray(),
+            var suffix = signatures.Overloads.Method(method).Suffix("member-indexer", owner.Name.Value);
+            var linkageName = (set ? "set_" : "get_") + SyntheticDefault + "$" + suffix;
+            result.operators.Add(id, new(set, method.VersionOverload.HasValue, linkageName, signature.Parameters.Take(indexCount).ToArray(),
                 parameters.Take(indexCount).Select(p => p.Mods.OrDefault()?.Vararg.OrDefault() == true).ToArray(),
                 set ? signature.Parameters[^1] : signature.Return));
         }
@@ -86,7 +88,7 @@ sealed class MemberIndexerProjection
             var defaultMember = DefaultName(declaredDefault);
             // Retain even a deliberately empty authored attribute, without
             // publishing a second attribute or a malformed PropertyDef name.
-            if (declaredDefault != null && string.IsNullOrEmpty(defaultMember)) return;
+            var publishProperties = declaredDefault == null || !string.IsNullOrEmpty(defaultMember);
             var occupied = DeclaredIndexes(owner).Select(p => (p.Name, Key(p.Indexes))).ToHashSet();
             var inheritedIndexes = new Dictionary<string, List<TypeNode.Fqn>>(StringComparer.Ordinal);
             foreach (var (parent, _) in inherited)
@@ -116,9 +118,8 @@ sealed class MemberIndexerProjection
             }
             defaultMember ??= SyntheticDefault;
 
-            var declarations = new List<BirFunctionDeclaration>();
+            var forwarders = new Dictionary<(Operator Source, string Signature), BirFunctionDeclaration>();
             var propertiesToAdd = new List<BirPropertyDeclaration>();
-            var methodNames = owner.Methods.OrEmpty().Select(m => (m.Name.Value, MethodKey(m))).ToHashSet();
             var self = new TypeNode.Fqn(name, TypeParameterFrame.Count(owner) == 0 ? null :
                 Enumerable.Range(0, TypeParameterFrame.Count(owner)).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
 
@@ -126,14 +127,15 @@ sealed class MemberIndexerProjection
             // split the same source contract into two CLR properties.
             var setters = candidates[name].Where(a => a.Surface.Source.Set).ToArray();
             var paired = new HashSet<MethodDefinitionIdentity>();
+            var coupledSetters = new List<(Accessor Setter, Accessor Getter)>();
             var indexers = new List<Indexer>();
             foreach (var getter in candidates[name].Where(a => !a.Surface.Source.Set))
             {
                 var matching = setters.Where(a => SourceCompatible(getter.Surface.Source, a.Surface.Source)).ToArray();
                 foreach (var setter in matching) paired.Add(RuntimeMethodDefinitions.IdentityOf(setter.Surface.Method));
-                var writable = UniquePreferred(matching.Select(setter => SelectSetter(getter, setter)).OfType<Accessor>(),
-                    setter => setter.Source.Historical);
-                indexers.Add(new(getter.Surface, writable));
+                var writable = matching.Select(setter => SelectSetter(getter, setter)).OfType<Accessor>().ToArray();
+                coupledSetters.AddRange(writable.Select(setter => (setter, getter.Surface)));
+                indexers.Add(new(getter.Surface, UniquePreferred(writable, setter => setter.Source.Historical)));
             }
             foreach (var setter in setters)
                 if (!paired.Contains(RuntimeMethodDefinitions.IdentityOf(setter.Surface.Method)))
@@ -144,7 +146,7 @@ sealed class MemberIndexerProjection
             // by return type or optional modifiers; do not break a tie.
             foreach (var group in indexers.GroupBy(indexer => Key(indexer.Contract.Indexes)))
             {
-                if (occupied.Contains((defaultMember, group.Key))) continue;
+                if (!publishProperties || occupied.Contains((defaultMember, group.Key))) continue;
                 // An explicit Kotlin declaration on the join can resolve
                 // competing unrelated interface slots. Do not mistake two
                 // paths to the same inherited declaration for competition.
@@ -164,25 +166,26 @@ sealed class MemberIndexerProjection
                         write == null ? null : RuntimeMethodDefinitions.IdentityOf(write)),
                 });
             }
-            if (propertiesToAdd.Count == 0) return;
-            if (declaredDefault == null) owner.Attrs = owner.Attrs.OrEmpty().Append(DefaultMemberAttribute(defaultMember, refs)).ToArray();
-            owner.Methods = owner.Methods.OrEmpty().Concat(declarations).ToArray();
-            owner.Properties = owner.Properties.OrEmpty().Concat(propertiesToAdd).ToArray();
+            // Compiled C# calls the forwarder, not the PropertyDef. Retain
+            // each source slot even if it no longer wins the C# projection,
+            // including a setter signature adapted to a compatible getter.
+            foreach (var accessor in candidates[name]) Forward(accessor.Surface);
+            foreach (var (setter, getter) in coupledSetters) Forward(setter, getter);
+            owner.Methods = owner.Methods.OrEmpty().Concat(forwarders.Values).ToArray();
+            if (propertiesToAdd.Count != 0)
+            {
+                if (declaredDefault == null) owner.Attrs = owner.Attrs.OrEmpty().Append(DefaultMemberAttribute(defaultMember, refs)).ToArray();
+                owner.Properties = owner.Properties.OrEmpty().Concat(propertiesToAdd).ToArray();
+            }
 
             BirFunctionDeclaration Forward(Accessor accessor, Accessor getter = null)
             {
                 var target = accessor.Method;
-                // MethodSemantics does not require get_Item/set_Item. Reserve
-                // those ordinary CLR names for user methods and unindexed Item
-                // properties. Only an exact collision with the synthetic slot
-                // can displace its ABI name; never rename an existing method.
-                var stem = (accessor.Source.Set ? "set_" : "get_") + SyntheticDefault;
-                var methodName = stem;
                 var targetSignature = target.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
                 TypeNode[] signature = accessor.Source.Set ? [.. accessor.Indexes, accessor.Value] : accessor.Indexes;
                 var result = RequiredModifiers(target.Ret.Value);
-                var key = DeclarationIdentityBinding.PhysicalSignature(0, signature, result, refs);
-                for (var suffix = 1; !methodNames.Add((methodName, key)); suffix++) methodName = stem + "$" + suffix;
+                var key = (accessor.Source, DeclarationIdentityBinding.PhysicalSignature(0, signature, result, refs));
+                if (forwarders.TryGetValue(key, out var existing)) return existing;
                 var parameters = target.Params.Value.Select((p, i) => new BirParameter {
                     Name = p.Name, Type = signature[i],
                     NullableFlags = getter == null || SamePropertySlot(signature[i], targetSignature[i]) ? p.NullableFlags
@@ -202,7 +205,7 @@ sealed class MemberIndexerProjection
                         || target.RequiresClrOverride.OrDefault(),
                 };
                 var method = new BirFunctionDeclaration {
-                    Name = methodName, Vis = "public", Abstract = false, Generated = true, SpecialName = true,
+                    Name = accessor.Source.LinkageName, Vis = "public", Abstract = false, Generated = true, SpecialName = true,
                     // Like C# indexers, a new overload hides by signature, not
                     // by name: differently typed base indexers remain visible.
                     HideBySig = true,
@@ -214,7 +217,7 @@ sealed class MemberIndexerProjection
                         : accessor.Source.Set ? [new BirExpressionStatement { Expr = call }, new BirReturn()]
                         : [new BirReturn { Value = call }],
                 };
-                declarations.Add(method);
+                forwarders.Add(key, method);
                 return method;
             }
         }
@@ -302,10 +305,6 @@ sealed class MemberIndexerProjection
 
         string Key(IEnumerable<TypeNode> indexes) => string.Join(";", indexes.Select(type => Slot(SignatureValueTypes.Of(type))));
         string Slot(TypeNode type) => DeclarationIdentityBinding.PhysicalPropertyTypeSignature(type, refs);
-        string MethodKey(BirFunctionDeclaration method) => DeclarationIdentityBinding.PhysicalSignature(
-            method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType),
-            method.Ret.Value, refs);
-
         BirAttribute DefaultAttribute(IBirTypeDeclaration owner) => owner.Attrs.OrEmpty()
             .FirstOrDefault(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn type && type.Name == DefaultMember
                 && refs.DefinitionOf(type) == refs.CoreType(DefaultMember));
