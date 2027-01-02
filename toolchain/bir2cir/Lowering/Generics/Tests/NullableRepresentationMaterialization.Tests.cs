@@ -293,7 +293,8 @@ static partial class NullableRepresentationMaterialization
         var foreign = (BirCallStatic)owned.DeepClone();
         static void NoCapture(BirTypeParameter _, TypeNode.Tv __) => throw new Exception("Unexpected capture in descriptor");
         var noMethods = new Dictionary<string, NullableRepresentationFrame>();
-        var callFrames = new NullableRepresentationDemand.CallFrames(noMethods, noMethods);
+        var callFrames = new NullableRepresentationDemand.CallFrames(noMethods,
+            new Dictionary<string, NullableRepresentationDemand.InlineFrame>());
         Rewrite(owned, mapping, callFrames, (_, _) => mapping, NoCapture);
         Rewrite(foreign, mapping, callFrames, (_, _) => null, NoCapture);
         var ownedConstructor = new BirConstructor { DelegationSig = new TypeNode[] { declaredType } };

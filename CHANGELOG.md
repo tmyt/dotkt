@@ -15,6 +15,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   extensions on generic receivers. Recompile explicit calls with the
   extension block and method arguments only, without storage parameters.
 
+- **Breaking:** rebuild libraries and clients that use inline members on
+  generic classes. Storage needed only by the inline body no longer
+  changes the enclosing class's CLR type parameters.
+
 - **Breaking:** rebuild callers of Kotlin reified methods. A change to an
   inline body can now require different array storage without changing the
   separately callable entry. C# can pass ordinary delegates for supported

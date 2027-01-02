@@ -1236,8 +1236,9 @@ Extend [packaged stdlib-family](../tests/packaged-sdk/stdlib-families/run.sh)
 and [reference assembly](../tests/packaged-sdk/reference-assembly/run.sh)
 coverage, sharing inputs with roundtrip and interop. Run the compact
 comparison and frozen graph in normal CI using the existing pack. On release
-candidates and frontend/target-family changes, additionally consume a real
-DotKtX graph covering Coroutines, Compose and Serialization. For the first
+candidates and frontend/target-family changes, additionally consume a
+[real DotKtX graph](../tests/packaged-sdk/abi-baseline/README.md#real-library-graph)
+covering Coroutines, Compose and Serialization. For the first
 baseline build that graph with the candidate. Only substitute previously
 shipped packages built against a supported stable ABI. Run against candidate
 assets before publishing replacements. No repeated

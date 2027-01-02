@@ -14,14 +14,23 @@ static partial class NullableRepresentationDemand
         // A declared method can derive a body-only representation from its
         // enclosing binder when invoked. Its uses do not shape the TypeDef.
         internal bool CanCaptureOwner => !IsLocal && View.Body != null
-            && !View.Function.PayloadLift.OrDefault() && View.Function.Mods.OrDefault()?.Inline.OrDefault() != true;
+            && !View.Function.PayloadLift.OrDefault() && (!HasInlineBody || !View.Function.Static.OrDefault());
         internal BirTypeParameter[] TypeParameters => View.Parameters.OrEmpty();
         internal bool OwnsBodyFrame => IsLocal || !View.HasDispatchContract;
         internal bool HasInlineBody => !IsLocal && View.Function?.Mods.OrDefault()?.Inline.OrDefault() == true;
         // A call may expand the selected payload or invoke a MethodDef.
         // Only an expansion can consume the additional operands of this body.
         internal NullableRepresentationFrame Frame => Layout(false);
-        internal NullableRepresentationFrame ExpansionFrame => Layout(true);
+        internal InlineFrame Expansion(NullableRepresentationFrame owner,
+            IReadOnlyDictionary<string, NullableRepresentationFrame> dispatch, string name)
+        {
+            var method = Layout(true);
+            var captures = Body.Missing("type", owner).ToArray();
+            if (captures.Length == 0) return new(method, false);
+            var combined = NullableBodyDispatch.BodyFrame(method.Concat(owner),
+                captures.Select(slot => (method.SourceArity + slot.SourceIndex, slot.Representation)));
+            return new(NullableBodyDispatch.ForExpansion(combined, method.SourceArity, owner, dispatch[name]), true);
+        }
         NullableRepresentationFrame Layout(bool expansion)
         {
             // Only a local implementation or a selected expansion can carry
@@ -37,11 +46,19 @@ static partial class NullableRepresentationDemand
         }
     }
 
+    internal sealed record InlineFrame(NullableRepresentationFrame Frame, bool CapturesDispatch);
+
     internal sealed class CallFrames(IReadOnlyDictionary<string, NullableRepresentationFrame> declarations,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> expansions)
+        IReadOnlyDictionary<string, InlineFrame> expansions)
     {
-        internal NullableRepresentationFrame Select(BirGraphValue use, string id) =>
-            use is BirCallInline && expansions.TryGetValue(id, out var payload) ? payload : declarations.GetValueOrDefault(id);
+        internal NullableRepresentationFrame Select(BirGraphValue use, string id, ref TypeNode[] arguments)
+        {
+            if (use is not BirCallInline call || !expansions.TryGetValue(id, out var payload))
+                return declarations.GetValueOrDefault(id);
+            if (payload.CapturesDispatch)
+                arguments = [.. arguments ?? [], .. call.Recvs.Value.DispatchTypeArgs.OrEmpty()];
+            return payload.Frame;
+        }
     }
 
     static bool HasKotlinArraySignature(MethodView method, GenericRepresentationPolicy policy) =>
@@ -80,7 +97,7 @@ static partial class NullableRepresentationDemand
         IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null, ReferenceMetadataIndex references = null,
         NullableWitnessDemand witnesses = null, IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> inheritedBindings = null,
         IReadOnlyDictionary<BirGraphValue, NullableStorageInitializers.Plan> initializers = null,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> importedExpansions = null,
+        IReadOnlyDictionary<string, InlineFrame> importedExpansions = null,
         IReadOnlyDictionary<BirConstructor, NullableConstructorRegions.Plan[]> constructorRegions = null)
     {
         var localBindings = BindLocalFunctions(roots);
@@ -223,19 +240,22 @@ static partial class NullableRepresentationDemand
         bool changed;
         do
         {
-            var expansions = new Dictionary<string, NullableRepresentationFrame>(importedExpansions
-                ?? new Dictionary<string, NullableRepresentationFrame>(), StringComparer.Ordinal);
+            var expansions = new Dictionary<string, InlineFrame>(importedExpansions
+                ?? new Dictionary<string, InlineFrame>(), StringComparer.Ordinal);
             var types = new SpellingOverlay<NullableRepresentationFrame>(referencedTypes);
             var methods = new Dictionary<string, NullableRepresentationFrame>(referencedMethods
                 ?? new Dictionary<string, NullableRepresentationFrame>(), StringComparer.Ordinal);
             foreach (var owner in owners)
-            {
                 if (owner.IsTypeDeclaration) types[owner.View.Name] = owner.Frame;
+            var dispatch = applicationFrames?.Project(types, retainPhysicalOrder: true) ?? types;
+            foreach (var owner in owners)
+            {
+                var ownerFrame = owner.Frame;
                 foreach (var method in owner.Methods)
                     if (method.View.Id is string id)
                     {
                         methods[id] = method.Frame;
-                        if (method.HasInlineBody) expansions[id] = method.ExpansionFrame;
+                        if (method.HasInlineBody) expansions[id] = method.Expansion(ownerFrame, dispatch, owner.View.Name);
                     }
             }
             var calls = new CallFrames(methods, expansions);
@@ -446,9 +466,9 @@ static partial class NullableRepresentationDemand
             if (node is BirLocalFunction) return;
         }
         if (node is BirGraphNode && NullableRepresentationViews.MethodFrameId(node) is string id
-            && methods.Select(node, id) is { RequiresMetadata: true } frame)
+            && methods.Select(node, id, ref application) is { RequiresMetadata: true } frame)
         {
-            var arguments = node.ApplicationTypeArguments.OrDefault();
+            var arguments = application;
             if (arguments?.Length != frame.SourceArity) throw new InvalidOperationException("Generic call does not match its declared nullable frame");
             foreach (var slot in frame.Companions) RequireRepresentation(arguments[slot.SourceIndex], slot.Representation, result);
         }

@@ -228,32 +228,17 @@ internal fun BirEmitter.inlineReceiverParts(
 	// The two receivers arrive ALREADY RENDERED (as plan `bindRef`s): a receiver is evaluated before every argument and
 	// the dispatch receiver before the extension one, and the plan's binding order IS the evaluation order — so the
 	// caller renders them in that order, and this builder only lays them out in the node.
-	// F2A (#75 finding 2A): carry the dispatch receiver's CONCRETIZED class type args as `recvs.dispatchTypeArgs` so
-	// bir2cir can substitute the payload's `tv{scope:type,i}` (the i-th type param of the callee's OWNING generic class)
-	// with the i-th carried arg — exactly as it substitutes `tv{scope:method,i}` from the node's `typeArgs`. Without
-	// this, a CROSS-class same-module generic-owner member inline splice (this emitter has no same-class restriction)
-	// leaves `tv{scope:type}` unbound and the strict CIR emitter rejects the foreign generic frame.
-	// REUSE `birType` (not raw `IrSimpleType.arguments`) so the args are BYTE-CONSISTENT with every other type on the
-	// wire: star -> `kotlin.Any`, nullable markers preserved, and the FLATTENED enclosing+own type-param order that
-	// `tvOf`'s scope:type index (`innerEnclosingTypeParams(owner).size + param.index`) expects.
-	// The type whose args we render = the owner-class INSTANTIATION as seen through the dispatch receiver:
-	//  - receiver's static class IS the owning class -> the receiver type itself (the common SAME-class splice);
-	//  - an INHERITED member inline fn (owner is a GENERIC SUPERtype of the receiver, `Derived : Base<Int>` calling a
-	//    `Base` inline member) -> the corresponding supertype instantiation `Base<Int>` (transitive + substitution-aware,
-	//    #88). Without this the payload's `tv{scope:type,i}` stays OPEN -> ilemit types the dispatch temp as the bare open
-	//    generic (`Node`) -> BadImageFormatException. Was a documented F2A follow-up; NOW carried.
-	// Guards (fail -> OMIT the key and retain the positional binding defined for payloads without this fact):
-	//  - a nullable receiver type unwraps to its Fqn core; a type-parameter-typed receiver with no fixed supertype
-	//    renders as `tv` (not Fqn) and correctly omits;
-	//  - the rendered arg count must equal the owner's flattened type-param arity — a raw/star-projected USER generic
-	//    receiver renders with NO args (birType falls through argument-less), and a short array would misalign the
-	//    positional scope:type substitution.
+	// An inline body refers to its declaring class's binders, including
+	// when reached through a projected supertype or a type-parameter bound.
+	// Preserve the selected Kotlin application (including captures) here.
+	// bir2cir maps its application order to the declaration and chooses
+	// physical storage; a projection is not a missing receiver frame.
 	dispatchArg?.let { d ->
 		val ownerClass = callee.parent as? IrClass
 		if (ownerClass != null) {
 			val ownerType =
 				if (d.type.classifierOrNull?.owner === ownerClass) d.type
-				else correspondingSupertypeInstantiation(d.type, ownerClass)
+				else correspondingSupertypeInstantiation(d.type, ownerClass, allowCapturedArguments = true)
 			if (ownerType != null) {
 				val core = birType(ownerType).let { if (it is TypeNode.Nullable) it.of else it }
 				val dta = (core as? TypeNode.Fqn)?.args

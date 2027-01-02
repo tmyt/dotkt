@@ -10059,13 +10059,14 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<BirTypeParameter[]> field5 = default;
         OptionalField<BirParameter[]> field6 = default;
         OptionalField<TypeNode[]> field7 = default;
-        OptionalField<NullableRepresentationFrame> field8 = default;
-        OptionalField<TypeNode> field9 = default;
+        OptionalField<BirLocalBinding> field8 = default;
+        OptionalField<NullableRepresentationFrame> field9 = default;
         OptionalField<TypeNode> field10 = default;
-        OptionalField<IBirStatement[]> field11 = default;
-        OptionalField<BirFunctionDeclaration[]> field12 = default;
-        OptionalField<string> field13 = default;
-        OptionalField<TypeNode> field14 = default;
+        OptionalField<TypeNode> field11 = default;
+        OptionalField<IBirStatement[]> field12 = default;
+        OptionalField<BirFunctionDeclaration[]> field13 = default;
+        OptionalField<string> field14 = default;
+        OptionalField<TypeNode> field15 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -10102,33 +10103,37 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 7);
                     field7 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => ReadType(ref reader)));
                     break;
-                case "expansionFrame":
+                case "capturedDispatch":
                     Seen(ref seen, 1UL << 8);
-                    field8 = reader.TryReadNil() ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field8 = reader.TryReadNil() ? OptionalField<BirLocalBinding>.Null : OptionalField<BirLocalBinding>.Of(bindings.Intern(reader.ReadInt32()));
+                    break;
+                case "expansionFrame":
+                    Seen(ref seen, 1UL << 9);
+                    field9 = reader.TryReadNil() ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "dispatchType":
-                    Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader));
-                    break;
-                case "ret":
                     Seen(ref seen, 1UL << 10);
                     field10 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader));
                     break;
-                case "body":
+                case "ret":
                     Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<IBirStatement[]>.Null : OptionalField<IBirStatement[]>.Of(ReadArray<IBirStatement>(ref reader, (ref MessagePackReader reader) => ReadBirStatement(ref reader, bindings)));
+                    field11 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader));
+                    break;
+                case "body":
+                    Seen(ref seen, 1UL << 12);
+                    field12 = reader.TryReadNil() ? OptionalField<IBirStatement[]>.Null : OptionalField<IBirStatement[]>.Of(ReadArray<IBirStatement>(ref reader, (ref MessagePackReader reader) => ReadBirStatement(ref reader, bindings)));
                     break;
                 case "lifted":
-                    Seen(ref seen, 1UL << 12);
-                    field12 = reader.TryReadNil() ? OptionalField<BirFunctionDeclaration[]>.Null : OptionalField<BirFunctionDeclaration[]>.Of(ReadArray<BirFunctionDeclaration>(ref reader, (ref MessagePackReader reader) => ReadBirFunctionDeclaration(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 13);
+                    field13 = reader.TryReadNil() ? OptionalField<BirFunctionDeclaration[]>.Null : OptionalField<BirFunctionDeclaration[]>.Of(ReadArray<BirFunctionDeclaration>(ref reader, (ref MessagePackReader reader) => ReadBirFunctionDeclaration(ref reader, bindings)));
                     break;
                 case "declarationId":
-                    Seen(ref seen, 1UL << 13);
-                    field13 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
+                    Seen(ref seen, 1UL << 14);
+                    field14 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "retSuspendFnTypePre" when !PublishedBody:
-                    Seen(ref seen, 1UL << 14);
-                    field14 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
+                    Seen(ref seen, 1UL << 15);
+                    field15 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadType(ref reader, frozen: true));
                     break;
                 default: throw new FormatException();
             }
@@ -10144,13 +10149,14 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             TypeParams = field5,
             Params = field6,
             ParameterStorage = field7,
-            ExpansionFrame = field8,
-            DispatchType = field9,
-            Ret = field10,
-            Body = field11,
-            Lifted = field12,
-            DeclarationId = field13,
-            RetSuspendFnTypePre = field14,
+            CapturedDispatch = field8,
+            ExpansionFrame = field9,
+            DispatchType = field10,
+            Ret = field11,
+            Body = field12,
+            Lifted = field13,
+            DeclarationId = field14,
+            RetSuspendFnTypePre = field15,
         };
     }
 
@@ -10162,7 +10168,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         {
             if (value.RetSuspendFnTypePre.IsPresent) throw new InvalidOperationException("Not a KotlinBody V1 field: BirInlinePayload.retSuspendFnTypePre");
         }
-        writer.WriteMapHeader(0 + (value.Fqn.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.FileClass.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.ParameterStorage.IsPresent ? 1 : 0) + (value.ExpansionFrame.IsPresent ? 1 : 0) + (value.DispatchType.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Lifted.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Fqn.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.FileClass.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.ParameterStorage.IsPresent ? 1 : 0) + (value.CapturedDispatch.IsPresent ? 1 : 0) + (value.ExpansionFrame.IsPresent ? 1 : 0) + (value.DispatchType.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Lifted.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0));
         if (value.Fqn.IsPresent)
         {
             writer.Write("fqn");
@@ -10248,6 +10254,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                 {
                     WriteType(ref writer, item0, depth + 1 + 1);
                 }
+            }
+        }
+        if (value.CapturedDispatch.IsPresent)
+        {
+            writer.Write("capturedDispatch");
+            if (value.CapturedDispatch.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(bindings.Ordinal(value.CapturedDispatch.Value));
             }
         }
         if (value.ExpansionFrame.IsPresent)

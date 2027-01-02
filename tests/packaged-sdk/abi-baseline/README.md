@@ -174,3 +174,43 @@ For stable releases starting at 0.10.0, `abi-baseline.py --release` replays the 
 pins and compares the exact tagged pack before capturing its new archive.
 Preview tags check that all required pins are present but leave replay to
 Verify. They do not capture an archive.
+
+## Real library graph
+
+For a release candidate or a frontend / target-family change, supplement the
+small frozen graph above with the real libraries. Run this once against the
+candidate pack, before publishing replacements. It is not part of every PR
+or of the upload job.
+
+```sh
+python3 -I tests/packaged-sdk/abi-workload.py SDK_FEED SDK_VERSION PACKAGES CHECKOUTS WORK
+```
+
+- `SDK_FEED` contains the candidate SDK, Mpp SDK, Toolchain and Stdlib
+  packages at `SDK_VERSION`. Use the same pack as the candidate under test.
+- For the first baseline, use the normal downstream builds with this SDK.
+  Stage **one** coherent set of packages in `PACKAGES`: AtomicFU runtime,
+  Coroutines, Serialization Core and Json, and the Compose runtime graph
+  (Annotation, Runtime.Annotation, Collection, Runtime and Compiler).
+  The build-only AtomicFU compiler is not a consumer dependency.
+  Leave the original nuspecs intact. A dependency fixed to the exact
+  stdlib version does not demonstrate upgradability.
+- `CHECKOUTS` contains trusted local Git repositories `dotktx.coroutines`,
+  `dotktx.compose` and `dotktx.serialization`. Select the commits matching
+  the staged packages before running. The probe uses committed test inputs
+  and expected output, not working-tree changes. It switches the Coroutines
+  client from a project to a package reference in the scratch copy only.
+- Use a fresh `WORK` location. Install both target packs and runtimes
+  (.NET 8 and 10) and the usual JDK before starting. No publishing or
+  downstream library rebuild is performed by this command.
+
+After the first stable release, use `--previous` with an earlier supported
+stable set and its corresponding client sources. Do not substitute 0.9.x
+or preview packages for such a set. Keep the candidate SDK unchanged.
+The consumer plugins must work as delivered by the staged historical graph.
+If the candidate frontend cannot load a plugin because its protocol changed,
+resolve that with the downstream project before proceeding; do not replace
+or bypass the plugin in this gate.
+The clients are rebuilt to test the current reader, package selection and
+consumer plugins, then run on both runtimes. This is complementary to,
+not a replacement for, the unchanged binaries in the small frozen graph.
