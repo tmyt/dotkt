@@ -85,6 +85,12 @@ class CallbackOwner {
     enum class Phase { READY }
     fun roundtrip(block: (Phase?) -> Unit): (Phase?) -> Unit = block
 }
+class GenericCallbackOwner<T> {
+    inline fun call(block: (Int) -> Int): Int = block(0)
+    fun sibling(block: (Int) -> Int): Int = block(1)
+    fun update(item: T, notify: (Int) -> Unit): T { notify(2); return item }
+    fun roundtrip(block: suspend () -> Int): suspend () -> Int = block
+}
 class ExtensionHost<R>
 companion inline fun <reified T> ExtensionHost.countValues(vararg values: T): Int = values.size
 
@@ -167,6 +173,24 @@ interface RightIndex { operator fun get(index: Int): Int }
 interface JoinedIndex : LeftIndex, RightIndex { override fun get(index: Int): Int }
 class JoinedIndexBody : JoinedIndex { override fun get(index: Int): Int = index + 41 }
 
+@kotlin.clr.ClrName("displaced") fun reserveDisplaced(): Int = -1
+fun displaced(@IntroducedAt("2") value: Int = 42): Int = value
+
+class IntroducedProjection<T>(val initial: T) {
+    var mark: Int = 0
+        private set
+    fun ordinary(text: String, @IntroducedAt("2") step: Int = 10): Int = text.length + step
+    @kotlin.clr.ClrName("DedicatedEntry") fun dedicated(text: String, @IntroducedAt("2") step: Int = 20): T {
+        mark = text.length + step
+        return initial
+    }
+    fun Int.retainedRole(): Long = toLong()
+    inner class Entry(seed: Int, @IntroducedAt("2") step: Int = 30) {
+        val code = seed + step
+        fun enclosing(): T = initial
+    }
+}
+
 open class StarBase {
     fun <R : Comparable<String>> label(value: R): String = "text"
     fun <R : Comparable<Int>> label(value: R): String = "number"
@@ -202,8 +226,8 @@ class InvariantBox<T>(initial: T) : StarBase() {
         return value
     }
     fun readPeer(other: InvariantBox<*>): Any? = other::readPrivate.invoke()
-    fun scale(x: Int, @IntroducedAt("2") y: String = "S"): Int = x + y.length
-    fun scale(x: Int, @IntroducedAt("3") y: Int = 0): Int = x + y
+    fun scale(x: Iterable<String>, @IntroducedAt("2") y: Int = 1): Int = x.count() + y
+    fun scale(x: MutableIterable<String>, @IntroducedAt("3") y: Int = 0): Int = x.count() + y
     inner class Entry {
         val code: Int
         constructor(value: Int) { code = value }
@@ -551,7 +575,15 @@ private fun checkCallbacks() {
     refprobe.acceptAction(action)
     check(calls == 1 && refprobe.passOptional(null) == null)
     check(refprobe.passNumber { it + 1 }(41) == 42)
+    val generic = refprobe.GenericCallbackOwner<String>()
+    val escaped = run {
+        generic.call { return@run it + 42 }
+        error("generic owner callback lost its non-local return")
+    }
+    val projected: refprobe.GenericCallbackOwner<*> = generic
+    check(escaped == 42 && projected.sibling { it + 41 } == 42)
     val deferred: suspend () -> Int = { 42 }
+    check(generic.roundtrip(deferred) === deferred)
     check(refprobe.passSuspend(deferred) === deferred)
 }
 
@@ -572,9 +604,20 @@ private fun leaveReceiver(): Int {
     error("inline receiver did not return from the caller")
 }
 
+private fun introducedProjection(): String {
+    val owner: refprobe.IntroducedProjection<*> = refprobe.IntroducedProjection("retained")
+    val ordinary = owner.ordinary("abc")
+    check(owner.dedicated("abc") == "retained")
+    check(with(owner) { 8.retainedRole() } == 8L)
+    val entry = owner.Entry(3)
+    check(entry.enclosing() == "retained")
+    return "$ordinary/${owner.mark}/${entry.code}/${refprobe.displaced()}"
+}
+
 fun main() {
     check(leaveInline() == 42)
     check(leaveForwarded() == 42 && refprobe.forward { 41 } == 42)
+    println("introduced:" + introducedProjection())
     val callback: () -> Unit = {}
     val live = refprobe.collectMaybe(42, callback)
     println("live:" + if (live is Array<*>) live[0] else live)
@@ -886,6 +929,8 @@ CheckVirtualEcho();
 CheckCallbacks();
 CheckWideCallbacks(args.Length == 0 ? 7 : 0);
 await CheckSuspendCallbacks();
+CheckProjectedSlot("dedicated", typeof(string));
+CheckProjectedSlot("retainedRole", typeof(int));
 if (args.Length == 0) return; // Same client, replacement implementation only.
 using var stream = File.OpenRead(args[0]);
 using var pe = new PEReader(stream);
@@ -976,6 +1021,8 @@ static async Task CheckSuspendCallbacks()
     int calls = 0;
     var pending = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
     Func<Task<int>> operation = ApiKt.passSuspend(() => { calls++; return pending.Task; });
+    Func<Task<int>> fromGeneric = new GenericCallbackOwner<string>().roundtrip(() => Task.FromResult(42));
+    if (await fromGeneric() != 42) throw new Exception("Lost a closed suspend callback on a generic class.");
     if (calls != 0) throw new Exception("Storing a suspend value started it.");
     var result = operation();
     if (result.IsCompleted) throw new Exception("The callback did not await its input.");
@@ -1024,6 +1071,15 @@ static void CheckCallbacks()
     Func<int, int> increment = ApiKt.passNumber(item => { calls++; return item + 1; });
     if (increment(41) != 42 || calls != 1)
         throw new Exception("The typed integer callback must run once.");
+
+    Func<int, int> add = item => { calls++; return item + 41; };
+    if (new GenericCallbackOwner<string>().call(add) != 41 ||
+        new GenericCallbackOwner<int>().sibling(add) != 42 || calls != 3)
+        throw new Exception("Concrete callback slots must stay typed on a generic owner.");
+    Action<int> notify = amount => calls += amount;
+    int item = new GenericCallbackOwner<int>().update(42, notify);
+    if (item != 42 || calls != 5)
+        throw new Exception("A callback must not erase its sibling's declared class binder.");
 
     var failure = new InvalidOperationException("C# callback");
     try {
@@ -1101,6 +1157,14 @@ static void CheckVirtualEcho()
         !ReferenceEquals(((Echo)kotlinDirect).echo(value), value) ||
         !ReferenceEquals(ApiKt.invokeInterface(kotlinDirect, value), value) || kotlinDirect.calls != 3)
         throw new Exception("The Kotlin interface implementation across DLLs must be callable by both languages.");
+}
+
+static void CheckProjectedSlot(string sourceName, Type input)
+{
+    if (typeof(IntroducedProjection<string>).GetInterfaces().SelectMany(type => type.GetMethods()).Count(method =>
+        method.Name.StartsWith("$star$" + sourceName + "$", StringComparison.Ordinal) &&
+        method.GetParameters().Select(parameter => parameter.ParameterType).SequenceEqual(new[] { input })) != 1)
+        throw new Exception($"The short projected {sourceName} entry must have discriminated linkage.");
 }
 
 static void CheckBoxConstructors(MetadataReader reader, string path)
@@ -1343,6 +1407,16 @@ cp "$impl" "$ws/replacement.dll"
 # Compile the clients with a receiver-dependent inline expansion. The replacement
 # has no such demand, but must retain the same TypeDef and callable method.
 sed -i 's/InlineSource(accesses)/InlineSource(accesses + ArrayList<T>().size + ArrayList<T \& Any>().size)/' "$lib/Api.kt"
+# Prepublish the longer signatures and their defaults. Only the short
+# projected entries change from authored declarations to version forwarders.
+sed -i '/^fun displaced(@IntroducedAt("2")/i\fun displaced(): Int = 3
+s/^fun displaced(@IntroducedAt("2") /fun displaced(/
+/^class IntroducedProjection</,/^}$/ {
+    s/@IntroducedAt("2") //g
+    /^    fun ordinary(text:/i\    fun ordinary(text: String): Int = text.length
+    /^    @kotlin.clr.ClrName("DedicatedEntry") fun dedicated(text:/i\    @kotlin.clr.ClrName("DedicatedEntry") fun dedicated(text: String): T { mark = text.length; return initial }
+    /^    inner class Entry(seed:/a\        constructor(seed: Int) : this(seed, 0)
+}' "$lib/Api.kt"
 # Compile clients against a direct getter. Changing only the replacement's
 # getter to use a nullable constructed type and call an erased helper
 # must not change the public owner frame or add a second obligation.
@@ -1475,6 +1549,7 @@ exe="$ws/kotlin/bin/Debug/net10.0/KotlinConsumer.dll"
 exe_ref="$consumer_obj/ref/KotlinConsumer.dll"
 dotnet "$exe" | tee "$ws/kotlin-original.log"
 grep -Fxq 'live:42' "$ws/kotlin-original.log"
+grep -Fxq 'introduced:3/3/3/3' "$ws/kotlin-original.log"
 grep -Fxq 'witness:unused' "$ws/kotlin-original.log"
 grep -Fxq 'extension:unused' "$ws/kotlin-original.log"
 
@@ -1502,6 +1577,7 @@ dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_r
 cp "$ws/replacement.dll" "$ws/kotlin/bin/Debug/net10.0/Producer.dll"
 dotnet "$exe" | tee "$ws/kotlin-replacement.log"
 grep -Fxq 'live:changed' "$ws/kotlin-replacement.log"
+grep -Fxq 'introduced:13/23/33/42' "$ws/kotlin-replacement.log"
 grep -Fxq 'witness:complete' "$ws/kotlin-replacement.log"
 grep -Fxq 'extension:nullable' "$ws/kotlin-replacement.log"
 cp "$ws/replacement.dll" "$ws/csharp/bin/Debug/net10.0/Producer.dll"

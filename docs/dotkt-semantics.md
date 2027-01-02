@@ -1798,6 +1798,11 @@ a late `$dupN` repair or reselecting an overload.
 For binary callers, `@IntroducedAt` requests forwarding overloads for earlier versions of a declaration.
 Kotlin's common IR pass groups parameters by version and calls the selected original with omitted arguments.
 These extra CLR entry points are not additional candidates when importing the library into Kotlin.
+An earlier entry keeps the name and signature it would have as a declaration in its own
+right, including a dedicated existential method or inner-constructor factory, or a
+displaced CLR name. Neither the forwarding body nor the current target's signature
+changes that linkage. A version forwarder cannot claim the same historical CLR slot
+as another declaration.
 
 Kotlin defaults belong to the declaring callable. A consuming Kotlin frontend sees
 which parameters may be omitted in the projected KLIB. For a referenced DotKt
