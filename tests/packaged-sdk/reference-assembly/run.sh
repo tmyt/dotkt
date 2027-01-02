@@ -85,6 +85,12 @@ class CallbackOwner {
     enum class Phase { READY }
     fun roundtrip(block: (Phase?) -> Unit): (Phase?) -> Unit = block
 }
+class GenericCallbackOwner<T> {
+    inline fun call(block: (Int) -> Int): Int = block(0)
+    fun sibling(block: (Int) -> Int): Int = block(1)
+    fun update(item: T, notify: (Int) -> Unit): T { notify(2); return item }
+    fun roundtrip(block: suspend () -> Int): suspend () -> Int = block
+}
 class ExtensionHost<R>
 companion inline fun <reified T> ExtensionHost.countValues(vararg values: T): Int = values.size
 
@@ -529,7 +535,15 @@ private fun checkCallbacks() {
     refprobe.acceptAction(action)
     check(calls == 1 && refprobe.passOptional(null) == null)
     check(refprobe.passNumber { it + 1 }(41) == 42)
+    val generic = refprobe.GenericCallbackOwner<String>()
+    val escaped = run {
+        generic.call { return@run it + 42 }
+        error("generic owner callback lost its non-local return")
+    }
+    val projected: refprobe.GenericCallbackOwner<*> = generic
+    check(escaped == 42 && projected.sibling { it + 41 } == 42)
     val deferred: suspend () -> Int = { 42 }
+    check(generic.roundtrip(deferred) === deferred)
     check(refprobe.passSuspend(deferred) === deferred)
 }
 
@@ -936,6 +950,8 @@ static async Task CheckSuspendCallbacks()
     int calls = 0;
     var pending = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
     Func<Task<int>> operation = ApiKt.passSuspend(() => { calls++; return pending.Task; });
+    Func<Task<int>> fromGeneric = new GenericCallbackOwner<string>().roundtrip(() => Task.FromResult(42));
+    if (await fromGeneric() != 42) throw new Exception("Lost a closed suspend callback on a generic class.");
     if (calls != 0) throw new Exception("Storing a suspend value started it.");
     var result = operation();
     if (result.IsCompleted) throw new Exception("The callback did not await its input.");
@@ -984,6 +1000,15 @@ static void CheckCallbacks()
     Func<int, int> increment = ApiKt.passNumber(item => { calls++; return item + 1; });
     if (increment(41) != 42 || calls != 1)
         throw new Exception("The typed integer callback must run once.");
+
+    Func<int, int> add = item => { calls++; return item + 41; };
+    if (new GenericCallbackOwner<string>().call(add) != 41 ||
+        new GenericCallbackOwner<int>().sibling(add) != 42 || calls != 3)
+        throw new Exception("Concrete callback slots must stay typed on a generic owner.");
+    Action<int> notify = amount => calls += amount;
+    int item = new GenericCallbackOwner<int>().update(42, notify);
+    if (item != 42 || calls != 5)
+        throw new Exception("A callback must not erase its sibling's declared class binder.");
 
     var failure = new InvalidOperationException("C# callback");
     try {
