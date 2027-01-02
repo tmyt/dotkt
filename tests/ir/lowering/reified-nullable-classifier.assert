@@ -1,6 +1,6 @@
-# A nullable value's generic storage is Object, but its classifier token is Int32.
-+"typeArgs":[{"t":"fqn","name":"object"}]
-+"k":"classRef","type":{"t":"fqn","name":"System.Int32"}
+# Int? uses Object for ordinary and element storage, but Int32 for its
+# non-null component and the classifier token on that same reified call.
+?any(.[] | .methods[]? | select(.name=="nullableInteger") | .body | .. | objects; ir_matches({"k":"callStatic","method":"accepts","typeArgs":[{"t":"fqn","name":"object"},{"t":"fqn","name":"object"},{"t":"fqn","name":"System.Int32"}]}) and any(.args | .. | objects; ir_matches({"k":"classRef","type":{"t":"fqn","name":"System.Int32"}})))
 +"name":"System.ValueTuple\u00604"
 +"method":"IsInstanceOfType"
 +"method":"get_IsGenericTypeDefinition"
