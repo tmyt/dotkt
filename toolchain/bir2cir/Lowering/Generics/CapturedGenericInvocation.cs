@@ -110,17 +110,6 @@ static partial class CapturedGenericInvocation
             var captures = new List<CapturedGenericArgument>();
             for (var index = 0; index < arguments.Length && index < signature.Length; index++)
             {
-                // Kotlin can open Array<*> at a call to a parameter declared as
-                // Array<T>. An out/in formal, by contrast, never fixes T.
-                if (FBoundStarProjectionErasure.StripSourceNullability(signature[index]) is TypeNode.Array { SzArray: true, Rank: 1,
-                        Elem: TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } element }
-                    && FBoundStarProjectionErasure.StripSourceNullability(BirNodeType.Of(arguments[index] as BirGraphNode)) is TypeNode.Array {
-                        SzArray: true, Rank: 1, Elem: TypeNode.Star or TypeNode.Projection })
-                {
-                    captures.Add(new CapturedGenericArgument { Argument = index,
-                        OwnerPositions = Array.Empty<int>(), ArrayElementParameter = element.I });
-                    continue;
-                }
                 if (CaptureOwner(signature[index]) is not { Args: { } formalArgs } formal
                     || !formalArgs.Any(IsMethodSlot)
                     || CaptureOwner(BirNodeType.Of(arguments[index] as BirGraphNode)) is not { Args: { } actualArgs } actual

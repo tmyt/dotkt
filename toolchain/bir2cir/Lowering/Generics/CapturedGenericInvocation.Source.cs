@@ -497,14 +497,20 @@ static partial class CapturedGenericInvocation
             foreach (var entry in capture.Arguments.Value)
             {
                 var index = entry.Argument.Value;
-                if (entry.ArrayElementParameter.HasValue)
+                // A physical CLR vector fixes its own method slot. The
+                // ordinary Kotlin System.Array carrier does not: it can
+                // pass unchanged through any number of Kotlin forwarders.
+                if (declarationParameters[index] is TypeNode.Array vector)
                 {
-                    var element = entry.ArrayElementParameter.Value;
-                    var position = frame?.SourcePosition(element) ?? element;
-                    rows.Add(new(index, refs.ArrayStorageType, 0, position, -1, WitnessSource.Nominal));
-                    if (frame?.ElementIndices.Contains(element) == true)
-                        rows.Add(new(index, refs.ArrayStorageType, 0, frame.Variable(
-                            new TypeNode.Tv("method", element), NullableRepresentationFrame.Role.Element).I, -1, WitnessSource.Nominal));
+                    var depth = 0;
+                    TypeNode component = vector;
+                    while (component is TypeNode.Array { Rank: 1, SzArray: true } link)
+                    {
+                        depth++;
+                        component = link.Elem;
+                    }
+                    if (component is TypeNode.Tv { Scope: "method" } parameter)
+                        rows.Add(new(index, refs.ArrayStorageType, depth - 1, parameter.I, -1, WitnessSource.Nominal));
                     continue;
                 }
                 if (CaptureOwner(SignatureValueTypes.Of(witnesses[index].Construction)) is not { Args: { } parts } owner)

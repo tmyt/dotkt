@@ -418,11 +418,22 @@ sealed partial class ClrGenericScalarFacades
             if (Destinations(candidate).Any(destination => {
                 var signature = Key(destination.Owner, destination.Shape, destination.Shape.Name.Value, refs);
                 var contenders = proposed[signature];
+                bool Occupies(SelectedMethod row)
+                {
+                    if (ReferenceEquals(row, candidate.Marker) || ReferenceEquals(row, candidate.Companion?.Wrapper)
+                        || candidate.WrapperFacade == null && ReferenceEquals(row, candidate.Kotlin)) return false;
+                    // A private method does not compete for external overload
+                    // resolution. It only reserves its exact CLI signature.
+                    if (row.Method.Vis.OrDefault() != "private") return true;
+                    if (CallSignature(row.Method, refs, physical: true) != CallSignature(destination.Shape, refs, physical: true))
+                        return false;
+                    if (candidate.Dispatch && row.Method.ExplicitClrName.HasValue)
+                        throw new InvalidOperationException($"bir2cir: private @ClrName conflicts with the public virtual entry '{signature.Owner}.{signature.Name}'");
+                    return true;
+                }
                 return contenders.Any(other => !ReferenceEquals(other, candidate) && (!candidate.Dispatch || other.Dispatch)
                         && !IndependentEntries(candidate, other, refs))
-                    || occupied[signature].Any(row =>
-                        !ReferenceEquals(row, candidate.Marker) && !ReferenceEquals(row, candidate.Companion?.Wrapper)
-                        && (candidate.WrapperFacade != null || !ReferenceEquals(row, candidate.Kotlin)));
+                    || occupied[signature].Any(Occupies);
             })) continue;
             var selected = candidate.Kotlin;
             if (candidate.WrapperFacade is { } wrapper)

@@ -203,7 +203,6 @@ internal static class BirGraphDom
             {
                 case "argument": break;
                 case "ownerPositions": break;
-                case "arrayElementParameter": break;
                 case "appliedPositions": break;
                 default: throw new FormatException($"Unprojected {field.Key} on CapturedGenericArgument at {source.GetPath()}");
             }
@@ -211,7 +210,6 @@ internal static class BirGraphDom
         {
             Argument = Field<int>(fields, "argument", value => value!.GetValue<int>()),
             OwnerPositions = Field<int[]>(fields, "ownerPositions", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
-            ArrayElementParameter = Field<int>(fields, "arrayElementParameter", value => value!.GetValue<int>()),
             AppliedPositions = Field<int[]>(fields, "appliedPositions", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
         };
     }

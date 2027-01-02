@@ -418,8 +418,12 @@ interface VectorCounter {
     fun <T> count(values: Array<T>): Int
     fun <T> count(rows: Array<Array<T>>): Int
 }
-private fun countCaptured(counter: VectorCounter, values: Array<*>): Int = counter.count(values)
+private fun countCaptured(counter: VectorCounter, values: Array<*>): Int {
+    fun <T> forward(input: Array<T>) = counter.count(input)
+    return forward(values)
+}
 fun countVectors(counter: VectorCounter, row: Array<Int>): Int {
+    check(countCaptured(counter, arrayOf("s")) == 1)
     check(countCaptured(counter, row) == 1 && row[0] == 41)
     check(counter.count<Int>(arrayOf(row)) == 1 && row[0] == 42)
     return row[0]
@@ -1386,6 +1390,7 @@ sealed class ClrRowHost : RowHost {
 
 sealed class ClrVectorCounter : VectorCounter {
     public int count<T>(T[] values) {
+        if (typeof(T) == typeof(string) && (Array)values is string[] text) return text.Length;
         if (typeof(T) != typeof(int) || (Array)values is not int[] cells)
             throw new Exception("The flat virtual overload received the wrong element binder or array.");
         cells[0]++;
@@ -1501,7 +1506,7 @@ sed -i '/^fun readErasedRows(keys: Iterable<String>)/i\fun readErasedRows(keys: 
         /^    constructor(keys: Iterable<String>) { code = 10 + /i\    constructor(keys: MutableIterable<String>) { code = 80 + keys.count() }
         /^fun <T : Left, U> chooseErased(/i\fun <T : ExtraRight, U : Right> chooseErased(value: T, other: U): Int = 84' "$lib/Api.kt"
 # A private declaration occupies the wide DNN surface's key, not the Kotlin core's key.
-sed -i '/^interface RowReader {$/a\    private fun <U> readRows(rows: System.Array): Int = 0' "$lib/Api.kt"
+sed -i '/^interface RowReader {$/a\    private fun <U> readRows(rows: System.Array): Int = 0\n    @kotlin.clr.ClrName("readRows") private fun <T> otherRows(rows: System.Array): String = ""' "$lib/Api.kt"
 # A private sibling with a different signature must not rename the projected
 # virtual entry selected by the old Kotlin client's FixedBuilder call.
 sed -i '/^class FixedBuilder : Builder<Material> {$/a\    private fun <A, B, C> buildProjected(): Any = 73' "$lib/Api.kt"
@@ -1561,7 +1566,8 @@ fi
 sed -i '/^fun readErasedRows(keys: MutableIterable<String>)/d;
         /^    constructor(keys: MutableIterable<String>) { code = 80 + /d;
         /^fun <T : ExtraRight, U : Right> chooseErased(/d' "$lib/Api.kt"
-sed -i '/^    private fun <U> readRows(rows: System.Array): Int = 0$/d' "$lib/Api.kt"
+sed -i '/^    private fun <U> readRows(rows: System.Array): Int = 0$/d;
+        /^    @kotlin.clr.ClrName("readRows") private fun <T> otherRows(/d' "$lib/Api.kt"
 sed -i '/^    private fun <A, B, C> buildProjected(): Any = 73$/d' "$lib/Api.kt"
 # Let the same C# client distinguish the two wide callback bodies after the swap.
 sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"

@@ -57,7 +57,7 @@ sealed partial class ClrGenericScalarFacades
             kotlin.Abstract = false;
             HostedDefinitionOrigins.Forward(kotlin);
             kotlin.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(refs)
-                : ReturnTyped(kotlin, surface, TypedCall(selected, surface));
+                : ReturnTyped(kotlin, surface, TypedCall(selected, surface), refs);
             return;
         }
 
@@ -323,7 +323,7 @@ sealed partial class ClrGenericScalarFacades
             : TypedDispatch(projected, (TypeNode.Fqn)slot.Owner.Value, slot.Member.Value, slot.Params.Value,
                 slot.Ret.Value, ordinary, slot.LocalMethodDefinition,
                 RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(slot, localTypes, refs));
-        if (target == null) return ReturnTyped(projected, expected, dispatch);
+        if (target == null) return ReturnTyped(projected, expected, dispatch, refs);
         var actual = projected.TypeParams.Value.Select((_, i) => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
         var direct = new BirCallInstance {
             Target = BirInstanceTarget.Lowered(self), Method = target.Name, Recv = new BirThis(),
@@ -345,7 +345,7 @@ sealed partial class ClrGenericScalarFacades
             : [new BirReturn { Value = exact }];
         var same = SameImplementation(owner, dispatch, expected, localTypes, refs, declarations);
         return [new BirIf { Branches = new[] { new BirBranch { Cond = OptionalField<IBirExpression>.Of(same), Body = direct } } },
-            .. ReturnTyped(kotlin, expected, dispatch)];
+            .. ReturnTyped(kotlin, expected, dispatch, refs)];
     }
 
     internal static IBirExpression SameImplementation(BirFileDeclaration file, IBirTypeDeclaration type,
@@ -420,12 +420,57 @@ sealed partial class ClrGenericScalarFacades
         };
     }
 
-    static IBirStatement[] ReturnTyped(BirFunctionDeclaration kotlin, BirFunctionDeclaration surface, BirCallInstance call)
+    static IBirStatement[] ReturnTyped(BirFunctionDeclaration kotlin, BirFunctionDeclaration surface, BirCallInstance call, ReferenceMetadataIndex refs)
     {
-        if (SignatureValueTypes.IsVoid(surface.Ret.Value))
-            return [new BirExpressionStatement { Expr = call }];
-        IBirExpression value = surface.Ret.Value is TypeNode.Tv
-            ? new BirCast { Type = kotlin.Ret.Value, E = call, BoxPhysical = true } : call;
-        return [new BirReturn { Value = OptionalField<IBirExpression>.Of(value) }];
+        IBirStatement[] Invoke(BirCallInstance target)
+        {
+            if (SignatureValueTypes.IsVoid(surface.Ret.Value))
+                return [new BirExpressionStatement { Expr = target }, new BirReturn()];
+            IBirExpression value = surface.Ret.Value is TypeNode.Tv
+                ? new BirCast { Type = kotlin.Ret.Value, E = target, BoxPhysical = true } : target;
+            return [new BirReturn { Value = OptionalField<IBirExpression>.Of(value) }];
+        }
+
+        // Only this direction crosses from Kotlin array storage to a typed
+        // CLR override. Keep the normal closed call when it fits. Otherwise
+        // reopen the selected CLR method at the actual vector component,
+        // without first casting the array to the approximated construction.
+        var vectors = new List<CapturedGenericArgument>();
+        IBirExpression fits = null;
+        for (var i = 0; i < call.Args.Value.Length; i++)
+        {
+            if (DeclaredVector(SignatureValueTypes.Of(call.Sig.Value[i])) == null
+                || call.Args.Value[i] is not BirCast cast) continue;
+            vectors.Add(new CapturedGenericArgument { Argument = i, OwnerPositions = Array.Empty<int>() });
+            // CLR reference arrays are covariant. Assignability alone
+            // would open a String[] as Object[], losing the binder.
+            BirLocal Read() => new() { Binding = kotlin.Params.Value[i].Binding };
+            var test = new BirConditional {
+                Type = new TypeNode.Fqn("System.Boolean"),
+                Cond = new BirBinaryOperation { Op = "==", Lhs = Read(),
+                    Rhs = new BirConstant { Type = new TypeNode.Fqn("object"), Value = new BirLiteral.NullLiteral() } },
+                Then = new BirConstant { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(true) },
+                Else = new BirBinaryOperation { Op = "==",
+                    Lhs = ClrMemberResolution.CompilerCoreInstanceCall(refs, new TypeNode.Fqn("System.Object"),
+                        "GetType", Read(), [], []),
+                    Rhs = new BirClassReference { Type = cast.Type },
+                },
+            };
+            fits = fits == null ? test : new BirConditional {
+                Type = new TypeNode.Fqn("System.Boolean"), Cond = OptionalField<IBirExpression>.Of(fits), Then = test,
+                Else = new BirConstant { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(false) },
+            };
+        }
+        if (fits == null) return Invoke(call);
+        var captured = (BirCallInstance)call.DeepClone();
+        foreach (var vector in vectors)
+        {
+            var index = vector.Argument.Value;
+            captured.Args.Value[index] = new BirLocal { Binding = kotlin.Params.Value[index].Binding };
+        }
+        captured._capturedGenericArgument = vectors.ToArray();
+        return [new BirIf { Branches = new[] { new BirBranch {
+            Cond = OptionalField<IBirExpression>.Of(fits), Body = Invoke(call),
+        } } }, .. Invoke(captured)];
     }
 }
