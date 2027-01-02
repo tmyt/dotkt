@@ -552,6 +552,13 @@ private fun leaveForwarded(): Int {
     return refprobe.forward { return 42 }
 }
 
+private fun leaveReceiver(): Int {
+    var evaluations = 0
+    fun receiver() = InvariantBox<Int?>(++evaluations)
+    receiver().inspectAccesses { return (it as Int) + evaluations }
+    error("inline receiver did not return from the caller")
+}
+
 fun main() {
     check(leaveInline() == 42)
     check(leaveForwarded() == 42 && refprobe.forward { 41 } == 42)
@@ -570,7 +577,7 @@ fun main() {
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
     check(InvariantBox("different T").readPeer(InvariantBox(42)) == 42)
-    check(InvariantBox<String?>("x").inspectAccesses { (it as Int) + 42 } == 42)
+    check(leaveReceiver() == 1)
     val projectedSource: refprobe.InlineChild<*> = refprobe.InlineChild<Int?>(42)
     check(projectedSource.read {} == 42)
     // Generated equality reads a private getter through a projected peer.
@@ -1315,7 +1322,7 @@ build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 cp "$impl" "$ws/replacement.dll"
 # Compile the clients with a receiver-dependent inline expansion. The replacement
 # has no such demand, but must retain the same TypeDef and callable method.
-sed -i 's/InlineSource(accesses)/InlineSource(accesses + ArrayList<T>().size)/' "$lib/Api.kt"
+sed -i 's/InlineSource(accesses)/InlineSource(accesses + ArrayList<T>().size + ArrayList<T \& Any>().size)/' "$lib/Api.kt"
 # Compile clients against a direct getter. Changing only the replacement's
 # getter to use a nullable constructed type and call an erased helper
 # must not change the public owner frame or add a second obligation.
