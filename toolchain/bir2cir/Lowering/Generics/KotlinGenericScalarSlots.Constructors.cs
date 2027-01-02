@@ -8,7 +8,7 @@ static partial class KotlinGenericScalarSlots
     sealed record ConstructorForwarder(BirConstructor Target, TypeNode.Tv[] ErasedSlots, TypeNode[] Types, string Key);
 
     internal static (Action ProtectKotlinConstructors, IReadOnlyDictionary<string, TypeNode.Tv[]> ClrForwarders,
-        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> OpaqueStorage)
+        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> InitializerStorage)
         ProjectOwners(IReadOnlyList<BirFileDeclaration> roots, GenericRepresentationPolicy policy, ReferenceMetadataIndex refs)
     {
         var declarations = roots.SelectMany(file => file.Types.OrEmpty()).ToArray();
@@ -20,7 +20,7 @@ static partial class KotlinGenericScalarSlots
         var owners = declarations.OfType<BirClassDefinition>()
             .Where(owner => OwnsManagedAutoLayoutStorage(owner, policy, refs))
             .Select(owner => (Owner: owner, Scalar: OwnsScalarStorage(owner, policy, refs))).ToArray();
-        var opaqueStorage = ProjectStorage(roots, owners, policy, refs);
+        var initializerStorage = ProjectStorage(roots, owners, policy, refs);
         foreach (var (owner, scalar) in owners)
         {
             if (!scalar) continue;
@@ -56,7 +56,7 @@ static partial class KotlinGenericScalarSlots
             }
         }
 
-        return (ProtectKotlinConstructors, forwarders, opaqueStorage);
+        return (ProtectKotlinConstructors, forwarders, initializerStorage);
 
         void ProtectKotlinConstructors()
         {
@@ -184,7 +184,9 @@ static partial class KotlinGenericScalarSlots
             var parameters = constructor.Params.OrEmpty();
             var scalar = parameters.Select(parameter => parameter.Type.OrDefault()).OfType<TypeNode.Tv>().ToArray();
             if (scalar.Length == 0) continue;
-            if (!constructor.DeclarationId.HasValue || !constructor.Body.HasValue || constructor.VersionOverload.HasValue
+            // Historical entries transport the same owner scalars as ordinary
+            // constructors; excluding one changes the owner's physical frame.
+            if (!constructor.DeclarationId.HasValue || !constructor.Body.HasValue
                 || constructor.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs)
                     || IsExactPlatformAttribute(attr, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", refs))
                 || scalar.Any(slot => !IsOrdinaryOwnerBinder(slot, binders))

@@ -75,14 +75,16 @@ def restore(version, expected, work):
     return output
 
 
-def check_packages(version, graph, previous):
+def check_packages(inspector, version, graph, previous):
     command = ["dotnet", "msbuild", HERE / "CheckAbiPackages.proj", "-nologo",
-               "-t:CheckPackages", f"-p:Candidate={graph.resolve()}", f"-p:Writer={version}"]
-    if not previous:
-        subprocess.run(command, check=True)
-    for snapshot in previous:
-        subprocess.run([*command, f"-p:Previous={snapshot.resolve()}",
-                        f"-p:BaselineVersion={snapshot.name}"], check=True)
+               "-t:CheckPackages", f"-p:Candidate={graph.resolve()}", f"-p:Writer={version}",
+               f"-p:ApiCompatInspector={inspector}"]
+    for snapshot in previous or [None]:
+        baseline = [] if snapshot is None else [f"-p:Previous={snapshot.resolve()}",
+                                                f"-p:BaselineVersion={snapshot.name}"]
+        # Report files are temporary evidence, not part of the candidate ABI snapshot.
+        with tempfile.TemporaryDirectory(prefix="api-differences.", dir=graph.parent.resolve()) as reports:
+            subprocess.run([*command, *baseline, f"-p:ApiCompatReportDirectory={reports}"], check=True)
 
 
 def build_inspector(project, work):
@@ -232,7 +234,7 @@ def main():
         snapshot = args.work / "previous" / version
         shutil.unpack_archive(capture(args.feed, args.version, args.work), snapshot)
         snapshots = [snapshot]
-    check_packages(version, graph, snapshots)
+    check_packages(inspector, version, graph, snapshots)
     check_images(inspector, graph, previous, snapshots)
     if args.release:
         archive = capture(args.feed, args.version, args.work)

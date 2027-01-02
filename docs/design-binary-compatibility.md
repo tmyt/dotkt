@@ -127,7 +127,7 @@ of compatibility.
 | C1 Resolve an assembly and type (II.6–8) | Binding under the supported load policy, assembly identity, exported and forwarded types, nested scope, metadata name, kind, generic arity, accessibility. Resolve both compile and runtime graphs. | MVID, token values, image paths, packaging internals; implementation location behind a working type forwarder. |
 | C2 Construct, inherit, assign or constrain (I.8.7–8.10, II.9–12) | Legal constructed types and methods, enclosing vs method binders and positions, variance, effective constraints and substitutions, base/interface assignability, construction and derivation rights, including byref-like restrictions. | Constraint spelling/order when equivalent; private specializations. A relaxation still needs an override and implementer check. |
 | C3 Call, take a function pointer or reference storage (II.14–16, II.23) | Existing scoped method/constructor and field references, static/instance and calling conventions, exact recursive signature including return, custom modifiers, generic instantiations, array shape, pointers and byrefs. Preserve writable vs readonly access, addressability and aliasing. | IL, locals, inlining strategy, private adapters. A property cannot stand in for an old field; adding an optional parameter cannot replace a method. |
-| C4 Dispatch or implement (II.10.3, II.12.2 and target runtime rules) | Selected slot and receiver, direct/base vs virtual calls, interface map including explicit, default and static contracts, override/finality and accessibility rights. No new abstract obligations or ambiguous targets for old implementations. | Private bridge names, sharing, row IDs and method bodies if each old operation reaches the intended implementation. Do not sort away order that affects dispatch. |
+| C4 Dispatch or implement (II.10.3, II.12.2 and target runtime rules) | Selected slot and receiver, direct/base vs virtual calls, interface map including explicit, default and static contracts, override/finality and accessibility rights. No new abstract obligations or ambiguous targets for supported implementations. A class's star projection is callable, not independently implementable. | Private bridge names, sharing, row IDs and method bodies if each old operation reaches the intended implementation. Do not sort away order that affects dispatch. |
 | C5 Exchange data or cross a native boundary (I.8.2–8.3, II.10.7, II.16, II.23.4) | Observable value and interop layout including private contributions, size/packing/offsets where promised, enum underlying type and values, managed-reference and byref safety, native calling and marshaling contract, shared storage and initialization guarantees. | Auto-layout implementation details with no such exposure, internal native stubs, initialization code within the same contract. |
 | C6 Import a .NET API or use documented reflection (II.17–18, II.21–23) | Property/indexer/event associations and accessor contracts, delegate shape, attribute type/constructor and named targets, consumed metadata semantics. Track parameter names, optional values, nullability, ref modes and compiler annotations as API facts, not all as CLR linkage. | Attribute encoding/order where not interpreted, unconsumed annotations. An old literal or omitted argument already copied into a caller is not rewritten by a replacement. |
 | C7 Locate a published resource or activate an entry (II.6, II.22, II.25) | Supported resource identities, lookup and content protocol, entry/activation conventions and required retention on supported publish paths. | Resource offsets, RVA, private resources, discovery implementation and linker annotations if equivalent. |
@@ -756,6 +756,16 @@ prior entries, including their default slots, for compatible evolution.
   before erasure. For separately callable reified operations prove that
   the declaration-time evidence actually supports the same operation.
   A descriptor usable in a predicate is not by itself a CLR type argument.
+- A definitely-not-null use of a **non-reified** binder restricts the value.
+  It does not introduce a new reification capability. Preserve a component
+  required by the public declaration, and keep an exact component supplied
+  by an inline expansion. For an implementation-only use, derive the local
+  representation from the declaration's available arguments. In particular,
+  when a Kotlin caller's nullable value type has already erased to object,
+  a list local to that body may have object storage. Do not infer a component
+  from a value or promise a more specific CLR construction behind an
+  `Any` result. A C# caller's explicit closed type, including `int?`, is
+  still the supplied type; a `T & Any` input rejects null.
 - Evidence that a callee cannot derive must cross the boundary **before it
   first needs it**. For public semantic reified parameters reserve the complete
   evidence capability per reified binder in source order at the Kotlin entry,
@@ -784,8 +794,14 @@ prior entries, including their default slots, for compatible evolution.
   `!i` vs `!!i`, carrier and factory relations, exact and projected bridge
   pairs, callable owner applications and override points. Use the same
   constructed declaration for slot, arguments, physical bounds and MethodImpl.
-  Old derived assemblies and implementers get no new abstract obligations.
-  This includes generated existential interfaces. A public carrier must
+  Old subclasses and implementations of user-declared interfaces get no new
+  abstract obligations, including through their projected slots. The public
+  interface representing a **class** as `C<*>` is a call contract: preserve
+  its identity, existing entries, dispatch and use by old derived classes.
+  Implementing that generated interface independently of the class is not
+  a supported extension point. A new concrete class method may therefore
+  add a projected slot supplied by the class. This does not extend to the
+  projection of a user-declared interface. A public carrier must
   not acquire an abstract getter just because a private property was added,
   or rename a slot because an unrelated method moved before it. Carry
   private access needed inside the producer on a private path; where

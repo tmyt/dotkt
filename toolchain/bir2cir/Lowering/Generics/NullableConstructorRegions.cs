@@ -198,7 +198,7 @@ static class NullableConstructorRegions
             foreach (var ctor in owner.View.Constructors)
             {
                 if (!plans.TryGetValue(ctor, out var regions)) continue;
-                var selected = regions.Where(plan => plan.Demand.CanOutline && plan.Demand.Missing("type", frame).Any()).ToArray();
+                var selected = regions.Where(plan => plan.Demand.OwnerOnly && plan.Demand.Missing("type", frame).Any()).ToArray();
                 if (selected.Length == 0) continue;
                 var body = ctor.Body.Value;
                 var replaced = new List<IBirStatement>();
