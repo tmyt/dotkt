@@ -186,8 +186,14 @@ class InvariantBox<T>(initial: T) : StarBase() {
     private val unfilled: Array<T?>? = if (++storageInitializations == 1) null else null
     private val retained = if (++storageInitializations == 2) System.Collections.Generic.Queue<T?>() else error("initialization order")
     private inline fun inspect(item: Any? = unfilled, checkItem: (Any?) -> Boolean) = checkItem(item)
+    init {
+        val scratch = ArrayList<T?>()
+        if (initial != null) scratch.add(null)
+        check(scratch.size == if (initial == null) 0 else 1)
+        check(++storageInitializations == 3)
+    }
     private fun readPrivate(): T {
-        check(storageInitializations == 2 && inspect { it == null })
+        check(storageInitializations == 3 && inspect { it == null })
         Initialized<String>(41).verify()
         retained.Enqueue(null)
         check(retained.Dequeue() == null)
@@ -1308,8 +1314,9 @@ sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
 # The replacement reads new private storage through its private access path on
 # a peer with a different T. The inline default reads the nullable array;
 # the invariant values are actually constructed. All initializers must
-# run in order without changing the owner frame.
-sed -i '/^    private var storageInitializations = 0$/,/^    }$/d;
+# run in order, including the post-delegation block, without changing
+# the owner frame or changing the value observed at construction.
+sed -i '/^    private var storageInitializations = 0$/,/^    fun readPeer(/{ /^    fun readPeer(/!d; };
         s/other::readPrivate.invoke()/other.value/' "$lib/Api.kt"
 # The same old client also calls both overloads on the projected receiver.
 # Reverse the two inner constructor rows in the original relative to the replacement.
