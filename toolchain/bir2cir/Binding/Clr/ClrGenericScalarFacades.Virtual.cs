@@ -442,24 +442,7 @@ sealed partial class ClrGenericScalarFacades
             if (DeclaredVector(SignatureValueTypes.Of(call.Sig.Value[i])) == null
                 || call.Args.Value[i] is not BirCast cast) continue;
             vectors.Add(new CapturedGenericArgument { Argument = i, OwnerPositions = Array.Empty<int>() });
-            // CLR reference arrays are covariant. Assignability alone
-            // would open a String[] as Object[], losing the binder.
-            BirLocal Read() => new() { Binding = kotlin.Params.Value[i].Binding };
-            var test = new BirConditional {
-                Type = new TypeNode.Fqn("System.Boolean"),
-                Cond = new BirBinaryOperation { Op = "==", Lhs = Read(),
-                    Rhs = new BirConstant { Type = new TypeNode.Fqn("object"), Value = new BirLiteral.NullLiteral() } },
-                Then = new BirConstant { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(true) },
-                Else = new BirBinaryOperation { Op = "==",
-                    Lhs = ClrMemberResolution.CompilerCoreInstanceCall(refs, new TypeNode.Fqn("System.Object"),
-                        "GetType", Read(), [], []),
-                    Rhs = new BirClassReference { Type = cast.Type },
-                },
-            };
-            fits = fits == null ? test : new BirConditional {
-                Type = new TypeNode.Fqn("System.Boolean"), Cond = OptionalField<IBirExpression>.Of(fits), Then = test,
-                Else = new BirConstant { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(false) },
-            };
+            fits = CapturedGenericInvocation.RequireExactVector(fits, kotlin.Params.Value[i].Binding.Value, cast.Type.Value, refs);
         }
         if (fits == null) return Invoke(call);
         var captured = (BirCallInstance)call.DeepClone();

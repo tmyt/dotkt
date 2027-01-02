@@ -897,7 +897,7 @@ static partial class FBoundStarProjectionErasure
         _ => false,
     };
 
-    static bool ContainsStarOrTypeVariable(TypeNode t) => t switch
+    internal static bool ContainsStarOrTypeVariable(TypeNode t) => t switch
     {
         TypeNode.Star or TypeNode.Projection or TypeNode.Tv => true,
         TypeNode.Fqn { Args: { } args } => args.Any(ContainsStarOrTypeVariable),

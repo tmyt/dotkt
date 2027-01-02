@@ -13,8 +13,9 @@ or pin `DotKt.Sdk` and, for multiplatform builds, `DotKt.Sdk.Mpp` to
 together. The binary compatibility guarantee starts with the stable
 0.10.0 release, not this preview.
 
-- A Kotlin `Array<*>` passed to a CLR generic vector parameter `T[]`
-  now supplies the actual vector element type, without copying the array.
+- When a CLR generic method takes `T[]` and no other argument depends
+  on `T`, a Kotlin `Array<*>` can now supply the actual vector element
+  type without copying the array.
   Recompile affected Kotlin callers to pick up the fix.
 
 - Inheriting from a Kotlin class mapped to a sealed CLR type now fails

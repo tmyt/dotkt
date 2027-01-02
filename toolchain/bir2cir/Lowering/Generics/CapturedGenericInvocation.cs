@@ -112,12 +112,14 @@ static partial class CapturedGenericInvocation
             // for T[] receiving int[][] the witness is int[], not int.
             static bool ProjectedVector(TypeNode formal, TypeNode actual)
             {
-                while (FBoundStarProjectionErasure.StripSourceNullability(formal) is TypeNode.Array { Rank: 1, SzArray: true } parameter
-                    && FBoundStarProjectionErasure.StripSourceNullability(actual) is TypeNode.Array argument)
+                // A concrete operand needs no runtime witness. A forwarder can hide
+                // a projection under a type variable, and an inline expression may
+                // not yet have a result stamp. Defer those to the exact vector test.
+                while (FBoundStarProjectionErasure.StripSourceNullability(formal) is TypeNode.Array { Rank: 1, SzArray: true } parameter)
                 {
                     formal = parameter.Elem;
-                    actual = argument.Elem;
-                    if (IsMethodSlot(formal)) return actual is TypeNode.Star or TypeNode.Projection;
+                    if (IsMethodSlot(formal))
+                        return actual == null || FBoundStarProjectionErasure.ContainsStarOrTypeVariable(actual);
                 }
                 return false;
             }

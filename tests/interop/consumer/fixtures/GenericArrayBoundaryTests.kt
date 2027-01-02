@@ -21,7 +21,11 @@ private class GenericJaggedArrayEcho : JaggedTransform {
 
 private fun swapProjected(values: Array<*>): String = Api.SwapFirstPair(values)
 
-private fun swapProjected(receiver: ArrayElements, values: Array<*>): String = receiver.SwapFirstPair(values)
+private fun swapNames(vararg values: String): String = Api.SwapFirstPair(values)
+
+private fun <T> forwardSwap(values: Array<T>): String = Api.SwapFirstPair(values)
+
+private fun swapForwarded(values: Array<*>): String = forwardSwap(values)
 
 private fun <T> checkNativeJaggedArrays(values: Array<Array<T>>, replacement: Array<Array<T>>) {
     val nested = System.Collections.Generic.List<Array<Array<T>>>()
@@ -97,8 +101,21 @@ class GenericArrayBoundaryTests {
         check(swapProjected(texts) == "System.String")
         check(texts[0] == "second" && texts[1] == "first")
         check(swapProjected(emptyArray<String>()) == "System.String")
+        check(swapNames("left", "right") == "System.String")
 
-        check(swapProjected(ArrayElements(), numbers) == "System.Int32")
+        var order = ""
+        val projected: Array<*> = numbers
+        check(run { order += "r"; ArrayElements() }.SwapFirstPair(run { order += "v"; projected }) == "System.Int32")
+        check(order == "rv")
         check(numbers[0] == 2 && numbers[1] == 1)
+
+        check(swapForwarded(numbers) == "System.Int32")
+        check(numbers[0] == 1 && numbers[1] == 2)
+        check(swapForwarded(texts) == "System.String")
+        check(texts[0] == "first" && texts[1] == "second")
+
+        val rows = arrayOf<Array<*>>(numbers, texts)
+        check(Api.SwapFirstPair(rows) == "System.Array")
+        check(rows[0] === texts && rows[1] === numbers)
     }
 }

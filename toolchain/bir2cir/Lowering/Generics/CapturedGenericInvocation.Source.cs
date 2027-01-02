@@ -4,6 +4,29 @@ using DotKt.Cir;
 
 static partial class CapturedGenericInvocation
 {
+    internal static IBirExpression RequireExactVector(IBirExpression fits, BirLocalBinding input,
+        TypeNode expected, ReferenceMetadataIndex refs)
+    {
+        // CLR reference arrays are covariant. Assignability alone
+        // would open a String[] as Object[], losing the binder.
+        BirLocal Read() => new() { Binding = input };
+        var test = new BirConditional {
+            Type = new TypeNode.Fqn("System.Boolean"),
+            Cond = new BirBinaryOperation { Op = "==", Lhs = Read(),
+                Rhs = new BirConstant { Type = new TypeNode.Fqn("object"), Value = new BirLiteral.NullLiteral() } },
+            Then = new BirConstant { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(true) },
+            Else = new BirBinaryOperation { Op = "==",
+                Lhs = ClrMemberResolution.CompilerCoreInstanceCall(refs, new TypeNode.Fqn("System.Object"),
+                    "GetType", Read(), [], []),
+                Rhs = new BirClassReference { Type = expected },
+            },
+        };
+        return fits == null ? test : new BirConditional {
+            Type = new TypeNode.Fqn("System.Boolean"), Cond = OptionalField<IBirExpression>.Of(fits), Then = test,
+            Else = new BirConstant { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(false) },
+        };
+    }
+
     internal sealed class PreparedInvocation
     {
         readonly Dictionary<MethodDefinitionIdentity, MethodBinding> declarations;
@@ -685,12 +708,13 @@ static partial class CapturedGenericInvocation
                 .Concat(ownerFrame.Concat(methodFrame).Select(parameter => CloneParameter(parameter, LiftCaller))).ToArray();
             for (var index = 0; index < fullFrame.Length; index++) { fullFrame[index].Name = "__captured" + index; fullFrame[index].Variance = default; }
             var parameterTypes = declarationParameters.Select(CloseDeclaration).ToList();
+            TypeNode receiverType = null;
             if (call.Instance)
             {
                 // The declaring owner and receiver storage need not be the same
                 // type. Retaining the actual receiver also preserves lexical
                 // family access for a thunk nested in its caller.
-                var receiverType = call.Receiver is BirThis ? new TypeNode.Fqn(lexicalOwner, ownerFrame.Length == 0 ? null
+                receiverType = call.Receiver is BirThis ? new TypeNode.Fqn(lexicalOwner, ownerFrame.Length == 0 ? null
                     : Enumerable.Range(0, ownerFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray())
                     : SignatureValueTypes.Receiver(physicalType((BirGraphValue)call.Receiver, scope));
                 if (receiverType == null) throw new InvalidOperationException("Captured invocation has no physical receiver type");
@@ -733,6 +757,37 @@ static partial class CapturedGenericInvocation
                 Abstract = true, Final = true,
                 TypeParams = Array.Empty<BirTypeParameter>(), Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(),
                 Ctors = Array.Empty<BirConstructor>(), Attrs = Array.Empty<BirAttribute>(), Methods = new[] { invokeMethod } });
+            // Evaluate the receiver and operands once, in source order. The
+            // closed CLR call is valid when every vector already has its
+            // authored type. In particular a vararg or generic forwarder
+            // should not require reflective invocation on that path.
+            IBirExpression fits = null;
+            var prefix = new List<IBirStatement>();
+            if (!local && receiverPlan == null && rows.All(row => row.Owner == refs.ArrayStorageType))
+            {
+                BirLocal Save(IBirExpression value, TypeNode type)
+                {
+                    var saved = new BirVariable { Type = type, Init = OptionalField<IBirExpression>.Of(value) };
+                    prefix.Add(saved);
+                    return new BirLocal { Binding = saved.Binding };
+                }
+
+                if (call.Instance && call.Receiver is not BirThis)
+                {
+                    var receiver = Save(call.Receiver, receiverType);
+                    if (call.Node is BirGenericInstance generic) generic.Recv = receiver;
+                    else ((BirCallInstance)call.Node).Recv = receiver;
+                    call = new Invocation(call.Node);
+                }
+                for (int i = 0; i < arguments.Length; i++)
+                {
+                    var formal = PhysicalValueCoercion.Close(declarationParameters[i], owner.Args, call.TypeArguments.Value);
+                    var vector = captureIndices.Contains(i);
+                    var saved = Save(arguments[i], vector ? refs.ArrayStorageType : formal);
+                    arguments[i] = saved;
+                    if (vector) fits = RequireExactVector(fits, saved.Binding.Value, formal, refs);
+                }
+            }
             var values = arguments.Select(argument => (IBirExpression)Cast(Object, Copy(argument))).ToList();
             if (call.Instance) values.Insert(0, receiverPlan == null ? Cast(Object, Copy(call.Receiver)) : Null());
             var fallback = call.TypeArguments.Value.Concat(Enumerable.Range(0, ownerFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("type", index)))
@@ -748,7 +803,14 @@ static partial class CapturedGenericInvocation
             var runtimeCall = RuntimeCall(runtimeMethod, runtimeArguments, returnsVoid && receiverPlan == null, refs);
             ForeignStarProjectionBinding.RequireRuntimeFallback();
             var invocation = receiverPlan == null ? runtimeCall : CapturedValueReceiverInvocation.Invoke(receiverPlan, call.Receiver, runtimeCall, name, 4);
-            return returnsVoid || result == null || IsObject(result) ? (BirGraphValue)invocation : Cast(result, invocation);
+            var slow = returnsVoid || result == null || IsObject(result) ? invocation : Cast(result, invocation);
+            if (fits == null) return (BirGraphValue)slow;
+            var direct = (IBirExpression)call.Node;
+            var type = returnsVoid ? new TypeNode.Fqn("void") : result ?? Object;
+            return new BirValueBlock { Type = type, Stmts = prefix.ToArray(), Result = new BirConditional {
+                Type = type, Cond = OptionalField<IBirExpression>.Of(fits),
+                Then = OptionalField<IBirExpression>.Of(direct), Else = OptionalField<IBirExpression>.Of(slow),
+            } };
         }
 
         IBirExpression RuntimeCall(string name, IBirExpression[] arguments, bool unit, ReferenceMetadataIndex refs)
