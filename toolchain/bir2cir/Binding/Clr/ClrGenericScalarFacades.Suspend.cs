@@ -51,16 +51,17 @@ sealed partial class ClrGenericScalarFacades
             foreach (var owner in owners)
             foreach (var method in owner.Methods)
             {
-                if (owner.Type != null && TypeParameterFrame.Count(owner.Type) != 0
-                    || method.DeclarationId.OrDefault() is not { } id
-                    || !concrete.TryGetValue(id, out var signature)) continue;
+                if (method.DeclarationId.OrDefault() is not { } id
+                    || !concrete.TryGetValue(id, out var signature)
+                    || owner.Type != null && TypeParameterFrame.Count(owner.Type) != 0
+                        && !ClosedCallbackMember(owner, method, signature)) continue;
                 var slots = signature.Parameters.Append(signature.Return).ToArray();
                 var functions = slots.Select(ClrMemberResolution.FunctionTypeOf).ToArray();
                 if (!functions.Any(fn => fn?.Suspend == true)) continue;
                 // Validate all delegate storage before admitting any type.
                 var shapes = functions.Select(fn => fn == null ? null : CallbackSlots(fn, context)).ToArray();
                 if (slots.Where((slot, i) => functions[i] != null ? shapes[i] == null
-                    : !Scalar(slot) && slot is not TypeNode.Fqn { Args.Length: > 0 }).Any()) continue;
+                    : !Scalar(slot) && slot is not (TypeNode.Tv { Scope: "type" } or TypeNode.Fqn { Args.Length: > 0 })).Any()) continue;
                 for (int i = 0; i < slots.Length; i++)
                     if (functions[i] is { Suspend: true })
                         taskCallbacks.Add((id, i), Materialize(owner.File, CloseTaskCallback(shapes[i], context.References),
