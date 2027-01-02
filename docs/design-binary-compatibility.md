@@ -250,8 +250,9 @@ Use this closed reference vocabulary at publication:
 The stdlib contract is the meaning of the exported key, not the resolver's
 data structures. Today's [paired images and `.links`](architecture.md#standard-library-artifacts)
 are private to one SDK. A future SDK may resolve the key without either
-private image or mapping file. It must still read previously published
-bodies and preserve executed references to the shipped CLR surface. The
+private image or mapping file. It must read previously published bodies
+within the Kotlin import window and preserve already compiled references to
+the shipped CLR surface independently of that window. The
 [frozen middle](../tests/packaged-sdk/abi-baseline/fixture/middle/Middle.kt)
 exercises both a CLR target in another user library and, in a default
 argument, a compile-only stdlib constructor with no runtime stdlib MethodDef.

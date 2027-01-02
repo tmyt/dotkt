@@ -20,8 +20,8 @@ suspend fun main() {
 Here, `ReadAllLinesAsync` is a .NET method, `await()` suspends the Kotlin coroutine
 until the task completes, and `count` comes from the Kotlin standard library.
 
-**DotKt 0.10.0 is the first stable ABI release.** Libraries and applications
-can now upgrade their SDKs independently within the
+**DotKt 0.10.0 is the first stable ABI release.** Applications can upgrade
+to a compatible newer SDK without rebuilding older libraries within the
 [ABI support window](docs/user/libraries.md#binary-compatibility).
 If you are upgrading from 0.9.x or a 0.10.0 preview, rebuild your Kotlin
 libraries and their callers together once. See the [changelog](CHANGELOG.md)
