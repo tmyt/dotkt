@@ -145,8 +145,12 @@ class MixedIndex : System.Collections.ObjectModel.Collection<Int>() {
 }
 
 class ExtensionIndex {
+    private var bias = 0
     val String.Item: Int get() = 71
-    operator fun get(key: String): Int = key.length
+    @kotlin.clr.ClrName("ReadKey")
+    operator fun get(key: String): Int = key.length + bias
+    operator fun set(key: String, replacement: Int) { bias = replacement - key.length }
+    @kotlin.clr.ClrName("ReadNumber")
     operator fun get(index: Int): Int = index
 }
 
@@ -621,6 +625,7 @@ fun main() {
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
+    check(refprobe.MemberSlot(42)[0] == 42 && refprobe.ExtensionIndex()[42] == 42)
     check(InvariantBox("different T").readPeer(InvariantBox(42)) == 42)
     // Generated equality reads a private getter through a projected peer.
     val peer: Any = PeerValue("same")
@@ -711,8 +716,26 @@ mixedIndex.Add(0);
 mixedIndex[0] = 41;
 if (mixedIndex["x"] != 42 || mixedIndex[0] != 41 || mixedIndex.Item != 19)
     throw new Exception("The new overload did not preserve the existing CLR default indexer or normal Item property");
-if (new ExtensionIndex()["abc"] != 3 || new ExtensionIndex()[42] != 42)
-    throw new Exception("An unrelated indexed PropertyDef displaced the operator projection");
+var extensionIndex = new ExtensionIndex();
+if (extensionIndex["abc"] != 3 || extensionIndex[42] != 42)
+    throw new Exception("A historical or unrelated indexed property displaced a bracket call");
+extensionIndex["abc"] = 7;
+if (extensionIndex["abc"] != 7)
+    throw new Exception("A competing historical getter displaced the paired setter");
+if (args.Length == 0) {
+    // The frozen binary also checks the new signatures; it cannot reference them directly.
+    var indexes = typeof(ExtensionIndex).GetDefaultMembers().OfType<System.Reflection.PropertyInfo>()
+        .Where(p => p.GetIndexParameters().Length == 2).ToArray();
+    if ((int)indexes.Single(p => p.GetIndexParameters()[0].ParameterType == typeof(string))
+            .GetValue(extensionIndex, new object[] { "abc", 5 })! != 108 ||
+        (int)indexes.Single(p => p.GetIndexParameters()[0].ParameterType == typeof(int))
+            .GetValue(extensionIndex, new object[] { 42, 5 })! != 47)
+        throw new Exception("Retaining an earlier indexer removed the current overload");
+    var currentSlot = (MemberSlot<string>)typeof(MemberSlot<string>).GetConstructor(new[] { typeof(string), typeof(int) })!
+        .Invoke(new object[] { "current", 1 });
+    if (currentSlot["key"] != "current")
+        throw new Exception("Retaining the old constructor removed the current typed constructor");
+}
 
 var memberSlot = new MemberSlot<string>("first");
 string original = memberSlot["key"];
@@ -1378,6 +1401,14 @@ EOF
 # ordinary private members named Item and get_Item with an indexer's signature.
 sed -i '/^open class MemberIndex : MemberRead {$/a\    private val Item = 1\n    private fun get_Item(key: String): Int = key.length * Item\n    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70' "$lib/Api.kt"
 sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key: String): Int = get_Item(key)/' "$lib/Api.kt"
+# Evolving an ordinary constructor or operator still publishes the earlier
+# erased owner frame and CLR indexer. The new short Int getter competes
+# with the old one, while for String it is the long getter that is new.
+sed -i 's/^class MemberSlot<T>(private var value: T) {$/class MemberSlot<T>(private var value: T, @IntroducedAt("2") extra: Int = 0) {/;
+        /^class ExtensionIndex {$/,/^}$/ {
+            /^    operator fun get(index: Int): Int = index$/c\    operator fun get(index: Int, @IntroducedAt("2") offset: Int = 0): Int = index + offset\n    @kotlin.clr.ClrName("ReadNewNumber") operator fun get(index: Int): Int = index + 200\n    @kotlin.clr.ClrName("ReadOffsetKey") operator fun get(key: String, @IntroducedAt("2") offset: Int = 0): Int = key.length + offset + 100
+        }' "$lib/Api.kt"
+grep -Fq 'operator fun get(key: String, @IntroducedAt("2") offset:' "$lib/Api.kt"
 # The added public overloads can collide under CLR erasure. Only the
 # already-compiled callers are expected to retain their original selection.
 # A different number of bounds must not remove the original CLR facade.
@@ -1429,6 +1460,16 @@ sed -i '/^    private val privateList = /d;
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; /^    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"
+sed -i 's/^class MemberSlot<T>(private var value: T, @IntroducedAt("2") extra: Int = 0) {$/class MemberSlot<T>(private var value: T) {/;
+        /^class ExtensionIndex {$/,/^}$/ {
+            s/^    operator fun get(index: Int, @IntroducedAt("2") offset: Int = 0): Int = index + offset$/    operator fun get(index: Int): Int = index/
+            /^    @kotlin.clr.ClrName("ReadOffsetKey") operator fun get(key: String,/d
+            /^    @kotlin.clr.ClrName("ReadNewNumber") operator fun get(index: Int)/d
+        }' "$lib/Api.kt"
+if grep -Fq 'operator fun get(key: String, @IntroducedAt("2") offset:' "$lib/Api.kt"; then
+    echo 'The original producer still has the competing overload.' >&2
+    exit 1
+fi
 # Compile both callers against the original reference, before the overloads exist.
 sed -i '/^fun readErasedRows(keys: MutableIterable<String>)/d;
         /^    constructor(keys: MutableIterable<String>) { code = 80 + /d;
