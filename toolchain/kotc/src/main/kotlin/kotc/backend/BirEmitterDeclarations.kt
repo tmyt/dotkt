@@ -2655,9 +2655,16 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	if (klass.isInner) {
 		val outerThis = (klass.parent as? IrClass)?.thisReceiver
 		captures.firstOrNull { (declaration, _) -> declaration === outerThis }?.let { (declaration, _) ->
+			val outer = captureSubst.getValue(declaration)
+			// The constructor's own IR dispatch parameter can be passed directly
+			// to a sibling. It denotes the same enclosing input as outerThis.
+			ctor.parameters.firstOrNull { it.kind == IrParameterKind.DispatchReceiver }?.let { parameter ->
+				if (!savedCapSubst.containsKey(parameter)) savedCapSubst[parameter] = captureSubst[parameter]
+				captureSubst[parameter] = outer
+			}
 			// Every farther enclosing receiver must share the parameter-rooted chain during delegation.
 			// Replacing only the immediate capture leaves the pre-rendered ancestor chains rooted at this.
-			for ((enclosing, receiver) in innerEnclosingBindings(klass, captureSubst.getValue(declaration).operand)) {
+			for ((enclosing, receiver) in innerEnclosingBindings(klass, outer.operand)) {
 				if (!savedCapSubst.containsKey(enclosing)) savedCapSubst[enclosing] = captureSubst[enclosing]
 				captureSubst[enclosing] = SelectedValueBinding.CaptureOrReceiver(receiver)
 			}
