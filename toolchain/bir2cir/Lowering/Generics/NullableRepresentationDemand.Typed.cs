@@ -33,18 +33,12 @@ static partial class NullableRepresentationDemand
         }
         NullableRepresentationFrame Layout(bool expansion)
         {
-            bool Carries(int index, RepresentationRole role)
-            {
-                if (expansion || IsLocal) return true;
-                if (!OwnsBodyFrame) return false;
-                if (View.IsImplementationOnly) return true;
-                if (role == RepresentationRole.NonNullElement)
-                    return !Signature.For("method", RepresentationRole.NonNull).Contains(index)
-                        || !Signature.For("method", RepresentationRole.Element).Contains(index);
-                return !BodyDispatchRole(role);
-            }
+            // Only a local implementation or a selected expansion can carry
+            // operands chosen by its body. A published entry is complete even
+            // when first compiled with a constant body.
+            var implementation = expansion || IsLocal || OwnsBodyFrame && View.IsImplementationOnly;
             IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
-                .Concat(Body.For("method", role).Where(i => Carries(i, role))).Distinct().OrderBy(index => index);
+                .Concat(implementation ? Body.For("method", role) : []).Distinct().OrderBy(index => index);
             return new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
                 storageIndices: Indices(RepresentationRole.Storage), nullableStorageIndices: Indices(RepresentationRole.NullableStorage),
                 elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
@@ -67,10 +61,6 @@ static partial class NullableRepresentationDemand
         }
     }
 
-    static bool BodyDispatchRole(RepresentationRole role) => role is RepresentationRole.Nullable
-        or RepresentationRole.Storage or RepresentationRole.NullableStorage
-        or RepresentationRole.Element or RepresentationRole.NullableElement;
-
     static bool HasKotlinArraySignature(MethodView method, GenericRepresentationPolicy policy) =>
         method.Function is { } function && !function._physicalDeclarationSignature.OrDefault()
         && policy?.HasNativeMethodSignature(function) != true;
@@ -85,7 +75,7 @@ static partial class NullableRepresentationDemand
             get {
                 var enclosing = CapturedOwner?.Frame;
                 IEnumerable<int> Indices(RepresentationRole role) => Signature.For("type", role).Concat(Body.For("type", role))
-                    .Concat(Methods.SelectMany(method => BodyDispatchRole(role) && method.CanCaptureOwner
+                    .Concat(Methods.SelectMany(method => method.CanCaptureOwner
                         ? method.Signature.For("type", role)
                         : method.Signature.For("type", role).Concat(method.Body.For("type", role))))
                     .Concat(enclosing?.Companions.Where(slot => slot.Representation == role)
@@ -223,10 +213,12 @@ static partial class NullableRepresentationDemand
                         || policy.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
                             method.TypeParameters, index, "method", null, owner.View.Parameters.OrEmpty(), null)))
                         method.Signature.Add(new TypeNode.Tv("method", index), RepresentationRole.Storage);
-            // A boxed nullable argument cannot supply the classifier of T & Any
-            // as a generic argument. Its selected witness must be present even
-            // before a replacement inline body first forwards a qualified T.
-            foreach (var index in witnesses?.PublishedReified(method.View.Id) ?? [])
+            // A boxed nullable argument cannot supply the classifier of T & Any.
+            // Every separately callable reified entry needs exact components,
+            // including internal calls. Only the runtime descriptor policy
+            // depends on publication. Private bodies carry actual demand.
+            foreach (var index in method.View.Function != null && !method.View.IsImplementationOnly
+                ? witnesses?.ReifiedBinders(method.View.Id) ?? [] : Array.Empty<int>())
             {
                 method.Signature.Add(new TypeNode.Tv("method", index), RepresentationRole.NonNull);
                 method.Signature.Add(new TypeNode.Tv("method", index), RepresentationRole.Element);
@@ -322,7 +314,7 @@ static partial class NullableRepresentationDemand
                             for (; next < region.First; next++)
                                 Graph((BirGraphValue)body[next], owner.Body, initializerContext: true);
                             foreach (var statement in region.Statements) Graph((BirGraphValue)statement, region.Demand);
-                            if (!region.Demand.CanOutline) region.Demand.CopyTo(owner.Body);
+                            if (!region.Demand.OwnerOnly) region.Demand.CopyTo(owner.Body);
                             next = region.End;
                         }
                     for (; next < body.Length; next++)
@@ -446,9 +438,15 @@ static partial class NullableRepresentationDemand
             // Body demand is monotonic; field and method applications reached
             // later in the fixed point can disqualify the proposed cut.
             Scan(node, initializer.Demand, types, methods, selectedFrames, policy, witnesses);
-            if (!initializer.Demand.OwnerNullableOnly) initializer.Demand.CopyTo(result);
-            else foreach (var operand in initializer.Inputs.Arguments)
-                Scan((BirGraphValue)operand, result, types, methods, selectedFrames, policy, witnesses);
+            if (!initializer.Demand.OwnerOnly) initializer.Demand.CopyTo(result);
+            else
+            {
+                // A lifted producer is called with its actual transport
+                // signature, not the signature of the original operation.
+                foreach (var type in initializer.Inputs.Types) Visit(type, false, result, types, policy);
+                foreach (var operand in initializer.Inputs.Arguments)
+                    Scan((BirGraphValue)operand, result, types, methods, selectedFrames, policy, witnesses);
+            }
             return;
         }
         var application = node.ApplicationTypeArguments.OrDefault();

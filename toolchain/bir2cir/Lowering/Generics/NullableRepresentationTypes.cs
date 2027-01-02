@@ -22,6 +22,7 @@ sealed class NullableRepresentationTypes
     internal NullableRepresentationFrame MethodFrame => _method;
     internal bool NativeOwnerSlots { get; }
     internal NullableWitnessDemand Witnesses { get; }
+    internal IReadOnlySet<(NullableRepresentationFrame Frame, int Index)> ErasedCaptures { get; init; }
 
     internal static bool IsDeclarationReturn(string kind, TypeNode result, TypeNode stamp) =>
         kind is "callStatic" or "callInstance" && !(stamp != null && stamp.Equals(result));
@@ -211,18 +212,21 @@ sealed class NullableRepresentationTypes
             ? _types.GetValueOrDefault(source.Name) : _policy?.ScopedApplicationFrame(source, _retainPhysicalOrder);
         TypeNode MapArgument(TypeNode type, NullableRepresentationFrame.Role role) =>
             ArgumentForRole(type, _policy?.ApplicationRole(source, role) ?? role);
+        TypeNode CloseSlot(NullableRepresentationFrame.Slot slot, TypeNode type)
+        {
+            // Both the declaration itself and a method-local construction
+            // may bind a real storage operand, even when the enclosing
+            // TypeDef has none. Keep that binder for shared mutable cells.
+            var hasStorage = type is TypeNode.Tv binder
+                && (binder.Scope == "type" ? _owner : _method)?.StorageIndices.Contains(binder.I) == true;
+            return !hasStorage && slot.Representation == NullableRepresentationFrame.Role.Storage
+                && ErasedCaptures?.Contains((frame, slot.SourceIndex)) == true
+                    ? new TypeNode.Fqn("object") : MapArgument(type, slot.Representation);
+        }
         var mapped = source with {
             Args = arguments == null ? null
                 : frame != null
-                    ? frame.Close(arguments,
-                        type => MapArgument(type, NullableRepresentationFrame.Role.Ordinary),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.Nullable),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.Storage),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.NullableStorage),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.Element),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.NullableElement),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.NonNullElement),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.NonNull))
+                    ? frame.Close(arguments, CloseSlot)
                     : arguments.Select(type => MapArgument(type, NullableRepresentationFrame.Role.Ordinary)).ToArray(),
         };
         if (position != NullableGenericErasure.Pos.Argument) return mapped;

@@ -182,6 +182,7 @@ class InvariantBox<T>(initial: T) : StarBase() {
             check(queue.Dequeue() == null)
         }
     }
+    private val privateList = ArrayList<T & Any>()
     private var storageInitializations = 0
     private val unfilled: Array<T?>? = if (++storageInitializations == 1) null else null
     private val retained = if (++storageInitializations == 2) System.Collections.Generic.Queue<T?>() else error("initialization order")
@@ -193,6 +194,7 @@ class InvariantBox<T>(initial: T) : StarBase() {
         check(++storageInitializations == 3)
     }
     private fun readPrivate(): T {
+        check(privateList.isEmpty())
         check(storageInitializations == 3 && inspect { it == null })
         Initialized<String>(41).verify()
         retained.Enqueue(null)
@@ -377,6 +379,11 @@ interface Tagged : IntSlot
 // native generic. Its CLR wrapper still declares a single method binder.
 class CopyBox<E> { fun copy(a: Array<E>) { a[0] = a[1] } }
 inline fun <reified T> passQueue(q: System.Collections.Generic.Queue<CopyBox<T>>) = q
+fun <T> keepQualified(value: T & Any): Any {
+    val list = ArrayList<T & Any>()
+    list.add(value)
+    return list[0]
+}
 inline fun <reified T> qualified(value: T & Any) = arrayOf(value)
 inline fun <reified T> initialized(size: Int, element: (Int) -> T) = Array<T>(size) { element(it) }
 fun <T> readQualified(values: Array<T & Any>): Any? = values[0]
@@ -589,6 +596,7 @@ fun main() {
     // Generated equality reads a private getter through a projected peer.
     val peer: Any = PeerValue("same")
     check(peer == PeerValue("same") && peer == PeerValue<Any>("same") && peer != PeerValue(42))
+    check(refprobe.keepQualified<Int?>(42) == 42)
     check(refprobe.previous(42) == 42)
     check(refprobe.Colliding("a", listOf<Int?>(null)).code == 1)
     check(refprobe.Colliding("a", listOf<Long?>(null)).code == 2)
@@ -727,6 +735,12 @@ if (!ApiKt.matches<int?>(null) || !ApiKt.matches<int?>((object)42) ||
     throw new Exception("CLR reified runtime tests lost nullability or closed type identity.");
 if (ApiKt.qualified<int>(42) is not int[] { Length: 1 } qualified || qualified[0] != 42)
     throw new Exception("A non-null value did not reach the Kotlin body.");
+if (!Equals(ApiKt.keepQualified<int?>(42), 42))
+    throw new Exception("A non-reified entry lost the caller's qualified argument.");
+try {
+    ApiKt.keepQualified<int?>(null!);
+    throw new Exception("The non-reified entry admitted a null value.");
+} catch (ArgumentNullException e) when (e.ParamName == "value") { }
 int?[] nullableValues = ApiKt.qualified<int?>(42);
 if (nullableValues.Length != 1 || !Equals(ApiKt.readQualified(nullableValues), 42))
     throw new Exception("The CLR entry changed the caller's chosen type argument.");
@@ -1347,6 +1361,11 @@ sed -i '/^        constructor(value: Int) { code = value }$/{h;d;};
         /^        constructor(value: String) { code = value.length }$/G' "$lib/Api.kt"
 # Reverse the selected base declarations as well as the nested factories.
 sed -i '/Comparable<String>> label/{h;d;}; /Comparable<Int>> label/G' "$lib/Api.kt"
+# Neither the private initializer nor the new list operation can add a
+# component binder to the previously published owner or method.
+sed -i '/^    private val privateList = /d;
+        /^        check(privateList.isEmpty())$/d;
+        /^fun <T> keepQualified(value: T \& Any): Any {$/,/^}$/c\fun <T> keepQualified(value: T \& Any): Any = value' "$lib/Api.kt"
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; /^    private fun get(keys: MutableIterable<String>): Int = keys.count() + 70$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"
