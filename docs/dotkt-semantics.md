@@ -2298,7 +2298,11 @@ with its existing dispatch semantics. CLR overload disambiguation modifiers
 on the target stay on the call, not on the public property signature.
 
 Pairs agree on their declaring receiver, indices and value contract. An
-accessor may also stand alone. Inherited indexers retain their accessor set;
+accessor may also stand alone. An `@IntroducedAt` forwarder can retain an earlier
+indexer accessor. If an ordinary operator and a historical forwarder can both
+fill the same getter or setter role, the ordinary operator wins. Getters still
+determine the property contract when present, and equally preferred candidates
+are not resolved arbitrarily. Inherited indexers retain their accessor set;
 an explicit operator redeclaration on an interface can resolve competing
 indexers from unrelated bases. A synthesized default member name is reserved
 from ordinary Kotlin spelling so an unrelated indexed CLR property does not

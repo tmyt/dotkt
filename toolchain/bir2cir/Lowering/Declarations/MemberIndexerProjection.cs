@@ -10,7 +10,7 @@ sealed class MemberIndexerProjection
     // Angle brackets cannot be spelled in even a backticked Kotlin identifier.
     const string SyntheticDefault = "<Item>";
 
-    sealed record Operator(bool Set, TypeNode[] Indexes, bool[] Varargs, TypeNode Value);
+    sealed record Operator(bool Set, bool Historical, TypeNode[] Indexes, bool[] Varargs, TypeNode Value);
     sealed record Accessor(Operator Source, BirFunctionDeclaration Method, TypeNode[] Indexes, TypeNode Value);
     sealed record AccessorChoices(Accessor Original, Accessor Surface, bool NominalView);
     sealed record Indexer(Accessor Get, Accessor Set)
@@ -33,9 +33,11 @@ sealed class MemberIndexerProjection
         foreach (var owner in roots.SelectMany(file => file.Types.OrEmpty()))
         foreach (var method in owner.Methods.OrEmpty())
         {
+            // A historical operator's own signature retains its CLR indexer.
+            // Its BIR identity selects the forwarder without adding a Kotlin overload.
             if (method.Mods.OrDefault() is not { } mods || !mods.Operator.OrDefault() || mods.Suspend.OrDefault()
                 || mods.InlineOnly.OrDefault() || method.Static.OrDefault() || method.Generated.OrDefault()
-                || method.FakeOverride.OrDefault() || method.VersionOverload.HasValue
+                || method.FakeOverride.OrDefault()
                 || method.Vis.OrDefault() is not (null or "public") || method.TypeParams.OrEmpty().Length != 0
                 || method.DeclarationSourceName.OrDefault() is not ("get" or "set")
                 || method.DeclarationId.OrDefault() is not { } id) continue;
@@ -45,7 +47,7 @@ sealed class MemberIndexerProjection
             if (indexCount <= 0 || parameters.Any(parameter => parameter.Mods.OrDefault() is { } parameterMods &&
                 (parameterMods.ExtensionReceiver.OrDefault() || parameterMods.Context.OrDefault()))) continue;
             if (!signatures.TryGetValue(id, out var signature) || set && !SignatureValueTypes.IsUnitOrVoid(signature.Return)) continue;
-            result.operators.Add(id, new(set, signature.Parameters.Take(indexCount).ToArray(),
+            result.operators.Add(id, new(set, method.VersionOverload.HasValue, signature.Parameters.Take(indexCount).ToArray(),
                 parameters.Take(indexCount).Select(p => p.Mods.OrDefault()?.Vararg.OrDefault() == true).ToArray(),
                 set ? signature.Parameters[^1] : signature.Return));
         }
@@ -129,15 +131,17 @@ sealed class MemberIndexerProjection
             {
                 var matching = setters.Where(a => SourceCompatible(getter.Surface.Source, a.Surface.Source)).ToArray();
                 foreach (var setter in matching) paired.Add(RuntimeMethodDefinitions.IdentityOf(setter.Surface.Method));
-                var writable = matching.Select(setter => SelectSetter(getter, setter)).OfType<Accessor>().Take(2).ToArray();
-                indexers.Add(new(getter.Surface, writable.Length == 1 ? writable[0] : null));
+                var writable = UniquePreferred(matching.Select(setter => SelectSetter(getter, setter)).OfType<Accessor>(),
+                    setter => setter.Source.Historical);
+                indexers.Add(new(getter.Surface, writable));
             }
             foreach (var setter in setters)
                 if (!paired.Contains(RuntimeMethodDefinitions.IdentityOf(setter.Surface.Method)))
                     indexers.Add(new(null, setter.Surface));
 
-            // C# cannot disambiguate a PropertyDef by return type or optional
-            // modifiers. Keep ambiguous methods callable without adding a property.
+            // Prefer a getter as before, then an authored accessor over a
+            // historical forwarder in the same role. C# cannot disambiguate
+            // by return type or optional modifiers; do not break a tie.
             foreach (var group in indexers.GroupBy(indexer => Key(indexer.Contract.Indexes)))
             {
                 if (occupied.Contains((defaultMember, group.Key))) continue;
@@ -146,10 +150,8 @@ sealed class MemberIndexerProjection
                 // paths to the same inherited declaration for competition.
                 if (inheritedIndexes.TryGetValue(group.Key, out var supers) &&
                     (owner is not BirInterfaceDefinition || !CompetingInterfaces(supers))) continue;
-                var readable = group.Where(p => p.Get != null).Take(2).ToArray();
-                var choices = readable.Length != 0 ? readable : group.Take(2).ToArray();
-                if (choices.Length != 1) continue;
-                var indexer = choices[0];
+                var indexer = UniquePreferred(group, p => (p.Get == null, p.Contract.Source.Historical));
+                if (indexer == null) continue;
                 var (get, set) = indexer;
                 var selected = indexer.Contract;
                 var read = get == null ? null : Forward(get);
@@ -325,6 +327,9 @@ sealed class MemberIndexerProjection
                     yield return (p.Name.Value, p.IndexParameters.Value);
         }
     }
+
+    static T UniquePreferred<T, TPriority>(IEnumerable<T> choices, Func<T, TPriority> priority) where T : class =>
+        choices.GroupBy(priority).MinBy(group => group.Key)?.Take(2).ToArray() is [var only] ? only : null;
 
     static BirAttribute DefaultMemberAttribute(string name, ReferenceMetadataIndex refs)
     {
