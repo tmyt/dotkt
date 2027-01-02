@@ -1,0 +1,3 @@
+SealedClrBase.kt
+error DOTKTBASE001
+'SealedClrBase' cannot inherit from sealed CLR type 'System.IndexOutOfRangeException'

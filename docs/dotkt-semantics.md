@@ -596,6 +596,10 @@ through `List` and `MutableList` views. This is the type of the thrown object,
 so `is` and ordered catches agree. Explicit CLR calls keep their native
 exceptions: `catch (e: IndexOutOfBoundsException)` matches the CLR alias
 `System.IndexOutOfRangeException`, not `System.ArgumentOutOfRangeException`.
+A Kotlin class cannot extend a base whose CLR type is sealed, even if
+the Kotlin declaration is open. In particular, subclassing
+`IndexOutOfBoundsException` is a compile-time error (`DOTKTBASE001`) because
+`System.IndexOutOfRangeException` is sealed.
 A foreign implementation's own indexer keeps its exceptions; DotKt does not
 call its `Count` to predict its behavior.
 
