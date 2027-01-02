@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from carrier_inspection import member_payloads
-from cir_operands import objects as walk
+from cir_operands import kotlin_body, objects as walk
 
 
 producer, source, consumer = [json.loads(Path(path).read_text()) for path in sys.argv[1:]]
@@ -18,7 +18,8 @@ members = member_payloads(projection)
 value_getter, = [node for node in projection["methods"]
                  if members[id(node)].get("accessor") and not node.get("params")]
 for name in methods:
-    method, = [node for node in declaration["methods"] if node.get("name") == name]
+    entry, = [node for node in declaration["methods"] if node.get("name") == name]
+    method = kotlin_body(declaration, entry)
     assert any(attr.get("attr", {}).get("name", "").endswith(".KotlinBodyAttribute")
                for attr in method.get("attrs", [])), f"missing producer inline payload: {name}"
     calls = [node for node in walk(source) if node.get("k") == "callInline"
@@ -26,7 +27,7 @@ for name in methods:
     assert len(calls) == 2, f"missing Result/Continuation source inline calls: {name}"
     wrapper, = [node for node in projection["methods"]
                 if members[id(node)].get("projection") == method["definitionKey"]]
-    assert not any(node.get("method") in (name, wrapper["name"])
+    assert not any(node.get("method") in (name, method["name"], wrapper["name"])
                    for node in walk(consumer)), f"ordinary wrapper call remains: {name}"
 
 carrier = {"t": "fqn", "name": owner + "$star", "assembly": "RoundtripProducer"}

@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+from roundtrip.cir_operands import kotlin_body
+
 mode, directory = sys.argv[1:]
 
 def walk(node):
@@ -150,7 +152,8 @@ else:
     reference_name = "inheritedBaseBound" if mode == "consumer" else "inheritedBound"
     references = [method for method in own_methods if method.get("name") == reference_name]
     require(len(references) == 1, "Missing actual inherited non-overridden callable reference")
-    closures = [node for node in walk(references[0].get("body"))
+    implementation = kotlin_body(types[derived], references[0])
+    closures = [node for node in walk(implementation["body"])
                 if node.get("k") == "newBoundDelegate" and node.get("recv", {}).get("k") == "new"
                 and "localMethodDefinitionSlot" in node and node["recv"].get("type") == node.get("calleeOwner")]
     require(len(closures) == 1, "Callable reference lost its actual closure representation")
