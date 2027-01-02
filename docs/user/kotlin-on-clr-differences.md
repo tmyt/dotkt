@@ -145,11 +145,27 @@ For a declaration such as `fun <T> echo(value: T): T = value`, use
 uses one CLR type argument per Kotlin type parameter. Kotlin consumers use
 a separate compiler entry that can carry different storage types.
 
-This projection covers static and final methods on non-generic owners with
-direct scalar type parameters, when the constraints and storage slots can
-be represented by the supplied CLR types. It does not cover virtual slots,
-nested uses of a type parameter, or signatures that collide with another
-declaration. For a Kotlin `T : Comparable<T>` bound the projected method
+For an interface declaring this `echo` without a body, implement
+`public T echo<T>(T value)` in C#. The same typed slot serves calls from
+both languages. A virtual method with bounds that require independent
+Kotlin proofs may instead expose a customization method with a callback.
+
+For an invariant input `Array<T>` or `Array<Array<T>>` with a plain method
+type parameter, use `T[]` or `T[][]` respectively. This includes virtual
+methods and interface implementations. For example, an interface can
+declare both `int count<T>(T[] values)` and `int count<T>(T[][] rows)`.
+Use a jagged array such as `int[][]`, not a rectangular `int[,]`.
+The method receives the original rows. At a CLR override the type
+argument describes the physical array component. For example, passing
+an `Array<UIntArray>` to the first method supplies `T = uint[]`, not
+the Kotlin wrapper type. A qualified element such as
+`T & Any` need not have the CLR representation of `T`, so its virtual
+input can instead be `System.Array`. Results can also use `System.Array`
+when Kotlin storage does not guarantee the required CLR component.
+
+The projection depends on the declared bounds and storage. It is not a
+general translation of every nested generic type. For a Kotlin
+`T : Comparable<T>` bound the projected method
 requires `System.IComparable<T>`. A CLR enum satisfies only the non-generic
 interface and therefore cannot be supplied through that entry. Kotlin
 callers retain the Kotlin constraint.
