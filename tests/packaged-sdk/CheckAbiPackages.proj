@@ -3,23 +3,37 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <Target Name="CheckPackages" DependsOnTargets="CollectApiCompatInputs">
+    <Error Condition="!Exists('$(ApiCompatInspector)')"
+           Text="ApiCompat inspector not found: $(ApiCompatInspector)." />
+    <Error Condition="('$(ApiCompatReportDirectory)' == '' or !Exists('$(ApiCompatReportDirectory)'))"
+           Text="ApiCompat requires a fresh report directory in the caller's scratch space." />
     <!-- Check compatible assets within each candidate as well as old -> new.
          A deliberate absence of a baseline is expected only before V1. -->
     <ItemGroup>
       <Package Include="$(Candidate)/DotKt.Stdlib.nupkg">
         <Frozen Condition="'$(Previous)' != ''">$(Previous)/DotKt.Stdlib.nupkg</Frozen>
+        <Report>$(ApiCompatReportDirectory)/DotKt.Stdlib.xml</Report>
       </Package>
       <Package Include="$(Candidate)/packages/AbiProducer.$(Writer).nupkg">
         <Frozen Condition="'$(Previous)' != ''">$(Previous)/packages/AbiProducer.$(BaselineVersion).nupkg</Frozen>
+        <Report>$(ApiCompatReportDirectory)/AbiProducer.xml</Report>
       </Package>
       <Package Include="$(Candidate)/packages/AbiMiddle.$(Writer).nupkg">
         <Frozen Condition="'$(Previous)' != ''">$(Previous)/packages/AbiMiddle.$(BaselineVersion).nupkg</Frozen>
+        <Report>$(ApiCompatReportDirectory)/AbiMiddle.xml</Report>
       </Package>
     </ItemGroup>
+    <Error Condition="Exists('%(Package.Report)')"
+           Text="ApiCompat report already exists: %(Package.Report)." />
     <Message Importance="high" Text="Checking package %(Package.Identity) against %(Package.Frozen)" />
+    <!-- Use the SDK's suppression-file output only as a difference report,
+         never as an input to ApiCompat. No differences means no file. -->
     <Microsoft.DotNet.ApiCompat.Task.ValidatePackageTask
         PackageTargetPath="%(Package.Identity)" BaselinePackageTargetPath="%(Package.Frozen)"
         RuntimeGraph="$(RuntimeIdentifierGraphPath)" RunApiCompat="true"
+        GenerateSuppressionFile="true" SuppressionOutputFile="%(Package.Report)"
         RoslynAssembliesPath="$(RoslynAssembliesPath)" />
+    <Exec Condition="Exists('%(Package.Report)')"
+          Command="dotnet &quot;$(ApiCompatInspector)&quot; --check-api-differences &quot;%(Package.Report)&quot; &quot;%(Package.Frozen)&quot; &quot;%(Package.Identity)&quot;" />
   </Target>
 </Project>

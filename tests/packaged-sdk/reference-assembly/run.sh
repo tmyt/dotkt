@@ -250,6 +250,8 @@ class InvariantBox<T>(initial: T) : StarBase() {
         set(next) { accesses++; field = next }
 }
 open class DispatchCollision<T> {
+    fun existing(): Int = 42
+    fun added(): Int = 43
     open fun <U> f(x: U): Int = 1
     @kotlin.clr.ClrName("f") fun <U> other(x: U): T = error("wrong target")
 }
@@ -480,6 +482,7 @@ import refprobe.supplied
 import refprobe.via
 
 private data class PeerValue<T>(private val payload: T)
+private class DerivedView : refprobe.DispatchCollision<String>()
 
 fun result(): Int {
     val value = Bound(41)
@@ -592,6 +595,8 @@ private fun introducedProjection(): String {
 }
 
 fun main() {
+    val view: refprobe.DispatchCollision<*> = DerivedView()
+    check(view.existing() == 42)
     check(leaveInline() == 42)
     check(leaveForwarded() == 42 && refprobe.forward { 41 } == 42)
     println("introduced:" + introducedProjection())
@@ -1347,6 +1352,7 @@ package roleprobe
 const val storage: Int = 23
 @kotlin.clr.ClrField var added: Int = 23
 abstract class Constructible
+interface Required<T> { fun value(): T; fun added(): Int }
 open class Parent { open fun call() = 1 }
 open class Derived : Parent() { @kotlin.clr.ClrName("call") open fun independent() = 2 }
 
@@ -1370,6 +1376,9 @@ sed -i '/^class FixedBuilder : Builder<Material> {$/a\    private fun <A, B, C> 
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
+# Only the replacement publishes this new slot. An old subclass inherits
+# its implementation and keeps calling the original slot through C<*>.
+sed -i '/^    fun added(): Int = 43$/d' "$lib/Api.kt"
 # Prepublish the longer signatures and their defaults. Only the short
 # projected entries change from authored declarations to version forwarders.
 sed -i '/^fun displaced(@IntroducedAt("2")/i\fun displaced(): Int = 3
@@ -1430,6 +1439,7 @@ package roleprobe
 @kotlin.clr.ClrField var storage: Int = 23
 const val added: Int = 23
 open class Constructible
+interface Required<T> { fun value(): T }
 open class Parent { open fun call() = 1 }
 open class Derived : Parent() { override fun call() = 2 }
 
@@ -1445,10 +1455,6 @@ if cmp -s "$ref" "$impl"; then
     echo 'The reference and implementation images are identical.' >&2
     exit 1
 fi
-dotnet msbuild "$fixture/CheckCompatibility.proj" -nologo -t:CheckCompatibility \
-    "-p:ProducerReferencesFile=$obj/backend-compile-refs.txt" \
-    "-p:ProducerReferenceAssembly=$ref" "-p:ProducerImplementationAssembly=$impl" \
-    "-p:ProducerReplacementAssembly=$ws/replacement.dll" 2>&1 | tee "$ws/api-compat.log"
 # The inspector is a build-time tool, not a consumer of the isolated SDK feed.
 inspector="${METADATA_INSPECTOR_DLL:-}"
 if [[ -z "$inspector" ]]; then
@@ -1456,6 +1462,26 @@ if [[ -z "$inspector" ]]; then
         --artifacts-path "$ws/inspector-build" -o "$ws/inspector-bin" "-p:RestorePackagesPath=$ws/inspector-packages"
     inspector="$ws/inspector-bin/CompanionMetadataInspector.dll"
 fi
+inspector="$(realpath "$inspector")"
+dotnet msbuild "$fixture/CheckCompatibility.proj" -nologo -t:CheckCompatibility \
+    "-p:ProducerReferencesFile=$obj/backend-compile-refs.txt" \
+    "-p:ProducerReferenceAssembly=$ref" "-p:ProducerImplementationAssembly=$impl" \
+    "-p:ProducerReplacementAssembly=$ws/replacement.dll" \
+    "-p:ProducerDifferencesFile=$ws/replacement.xml" 2>&1 | tee "$ws/api-compat.log"
+# The same replacement adds a concrete class member and an unimplemented
+# interface member. Only the interface and its own projection must fail.
+if dotnet "$inspector" --check-api-differences "$ws/replacement.xml" "$impl" "$ws/replacement.dll" \
+    >"$ws/differences.log" 2>&1; then
+    echo 'The replacement imposed a new obligation on existing interface implementations.' >&2
+    exit 1
+elif [[ $? != 1 ]]; then
+    cat "$ws/differences.log" >&2
+    exit 1
+fi
+grep -Fxq 'Class projection gained a callable entry: M:refprobe.DispatchCollision$star.added' "$ws/differences.log"
+diff -u <(printf '%s\n' 'Incompatible API: CP0006 M:roleprobe.Required$star.added' \
+    'Incompatible API: CP0006 M:roleprobe.Required`1.added') \
+    <(sed -nE '/^Incompatible API:/s/ \[.*$//p' "$ws/differences.log" | LC_ALL=C sort)
 dotnet "$inspector" --compare-invocation-plans "$impl" "$ws/replacement.dll" 2>&1 | tee "$ws/invocation-plans.log"
 
 # Independent writers may reorder MethodDefs and change method bodies. Keep a
