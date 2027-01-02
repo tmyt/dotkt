@@ -106,7 +106,7 @@ static partial class NullableRepresentationMaterialization
             }
         }
         var calledFrame = node is BirGraphNode && NullableRepresentationViews.MethodFrameId(node) is string id
-            ? methods.Select(node, id)
+            ? methods.Select(node, id, ref arguments)
             : node is BirCallInstance inherited && inherited.Target.Kind.OrDefault() == "inherited"
                 ? selected?.MethodFrame : null;
         if (calledFrame?.RequiresMetadata == true)

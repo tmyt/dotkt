@@ -846,6 +846,13 @@ uses a separate generic frame, its `expansionFrame` binds operands for the
 splice only. Replacing the body may change that frame without changing any
 existing MethodSpec or redirecting an already inlined call.
 
+When an instance body needs extra representations of the enclosing
+type parameters, `capturedDispatch` explicitly binds its receiver.
+The expansion frame consumes the method arguments followed by the
+selected dispatch arguments in application order. The receiver is
+evaluated once, separately from extension and value arguments. Neither
+the extra slots nor the receiver binding changes the callable signature.
+
 The local index used for splicing snapshots definitions before expansion.
 Publication snapshots the result **after** nested splices, including their
 transitive lifts. If B inlines A, a later consumer of B expands the version

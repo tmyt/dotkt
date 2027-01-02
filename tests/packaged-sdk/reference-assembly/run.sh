@@ -208,6 +208,7 @@ class InvariantBox<T>(initial: T) : StarBase() {
     fun <U : Material> count(): Int = 42
     var accesses = 0
         private set
+    inline fun inspectAccesses(visit: (Any) -> Int): Int = visit(InlineSource(accesses).read {})
     var value: T = initial
         get() {
             accesses++
@@ -219,6 +220,14 @@ class InvariantBox<T>(initial: T) : StarBase() {
         }
         set(next) { accesses++; field = next }
 }
+open class InlineSource<X>(val item: X) {
+    inline fun read(block: () -> Unit): X {
+        check(ArrayList<X>().isEmpty())
+        block()
+        return item
+    }
+}
+class InlineChild<U>(item: U) : InlineSource<U>(item)
 open class DispatchCollision<T> {
     open fun <U> f(x: U): Int = 1
     @kotlin.clr.ClrName("f") fun <U> other(x: U): T = error("wrong target")
@@ -561,6 +570,9 @@ fun main() {
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
     check(InvariantBox("different T").readPeer(InvariantBox(42)) == 42)
+    check(InvariantBox<String?>("x").inspectAccesses { (it as Int) + 42 } == 42)
+    val projectedSource: refprobe.InlineChild<*> = refprobe.InlineChild<Int?>(42)
+    check(projectedSource.read {} == 42)
     // Generated equality reads a private getter through a projected peer.
     val peer: Any = PeerValue("same")
     check(peer == PeerValue("same") && peer == PeerValue<Any>("same") && peer != PeerValue(42))
@@ -809,6 +821,7 @@ static void CheckOrdinaryEntry(Delegate entry, Type bound, params Type[] paramet
 }
 
 var constructed = new InvariantBox<string>("constructed");
+if (constructed.inspectAccesses(x => (int)x + 42) != 42) throw new Exception("Wrong inline receiver");
 Func<int> instanceCount = constructed.count<NativeMaterial>;
 CheckOrdinaryEntry(instanceCount, typeof(Material));
 if (instanceCount() != 42) throw new Exception("Lost the method bound on a generic owner.");
@@ -1300,6 +1313,9 @@ sed -i '/^class FixedBuilder : Builder<Material> {$/a\    private fun <A, B, C> 
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
+# Compile the clients with a receiver-dependent inline expansion. The replacement
+# has no such demand, but must retain the same TypeDef and callable method.
+sed -i 's/InlineSource(accesses)/InlineSource(accesses + ArrayList<T>().size)/' "$lib/Api.kt"
 # Compile clients against a direct getter. Changing only the replacement's
 # getter to use a nullable constructed type and call an erased helper
 # must not change the public owner frame or add a second obligation.

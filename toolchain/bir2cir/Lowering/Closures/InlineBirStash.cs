@@ -47,7 +47,7 @@ sealed class InlineBirIndex
             var id = payload.DeclarationId.Value;
             if (!identities.TryAdd(id, payload))
                 throw new InvalidOperationException($"duplicate inline declaration identity '{id}'");
-            if ((method.InlineImplementation ?? method).HostedSourceOrigin is
+            if ((method.InlineImplementation?.Method ?? method).HostedSourceOrigin is
                 { Kind: BirDefinitionOriginKind.Declaration, OwnsBody: true } origin)
                 tracedSources?.Add(id, origin.SourceId);
         });
@@ -90,19 +90,31 @@ sealed class InlineBirIndex
         if (method.Mods.OrDefault()?.Inline.OrDefault() != true || !method.Name.HasValue || !method.Body.HasValue) return;
         // The selected MethodDef remains the owner of the inline body. A
         // private storage relay is not callable from the consuming assembly.
-        var implementation = method.InlineImplementation ?? method;
+        var implementation = method.InlineImplementation?.Method ?? method;
         var parameters = implementation.Params.OrEmpty();
+        var liftedReceiver = method.InlineImplementation.HasValue && !method.Static.OrDefault()
+            && implementation.LocalBodyEntry?.CapturedOwnerStart != null;
         // The implementation supplies storage, but the selected declaration
         // owns the extension receiver role, even when its body was lifted.
         var extension = method.Params.OrEmpty().FirstOrDefault()?.Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true;
         var isStatic = method.Static.OrDefault();
+        var receiver = liftedReceiver ? parameters[0].Binding : default;
+        if (method.InlineImplementation.HasValue)
+        {
+            // The helper owns the executable bindings, but defaults still
+            // belong to the source declaration, not the private relay.
+            var declared = method.Params.OrEmpty();
+            parameters = parameters.Skip(liftedReceiver ? 1 : 0).Select((p, i) => p with {
+                Default = declared[i].Default, Attrs = declared[i].Attrs,
+            }).ToArray();
+        }
         var role = InlinePayloadSelection.ReceiverRole(extension, isStatic);
         var name = method.Name.Value;
         var payload = (BirInlinePayload)new BirInlinePayload {
             Fqn = owner + "." + name, Owner = owner, FileClass = OptionalField<string>.Of(fileClass),
             Recv = role, Static = isStatic,
-            TypeParams = implementation.TypeParams.OrEmpty(), Params = parameters,
-            ExpansionFrame = method.InlineImplementation == null ? default : implementation.NullableRepresentationFrame,
+            TypeParams = implementation.TypeParams.OrEmpty(), Params = parameters, CapturedDispatch = receiver,
+            ExpansionFrame = method.InlineImplementation is { } liftedBody ? OptionalField<NullableRepresentationFrame>.Of(liftedBody.Frame) : default,
             Ret = implementation.Ret.HasValue ? implementation.Ret : OptionalField<TypeNode>.Null,
             Body = implementation.Body.Value,
             DeclarationId = method.DeclarationId.HasValue ? method.DeclarationId : default,

@@ -10,6 +10,28 @@ internal readonly record struct LocalBodyBinding(string Id, NullableRepresentati
 
 static partial class NullableBodyDispatch
 {
+    // The terminal helper and its executable payload share one binder layout.
+    // Physical variables are in declaration order; a receiver expression (in
+    // particular an inner type) supplies arguments in application order.
+    internal static NullableRepresentationFrame BodyFrame(NullableRepresentationFrame inputs,
+        IEnumerable<(int Index, Role Role)> extra)
+    {
+        var slots = inputs.Companions.Concat(extra.Select(s => new NullableRepresentationFrame.Slot(s.Index, s.Role))).ToArray();
+        IEnumerable<int> Indices(Role role) => slots.Where(s => s.Representation == role).Select(s => s.SourceIndex).Order();
+        return new(inputs.SourceArity, Indices(Role.Nullable), storageIndices: Indices(Role.Storage),
+            nullableStorageIndices: Indices(Role.NullableStorage), elementIndices: Indices(Role.Element),
+            nullableElementIndices: Indices(Role.NullableElement), nonNullElementIndices: Indices(Role.NonNullElement),
+            nonNullIndices: Indices(Role.NonNull));
+    }
+
+    internal static NullableRepresentationFrame ForExpansion(NullableRepresentationFrame body, int start,
+        NullableRepresentationFrame owner, NullableRepresentationFrame dispatch)
+    {
+        var sources = Enumerable.Range(0, start).Concat(Enumerable.Range(0, owner.SourceArity)
+            .Select(i => start + owner.PhysicalSlot(dispatch.SourcePosition(i)).SourceIndex)).ToArray();
+        return body.ForApplication(sources, Enumerable.Range(0, body.PhysicalArity).ToArray());
+    }
+
     internal static void Build(NullableRepresentationViews.Owner owner, BirFunctionDeclaration source, BirFunctionDeclaration entry,
         NullableRepresentationTypes mapping,
         NullableRepresentationDemand.Variables bodyDemand, Action<BirFunctionDeclaration, NullableRepresentationFrame> prepare,
@@ -17,7 +39,6 @@ static partial class NullableBodyDispatch
     {
         var ownerFrame = mapping.OwnerFrame;
         var entryFrame = mapping.MethodFrame;
-        var roles = Enum.GetValues<NullableRepresentationFrame.Role>().Where(role => role != NullableRepresentationFrame.Role.Ordinary);
         // Hoist the whole lexical owner frame if the body needs an extra
         // owner companion. A receiver and its invariant arguments must use
         // the same binder; a constraint between two binders is not identity.
@@ -27,8 +48,6 @@ static partial class NullableBodyDispatch
                 ? ReferenceMetadataIndex.HelperTypeName(alias) : null;
         var lift = ownerSlots.Length != 0 || aliasHost != null;
         var inputs = lift ? entryFrame.Concat(ownerFrame) : entryFrame;
-        var indices = roles.ToDictionary(role => role, role => inputs.Companions
-            .Where(slot => slot.Representation == role).Select(slot => slot.SourceIndex).ToList());
         var missing = bodyDemand.Missing("method", entryFrame)
             .Select(slot => (Index: slot.SourceIndex, Role: slot.Representation))
             .Concat(ownerSlots.Select(slot => (Index: entryFrame.SourceArity + slot.SourceIndex, Role: slot.Representation)))
@@ -59,16 +78,9 @@ static partial class NullableBodyDispatch
         var methods = owner.Methods.Value.ToList();
         var names = methods.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
         var chain = new List<(BirFunctionDeclaration Method, NullableRepresentationFrame Frame)> { (entry, entryFrame) };
-        foreach (var demand in missing)
+        for (int step = 0; step < missing.Length; step++)
         {
-            indices[demand.Role].Add(demand.Index);
-            var frame = new NullableRepresentationFrame(inputs.SourceArity, indices[NullableRepresentationFrame.Role.Nullable].OrderBy(index => index),
-                storageIndices: indices[NullableRepresentationFrame.Role.Storage].OrderBy(index => index),
-                nullableStorageIndices: indices[NullableRepresentationFrame.Role.NullableStorage].OrderBy(index => index),
-                elementIndices: indices[NullableRepresentationFrame.Role.Element].OrderBy(index => index),
-                nullableElementIndices: indices[NullableRepresentationFrame.Role.NullableElement].OrderBy(index => index),
-                nonNullElementIndices: indices[NullableRepresentationFrame.Role.NonNullElement].OrderBy(index => index),
-                nonNullIndices: indices[NullableRepresentationFrame.Role.NonNull].OrderBy(index => index));
+            var frame = BodyFrame(inputs, missing.Take(step + 1));
             var suffix = 0;
             string name;
             do { name = "$nullableBody$" + suffix++; } while (!names.Add(name));
@@ -78,7 +90,7 @@ static partial class NullableBodyDispatch
                 Params = source.Params.HasValue ? source.Params.Value.Select(BodyParameter).ToArray() : source.Params,
                 Ret = source.Ret, TypeParams = source.TypeParams.HasValue
                     ? source.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray() : source.TypeParams,
-                Attrs = Array.Empty<BirAttribute>(), Body = demand == missing[^1] ? source.Body.OrEmpty() : Array.Empty<IBirStatement>(),
+                Attrs = Array.Empty<BirAttribute>(), Body = step == missing.Length - 1 ? source.Body.OrEmpty() : Array.Empty<IBirStatement>(),
                 DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(source.DeclarationId.OrDefault() ?? "nullable-body:" + owner.Name, name),
                 SuspendRet = source.SuspendRet, SuspendResult = source.SuspendResult,
             };
@@ -103,7 +115,11 @@ static partial class NullableBodyDispatch
             chain.Add((helper, frame));
         }
         if (source.Mods.OrDefault()?.Inline.OrDefault() == true)
-            entry.InlineImplementation = chain[^1].Item1;
+        {
+            var (implementation, bodyFrame) = chain[^1];
+            entry.InlineImplementation = (implementation, addReceiver
+                ? ForExpansion(bodyFrame, entryFrame.SourceArity, ownerFrame, mapping.DispatchOwnerFrame) : bodyFrame);
+        }
         chain[^1].Item1.HostedSourceOrigin = source.HostedSourceOrigin;
         HostedDefinitionOrigins.Forward(entry);
         owner.Methods = methods.ToArray();
