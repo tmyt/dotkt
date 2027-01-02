@@ -97,8 +97,10 @@ if (args is ["--fixture-member-ref", var memberImage, var memberOwner, var membe
     var signature = NativeSignatureReader.Declaration(md, method, nominal: (scope, name) =>
         new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name });
     Require(signature.Header.CallingConvention == SignatureCallingConvention.Default, "expected a fixed-arity fixture method");
+    var parameters = md.GetTypeDefinition(owner).GetGenericParameters()
+        .Select(h => (TypeNode)new TypeNode.Tv("type", md.GetGenericParameter(h).Index)).ToArray();
     Console.WriteLine(new MemberRefNode(MemberRefNode.Kinds.Method, md.GetString(md.GetAssemblyDefinition().Name),
-        new TypeNode.Fqn(memberOwner), memberRefName, signature.GenericParameterCount, signature.ReturnType,
+        new TypeNode.Fqn(memberOwner, parameters.Length == 0 ? null : parameters), memberRefName, signature.GenericParameterCount, signature.ReturnType,
         signature.Header.IsInstance ? MemberRefNode.Instance : MemberRefNode.Static, signature.ParameterTypes.ToArray()).ToJson());
     return;
 }
