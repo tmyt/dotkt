@@ -5,6 +5,19 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.10.0-rc1 (2027-01-02)
+
+This release candidate uses Kotlin 2.5.0. Use `Sdk="DotKt.Sdk/0.10.0-rc1"`
+or pin `DotKt.Sdk` and, for multiplatform builds, `DotKt.Sdk.Mpp` to
+`0.10.0-rc1` in `global.json`. Rebuild Kotlin libraries and their callers
+together. The binary compatibility guarantee starts with the stable
+0.10.0 release, not this preview.
+
+- When a CLR generic method takes `T[]` and no other argument depends
+  on `T`, a Kotlin `Array<*>` can now supply the actual vector element
+  type without copying the array.
+  Recompile affected Kotlin callers to pick up the fix.
+
 - Inheriting from a Kotlin class mapped to a sealed CLR type now fails
   at compile time (`DOTKTBASE001`) instead of at type load. For example,
   `IndexOutOfBoundsException` still maps to `System.IndexOutOfRangeException`

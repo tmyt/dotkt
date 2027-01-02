@@ -24,6 +24,7 @@ public interface JaggedTransform
 public sealed class ArrayElements
 {
     public ref T Element<T>(T[] values, int index) => ref Api.Element(values, index);
+    public string SwapFirstPair<T>(T[] values) => Api.SwapFirstPair(values);
 }
 
 public static class Api
@@ -35,6 +36,12 @@ public static class Api
         return property.PropertyType == property.GetMethod!.ReturnType;
     }
     public static T[] Echo<T>(T[] values) => values;
+    public static string SwapFirstPair<T>(T[] values)
+    {
+        if (values.Length >= 2)
+            (values[0], values[1]) = (values[1], values[0]);
+        return typeof(T).FullName;
+    }
     public static void Replace<T>(ref T[] value, T[] replacement) => value = replacement;
     public static ref T[] Live<T>(Cell<T> cell) => ref cell.Value;
     public static ref T Element<T>(T[] values, int index) => ref values[index];

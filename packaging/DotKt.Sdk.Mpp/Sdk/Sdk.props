@@ -7,7 +7,7 @@
 
   <!-- Keep the resolver's two choices distinct until the inner build checks them. -->
   <PropertyGroup>
-    <_DotKtMppSdkVersion>0.9.45</_DotKtMppSdkVersion>
+    <_DotKtMppSdkVersion>0.10.0-rc1</_DotKtMppSdkVersion>
   </PropertyGroup>
 
   <!-- Import the base SDK. This nested import is version-LESS on purpose: the NuGet MSBuild-SDK resolver reads
