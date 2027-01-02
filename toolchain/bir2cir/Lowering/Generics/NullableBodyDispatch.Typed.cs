@@ -176,17 +176,20 @@ static partial class NullableBodyDispatch
             else
             {
                 var ordinary = Supply(index, Role.Ordinary);
-                var qualifiedFromElement = role == Role.NonNullElement && Declared(Role.NonNull) && Declared(Role.Element);
+                var qualifiedFromElement = role == Role.NonNullElement && Declared(Role.Element);
+                var qualified = role == Role.NonNullElement && Declared(Role.NonNull)
+                    ? Supply(index, Role.NonNull) : ordinary;
                 var nullableFromElement = role == Role.NullableElement && Declared(Role.Element);
-                var witness = nullableFromElement ? Supply(index, Role.Element) : ordinary;
-                var erased = !nullableFromElement && role is (Role.Element or Role.NullableElement) && Declared(Role.Storage)
+                var witness = nullableFromElement ? Supply(index, Role.Element) : qualified;
+                var erased = !nullableFromElement && role is (Role.Element or Role.NullableElement or Role.NonNullElement) && Declared(Role.Storage)
                     ? Supply(index, Role.Storage) : null;
                 current.Body = new IBirStatement[] { new BirReturn {
-                    // For Kotlin T = Int? the non-null component is Int32;
-                    // constructed references keep the caller's element face.
+                    // Reified declarations carry the qualified value component.
+                    // Otherwise an erased non-reified binder stays erased. An
+                    // element on a constructed reference keeps its selected face.
                     Value = OptionalField<IBirExpression>.Of(qualifiedFromElement
-                        ? ValueOrReference(references, current.Ret.Value, Supply(index, Role.NonNull),
-                            Call(Supply(index, Role.NonNull)), Call(Supply(index, Role.Element)))
+                        ? ValueOrReference(references, current.Ret.Value, qualified,
+                            Call(qualified), Call(Supply(index, Role.Element)))
                         : SelectRepresentation(references, nullableFromElement ? Role.Nullable : role,
                             witness, current.Ret.Value, Call, erased)),
                 } };

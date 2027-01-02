@@ -749,7 +749,7 @@ sealed class Pipeline
             }, localDefaults);
         // Storage projection needs every executable use of the selected fields
         // and accessors, including occurrences introduced by default expansion.
-        var (protectKotlinConstructors, clrConstructorForwarders, opaqueStorage) =
+        var (protectKotlinConstructors, clrConstructorForwarders, initializerStorage) =
             KotlinGenericScalarSlots.ProjectOwners(captured, genericRepresentations, refs);
         // Runtime bodies consume the paired reference declaration's ABI by its
         // exact source identity, independently of their own body-only demand.
@@ -762,7 +762,7 @@ sealed class Pipeline
         var materializedSlotEdges = new SupertypeGraph.NullableEdgeProjections(new InnerApplicationOrder(captured, refs));
         var representationMethodFrames = NullableRepresentationMaterialization.Apply(
             captured, sourceIsValue, refs, policy: genericRepresentations, declaredMethods: declaredMethodFrames,
-            edgeProjections: materializedSlotEdges, witnesses: nullableWitnessDemand, opaqueStorage: opaqueStorage);
+            edgeProjections: materializedSlotEdges, witnesses: nullableWitnessDemand, initializerStorage: initializerStorage);
         protectKotlinConstructors();
         refs.CaptureLocalAliasFrames(captured);
         restoreDefaultFrames();

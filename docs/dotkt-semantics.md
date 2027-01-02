@@ -3032,10 +3032,12 @@ Nested types preserve the entire enclosing CLR parameter prefix using that expli
 may include body-only demands. A published non-inline method's ordinary nullable companion is determined by
 its declaration. When only the body needs this companion, private implementation entries select the reference
 or value representation without changing the published signature. This applies to static and nonvirtual
-methods as well as dispatch slots. Storage, array component and definitely-not-null arguments are separate
-choices: independent methods still receive them from the caller before erasure. Local functions and private or
-lifted implementations without a dispatch
-contract can carry body-only parameters directly. Independent inline methods retain the executable body and its
+methods as well as dispatch slots. Storage, array component and definitely-not-null arguments required by
+the declaration cross the call boundary before erasure. Separately callable reified methods retain their
+exact components, even for internal calls. A non-reified `T & Any` restricts the value, but cannot recover
+the classifier of an already erased type in a private computation. Local functions and private or
+lifted implementations without a dispatch contract can carry body-only parameters directly.
+Independent inline methods retain the executable body and its
 lambda operations in their own expanded frame; an ordinary helper call cannot carry a non-local return.
 
 For a non-inline method on `Owner<T>`, using `Queue<T?>` only in the method body does not require another
