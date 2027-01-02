@@ -173,9 +173,14 @@ For `fun visit(block: (String?) -> Unit)`, call
 The C# parameter is `Action<string?>`; a nullable callback is
 `Action<string?>?`. A callback such as `(Int) -> Int` uses `Func<int, int>`.
 
-This entry is available for non-generic static and final methods on
-non-generic owners with representable scalar callback slots and no signature
-collision. An array passed or returned alongside the callback keeps its
+This entry requires representable scalar callback slots and no signature
+collision. It covers non-generic static and final methods on non-generic
+owners. A final instance method on a generic class can expose a typed
+delegate when the callback itself does not use the class type parameters.
+For example, `Box<T>.update(value: T, notify: (Int) -> Unit): T` can take
+an `Action<int>` and still accept and return `T`. A `suspend () -> Int`
+callback becomes a `Func<Task<int>>`.
+An array passed or returned alongside the callback keeps its
 existing CLR signature. Arrays and nested functions within the callback
 are not projected. Types
 without a single CLR representation, such as Kotlin `CharSequence`,

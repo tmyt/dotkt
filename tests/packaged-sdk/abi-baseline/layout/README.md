@@ -1,7 +1,8 @@
 # CLR layout check
 
 The packaged ABI fixture compares externally visible sequential and explicit
-layouts on the same target family, without loading the captured assemblies.
+layouts within a target family and from .NET 8 to .NET 10, without loading
+the captured assemblies for execution.
 The check includes private instance storage and recursively embedded value
 types available in the capture: packing, declared size, sequential field
 order or explicit offsets, and the association of visible fields with
@@ -10,7 +11,11 @@ The same release must expose the same bindings in both images; a later
 release may expose previously private storage. Inline-array length
 participates in the declared layout. Private field names, metadata rows, and auto-layout internals are
 not compared. An in-graph forwarder can satisfy an old layout without
-retaining its old implementation location.
+retaining its old implementation location. For cross-family comparisons,
+framework type references in signatures use the selected higher consumer's
+compile references and follow their forwarders. This affects nominal
+identity only; framework definitions do not add layout roots or storage
+facts to the capture.
 
 The shipped implementation images of the fixture libraries and stdlib are
 compared across cohorts. Within the current distribution, the two fixture

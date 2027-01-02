@@ -27,6 +27,18 @@ def objects(value):
             yield from objects(child)
 
 
+def kotlin_body(owner, entry):
+    """Follow a typed instance facade's selected local MethodDef, never its generated spelling."""
+    if entry.get("definitionKey"):
+        return entry
+    call, = (node for node in objects(entry["body"]) if node.get("k") == "callInstance"
+             and node.get("recv") == {"k": "this"} and node.get("ownerType", {}).get("name") == owner["name"])
+    target, = (method for method in owner["methods"]
+               if method.get("localMethodDefinitionSlot") == call["localMethodDefinitionSlot"])
+    assert target.get("definitionKey"), f"facade did not select a declaration: {entry['name']}"
+    return target
+
+
 def operand(body, call, value):
     """Follow an immutable local only in the block whose result is this call."""
     if value.get("k") != "local" or value["operand"]["kind"] != "local":

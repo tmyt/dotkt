@@ -10,9 +10,11 @@ using DotKt.Cir;
 sealed class TypedInlineBirIndex
 {
     readonly Dictionary<string, BirInlinePayload> identities = new(StringComparer.Ordinal);
+    readonly InnerApplicationOrder ownerApplications;
 
-    internal TypedInlineBirIndex(IEnumerable<BirFileDeclaration> files)
+    internal TypedInlineBirIndex(IReadOnlyList<BirFileDeclaration> files)
     {
+        ownerApplications = new InnerApplicationOrder(files, null);
         foreach (var file in files)
         {
             void Owner(BirGraphValue declaration, string owner)
@@ -48,6 +50,22 @@ sealed class TypedInlineBirIndex
     internal BirInlinePayload Resolve(BirCallInline call, ReferenceMetadataIndex references, string context = "default witness demand")
         => Resolve(call, references, out _, context);
 
+    internal (BirInlinePayload Payload, bool SameModule, TypeNode[] DeclarationOwnerArguments) ResolveDefaults(
+        BirCallInline call, ReferenceMetadataIndex references, string context = "default witness demand")
+    {
+        var payload = Resolve(call, references, out var sameModule, context);
+        var arguments = call.Recvs.OrDefault()?.DispatchTypeArgs.OrDefault();
+        if (arguments is not { Length: > 0 }) return (payload, sameModule, arguments);
+        // The receiver supplies a Kotlin application. Default expressions use the
+        // selected provider's declaration binders, before any physical expansion.
+        if (sameModule)
+            return (payload, true, ownerApplications.DeclarationArguments(new TypeNode.Fqn(payload.Owner.Value, arguments)));
+        var identity = call.DeclarationId.Value;
+        var owner = references.SelectedReferenceMemberOwner(identity)
+            ?? throw new InvalidOperationException($"Inline default provider '{identity}' has no selected reference owner");
+        return (payload, false, references.SourceDeclarationArguments(owner with { Args = arguments }));
+    }
+
     internal BirInlinePayload Resolve(BirCallInline call, ReferenceMetadataIndex references, out bool sameModule, string context)
     {
         var result = InlinePayloadSelection.Resolve(call, identities.GetValueOrDefault, references);
@@ -59,6 +77,15 @@ sealed class TypedInlineBirIndex
 
 sealed partial class ReferenceMetadataIndex
 {
-    internal NullableRepresentationFrame InlineExpansionFrame(string id) => _snapshot.ExecutablePayloads.ExpansionFrame(id);
-    internal BirInlinePayload InlineValueByDeclarationIdentity(string id) => _snapshot.ExecutablePayloads.InlineByIdentity(id);
+    internal NullableRepresentationFrame InlineExpansionFrame(string id)
+    {
+        RequireAvailableSourceMethod(id);
+        return _snapshot.ExecutablePayloads.ExpansionFrame(id);
+    }
+
+    internal BirInlinePayload InlineValueByDeclarationIdentity(string id)
+    {
+        RequireAvailableSourceMethod(id);
+        return _snapshot.ExecutablePayloads.InlineByIdentity(id);
+    }
 }
