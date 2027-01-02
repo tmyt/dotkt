@@ -62,19 +62,22 @@ static partial class CompanionExtensionBinding
         }
 
         if (accessors.Count == 0) return;
-        var occupied = roots.SelectMany(file => file.Types.OrEmpty().Select(t => t.Name.Value).Append(file.FileClass.Value))
-            .ToHashSet(StringComparer.Ordinal);
         var sameIndexes = EqualityComparer<TypeNode[]>.Create((a, b) => a.SequenceEqual(b), a => a.Length);
-        foreach (var block in accessors.GroupBy(a => (NamespaceOf(a.File.FileClass.Value), a.Receiver)))
+        foreach (var block in accessors.GroupBy(a => (Namespace: NamespaceOf(a.File.FileClass.Value), a.Receiver)))
         foreach (var group in block.GroupBy(a => a.Indexes, sameIndexes))
         {
-            var members = group.OrderBy(a => a.Role, StringComparer.Ordinal).ToArray();
+            // A historical forwarder can fill a role, but must not displace an
+            // authored accessor. Keep ties so we still reject ambiguous groups.
+            var members = group.GroupBy(a => a.Role, StringComparer.Ordinal)
+                .OrderBy(role => role.Key, StringComparer.Ordinal)
+                .SelectMany(role => role.GroupBy(a => a.Method.VersionOverload.HasValue).MinBy(rank => rank.Key).Take(2))
+                .ToArray();
             var first = members[0];
             if (members.Length > 2 || members.Length == 2 &&
                 (first.Role == members[1].Role || first.Value != members[1].Value
                     || !SameBounds(first.Parameters, members[1].Parameters))) continue;
             marker ??= new ExtensionMarker(refs.RuntimeCapabilities.ExtensionMarkerConstructor());
-            PublishIndexer(first, members, refs, marker, occupied);
+            PublishIndexer(block.Key.Namespace, first, members, refs, marker);
         }
 
         bool IsClass(TypeNode.Fqn type) => type.DeclarationAssembly == null && localTypes.TryGetValue(type.Name, out var local)
@@ -135,12 +138,15 @@ static partial class CompanionExtensionBinding
         return true;
     }
 
-    static void PublishIndexer(IndexerAccessor first, IndexerAccessor[] members, ReferenceMetadataIndex refs,
-        ExtensionMarker marker, HashSet<string> occupied)
+    static void PublishIndexer(string ns, IndexerAccessor first, IndexerAccessor[] members, ReferenceMetadataIndex refs,
+        ExtensionMarker marker)
     {
-        var key = StableId(first.Method.DeclarationId.Value);
-        var container = first.File.FileClass.Value + "$indexers$" + key;
-        while (!occupied.Add(container)) container += "_";
+        // A call to the published slot must not depend on the accessor that
+        // supplies it today. The receiver is first, followed by ordered indices;
+        // SignatureTypeKey uses scoped types and returns fixed-size hex strings.
+        var key = StableId("dotkt-extension-indexer:v1:" + string.Join(":",
+            first.Indexes.Prepend(first.Receiver).Select(PublishedCallableShape.SignatureTypeKey)));
+        var container = ns + "<>dotkt$Indexers$" + key;
         var markerName = "<M>$" + key;
         var implementations = new List<BirFunctionDeclaration>();
         var signatures = new List<BirFunctionDeclaration>();

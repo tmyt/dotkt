@@ -2318,9 +2318,12 @@ by identity. The group binds the receiver's generic parameters; the executable
 methods bind those same parameters in method scope.
 
 Only public operators with a representable property value and no suspension
-or context parameters contribute. In one namespace, matching receiver and
-index types define a property. A read/write pair must also agree on value
-type and generic constraints. An incompatible or ambiguous set has no combined
+or context parameters contribute. The namespace, normalized receiver type,
+and ordered index types name the published extension group, independent of
+which file or operator supplies each accessor. A read/write pair must also
+agree on value type and generic constraints. A historical `@IntroducedAt`
+forwarder can fill a getter or setter role, but an ordinary operator takes
+precedence in the same role. An incompatible or ambiguous set has no combined
 C# view. The extension block binds only parameters present in the receiver.
 An extra unconstrained storage slot can use the same exact CLR argument as
 its source variable. A nullable scalar `T?` can use `T` when its class bound

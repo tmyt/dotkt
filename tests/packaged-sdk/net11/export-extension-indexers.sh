@@ -17,6 +17,8 @@ package exportindexers
 class Bag(var number: Int = 0)
 
 operator fun Bag.get(index: Int): Int = number + index
+@kotlin.clr.ClrName("ReadOffset")
+operator fun Bag.get(index: Int, @IntroducedAt("2") key: String = ""): Int = number + index + key.length + 100
 operator fun Bag.get(index: String): Int = number + index.length
 fun Bag.get(index: Boolean): Int = number + if (index) 100 else -100
 
@@ -68,7 +70,8 @@ bag[3] = 17;
 if (bag[2] != 16 || bag["hello"] != 19 || ApiKt.get(bag, true) != 114)
     throw new Exception("Wrong indexer overload or ordinary get result");
 bag[2, 3] = 12;
-if (bag[0] != 7) throw new Exception("Wrong multi-index setter");
+if (bag[0] != 7 || bag[2, "abc"] != 112)
+    throw new Exception("Wrong authored one- or two-index accessor");
 WritesKt.set(bag, 4, 31);
 if (ApiKt.get(bag, 1) != 28 || bag[1] != 28)
     throw new Exception("The original static calls no longer agree with the indexer");
@@ -86,7 +89,9 @@ if (new Item()[9] != 9 || new VarargBag()[1, 2, 3] != 3)
     throw new Exception("Wrong constrained receiver or vararg indexer result");
 EOF
 dotnet build csharp/Use.csproj --nologo
-dotnet csharp/bin/Debug/net11.0/Use.dll
+mkdir -p frozen-csharp
+cp -a csharp/bin/Debug/net11.0/. frozen-csharp/
+dotnet frozen-csharp/Use.dll
 
 cat > csharp/obj/Negative.cs <<'EOF'
 using exportindexers;
@@ -135,3 +140,20 @@ fun main() {
 EOF
 dotnet build kotlin/Use.ktproj --nologo
 dotnet kotlin/bin/Debug/net11.0/Use.dll
+
+# Evolve the String getter and supply a getter from a new file for the old
+# setter-only two-Int indexer. Neither change can move the old CLR entry.
+sed -i 's/^operator fun Bag.get(index: String): Int = number + index.length$/operator fun Bag.get(index: String, @IntroducedAt("2") offset: Int = 1): Int = number + index.length + offset - 1/' lib/Api.kt
+grep -Fq 'operator fun Bag.get(index: String, @IntroducedAt("2")' lib/Api.kt
+cat > lib/Reads.kt <<'EOF'
+package exportindexers
+
+operator fun Bag.get(row: Int, col: Int): Int = number + row + col
+EOF
+dotnet build lib/ExportedIndexers.ktproj --no-restore --nologo -o "$PWD/replacement"
+if cmp -s replacement/ExportedIndexers.dll frozen-csharp/ExportedIndexers.dll; then
+    echo 'The replacement is identical to the original DLL' >&2
+    exit 1
+fi
+cp replacement/ExportedIndexers.dll frozen-csharp/ExportedIndexers.dll
+dotnet frozen-csharp/Use.dll
