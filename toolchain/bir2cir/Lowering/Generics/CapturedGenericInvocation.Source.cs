@@ -497,6 +497,16 @@ static partial class CapturedGenericInvocation
             foreach (var entry in capture.Arguments.Value)
             {
                 var index = entry.Argument.Value;
+                if (entry.ArrayElementParameter.HasValue)
+                {
+                    var element = entry.ArrayElementParameter.Value;
+                    var position = frame?.SourcePosition(element) ?? element;
+                    rows.Add(new(index, refs.ArrayStorageType, 0, position, -1, WitnessSource.Nominal));
+                    if (frame?.ElementIndices.Contains(element) == true)
+                        rows.Add(new(index, refs.ArrayStorageType, 0, frame.Variable(
+                            new TypeNode.Tv("method", element), NullableRepresentationFrame.Role.Element).I, -1, WitnessSource.Nominal));
+                    continue;
+                }
                 if (CaptureOwner(SignatureValueTypes.Of(witnesses[index].Construction)) is not { Args: { } parts } owner)
                     throw new InvalidOperationException("Captured argument has no declaration-owned construction witness");
                 var localOwner = LocalDeclaration(owner, definitions);
@@ -711,7 +721,10 @@ static partial class CapturedGenericInvocation
                     Type = text, Value = new BirLiteral.TextLiteral(invokeMethod.Name.Value + "``" + fullFrame.Length),
                 } },
             } };
+            // The helper owns only a static entry. An instantiable TypeDef
+            // would let the CLR emitter add a constructor outside the IR.
             generated.Add(new BirClassDefinition { Name = name, Kind = "class", Generated = true, Vis = "internal", NestedIn = lexicalOwner,
+                Abstract = true, Final = true,
                 TypeParams = Array.Empty<BirTypeParameter>(), Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(),
                 Ctors = Array.Empty<BirConstructor>(), Attrs = Array.Empty<BirAttribute>(), Methods = new[] { invokeMethod } });
             var values = arguments.Select(argument => (IBirExpression)Cast(Object, Copy(argument))).ToList();

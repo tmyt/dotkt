@@ -715,6 +715,7 @@ private fun starProjectionBindCapture(inferred: Array<StarProjectionType?>, argu
     // declared construction, not necessarily their own TypeDef's arguments.
     val actual = if (argument is StarProjectionType && (RepresentedTypeConstruction::class as StarProjectionType).isAssignableFrom(owner)) representedClassStorage(argument)
         else if (argument == null) null
+        else if (owner == ProjectedArrayVector::class as StarProjectionType) argument.starProjectionRuntimeType().getElementType()
         else starProjectionClosedView(argument.starProjectionRuntimeType(), owner)?.getGenericArguments()?.get(position)
     if (actual == null) return
     val previous = inferred[slot]

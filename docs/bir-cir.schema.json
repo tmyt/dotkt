@@ -157,6 +157,7 @@
       "type": "object", "x-dotkt-model": { "name": "CapturedGenericArgument", "domain": "birLoweringValues" },
       "properties": {
         "argument": { "type": "integer" }, "ownerPositions": { "type": "array", "items": { "type": "integer" } },
+        "arrayElementParameter": { "type": "integer", "description": "Source method binder captured by an invariant Array<T> operand before array storage erasure." },
         "appliedPositions": { "type": "array", "items": { "type": "integer" }, "description": "Invariant result positions instantiated against the surrounding call's approximation, not independent storage witnesses." }
       },
       "required": ["argument", "ownerPositions"], "additionalProperties": false

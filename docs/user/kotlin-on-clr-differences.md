@@ -150,10 +150,15 @@ For an interface declaring this `echo` without a body, implement
 both languages. A virtual method with bounds that require independent
 Kotlin proofs may instead expose a customization method with a callback.
 
-For an ordinary nonvirtual method taking `Array<Array<T>>`, pass a jagged
-array such as `int[][]`, not a rectangular `int[,]`. The method receives
-the original rows. Kotlin can also produce arrays with a less specific
-runtime component, so a result can be `System.Array` rather than `T[][]`.
+For an invariant input `Array<T>` or `Array<Array<T>>` with a plain method
+type parameter, use `T[]` or `T[][]` respectively. This includes virtual
+methods and interface implementations. For example, an interface can
+declare both `int count<T>(T[] values)` and `int count<T>(T[][] rows)`.
+Use a jagged array such as `int[][]`, not a rectangular `int[,]`.
+The method receives the original rows. A qualified element such as
+`T & Any` need not have the CLR representation of `T`, so its virtual
+input can instead be `System.Array`. Results can also use `System.Array`
+when Kotlin storage does not guarantee the required CLR component.
 
 The projection depends on the declared bounds and storage. It is not a
 general translation of every nested generic type. For a Kotlin

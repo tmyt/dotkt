@@ -42,20 +42,24 @@ static partial class CapturedGenericInvocation
         Func<CapturedOperationSlot> bindOperation)
     {
         var frame = invoke.TypeParams.Value;
-        var slot = rows[0].Slot;
-        if (rows.Any(row => row.Slot != slot || row.Nullable >= 0) ||
-            frame[slot].SpecialConstraints.OrEmpty().Length != 0 || frame[slot].Constraints.OrEmpty().Length != 0 ||
-            frame.Any(p => p.Constraints.OrEmpty().Any(bound => ContainsCapturedSlot(bound, [slot]))))
+        // A single capture can fill several physical slots (for example
+        // the ordinary and element roles of Array<T>). Share the executor
+        // only when the very same witness supplies every such slot.
+        var slots = rows.Select(row => row.Slot).Distinct().ToArray();
+        if (rows.Any(row => row.Nullable >= 0)
+            || slots.Length > 1 && rows.Any(row => (row with { Slot = rows[0].Slot }) != rows[0])
+            || slots.Any(i => frame[i].SpecialConstraints.OrEmpty().Length != 0 || frame[i].Constraints.OrEmpty().Length != 0)
+            || frame.Any(p => p.Constraints.OrEmpty().Any(bound => ContainsCapturedSlot(bound, slots))))
             return Null();
 
         // The generic virtual method supplies exactly one variable. Its
-        // surrounding class closes the rest, without interpreting storage
-        // slots as nullable companions or filling them with guessed types.
-        var arguments = Enumerable.Range(0, frame.Length).Select(i => (TypeNode)(i == slot
-            ? new TypeNode.Tv("method", 0) : new TypeNode.Tv("type", i < slot ? i : i - 1))).ToArray();
+        // surrounding class closes the remaining independent variables.
+        var nextFixed = 0;
+        var arguments = Enumerable.Range(0, frame.Length).Select(i => (TypeNode)(slots.Contains(i)
+            ? new TypeNode.Tv("method", 0) : new TypeNode.Tv("type", nextFixed++))).ToArray();
         TypeNode Close(TypeNode type) => Map(type, variable => arguments[variable.I]);
-        var fixedFrame = frame.Where((_, i) => i != slot).Select(p => CloneParameter(p, Close)).ToArray();
-        var fixedTypes = authored.Where((_, i) => i != slot).ToArray();
+        var fixedFrame = frame.Where((_, i) => !slots.Contains(i)).Select(p => CloneParameter(p, Close)).ToArray();
+        var fixedTypes = authored.Where((_, i) => !slots.Contains(i)).ToArray();
         var operation = bindOperation();
         var declaration = (BirMethodImpl)operation.Declaration.DeepClone();
         var input = new BirParameter { Name = "arguments", Type = BirGraphValue.CopyType(declaration.Params.Value.Single()) };

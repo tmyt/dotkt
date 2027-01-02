@@ -202,6 +202,9 @@ static partial class DeclarationSignatureIdentity
         (TypeNode.Nullable nullable, _) => NeedsNominal(nullable.Of, physical),
         (TypeNode.Oblivious oblivious, _) => NeedsNominal(oblivious.Of, physical),
         (TypeNode.Array array, TypeNode.Array vector) => NeedsNominal(array.Elem, vector.Elem),
+        // A nominal storage carrier drops every vector link, not just the
+        // element. Preserve the declaration's shape before allocating names.
+        (TypeNode.Array, TypeNode.Fqn) => true,
         // A nominal array classifier (e.g. IntArray) loses its identity
         // when projected to the same vector as a structural Array<Int>.
         (TypeNode.Fqn, TypeNode.Array) => true,

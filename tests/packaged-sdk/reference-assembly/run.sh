@@ -399,7 +399,22 @@ fun <T> readPlain(values: Array<T>): Any? = values[0]
 open class RowHost {
     open fun <T> countRows(rows: Array<Array<T>>): Int = rows.size
 }
-interface RowReader { fun <T> readRows(rows: Array<Array<T & Any>>): Int }
+fun useRowHost(host: RowHost): Int = host.countRows(arrayOf(arrayOf(41)))
+
+interface VectorCounter {
+    fun <T> count(values: Array<T>): Int
+    fun <T> count(rows: Array<Array<T>>): Int
+}
+private fun countCaptured(counter: VectorCounter, values: Array<*>): Int = counter.count(values)
+fun countVectors(counter: VectorCounter, row: Array<Int>): Int {
+    check(countCaptured(counter, row) == 1 && row[0] == 41)
+    check(counter.count<Int>(arrayOf(row)) == 1 && row[0] == 42)
+    return row[0]
+}
+
+interface RowReader {
+    fun <T> readRows(rows: Array<Array<T & Any>>): Int
+}
 fun useRows(reader: RowReader): Int {
     val row = arrayOf(40)
     return reader.readRows<Int?>(arrayOf(row)) + row[0]
@@ -548,6 +563,11 @@ class KotlinOpenCounter<X> : refprobe.OpenCounter() {
     override fun <T : refprobe.Material> mix(value: T, increment: Int): T = super.mix(value, increment + 5)
 }
 
+class KotlinVectorCounter : refprobe.VectorCounter {
+    override fun <T> count(values: Array<T>) = 1
+    override fun <T> count(rows: Array<Array<T>>) = 2
+}
+
 class KotlinInterfaceCounter : refprobe.InterfaceCounter {
     override fun <T : refprobe.InterfaceMaterial> count(): Int = 49
     override fun <T : refprobe.InterfaceMaterial> echo(value: T): T = value
@@ -621,6 +641,10 @@ fun main() {
     val row = arrayOf(41)
     val nested = arrayOf(row)
     check(refprobe.RowHost().countRows(nested) == 1)
+    // The same int[][] reaches different slots. Only the selected declaration
+    // distinguishes a vector of rows from a jagged array of cells.
+    val counts: refprobe.VectorCounter = KotlinVectorCounter()
+    check(counts.count<Array<Int>>(nested) == 1 && counts.count<Int>(nested) == 2)
     check(refprobe.nestedArray(nested, 42) === nested && row[0] == 42)
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
@@ -794,8 +818,16 @@ if (!ReferenceEquals(ApiKt.widenVector<object, int>(nativeInts), nativeInts))
     throw new Exception("Widening a Kotlin array view changed its CLR vector.");
 int[] originalNestedRow = [41];
 int[][] jaggedInput = [originalNestedRow];
-if (new RowHost().countRows<int>(jaggedInput) != 1 || ApiKt.useRows(new ClrRowReader()) != 42)
+if (new RowHost().countRows<int>(jaggedInput) != 1 || ApiKt.useRowHost(new ClrRowHost()) != 42 ||
+    ApiKt.useRows(new ClrRowReader()) != 42)
     throw new Exception("A nested vector lost its virtual dispatch slot or original row.");
+VectorCounter counter = new ClrVectorCounter();
+int[] sharedVector = [38];
+if (counter.count<int>(sharedVector) != 1 || sharedVector[0] != 39 ||
+    counter.count<int>([sharedVector]) != 1 || sharedVector[0] != 40)
+    throw new Exception("The CLR caller did not reach both typed virtual overloads with the original storage.");
+if (ApiKt.countVectors(counter, sharedVector) != 42 || sharedVector[0] != 42)
+    throw new Exception("Kotlin virtual dispatch did not preserve the captured binder and original storage.");
 var nestedResult = ApiKt.nestedArray(jaggedInput, 42);
 Func<int[][], int, Array> nestedEntry = ApiKt.nestedArray;
 if (nestedEntry.Method.ReturnType != typeof(Array) ||
@@ -1306,6 +1338,26 @@ sealed class ClrRowReader : RowReader {
     }
 }
 
+sealed class ClrRowHost : RowHost {
+    public override int countRows<T>(T[][] rows) => base.countRows<T>(rows) + 41;
+}
+
+sealed class ClrVectorCounter : VectorCounter {
+    public int count<T>(T[] values) {
+        if (typeof(T) != typeof(int) || (Array)values is not int[] cells)
+            throw new Exception("The flat virtual overload received the wrong element binder or array.");
+        cells[0]++;
+        return cells.Length;
+    }
+
+    public int count<T>(T[][] rows) {
+        if (typeof(T) != typeof(int) || (Array)rows is not int[][] cells)
+            throw new Exception("The jagged virtual overload received the wrong element binder or array.");
+        cells[0][0]++;
+        return cells.Length;
+    }
+}
+
 sealed class ClrEcho : Echo {
     public int Calls { get; private set; }
     public T echo<T>(T value) { Calls++; return value; }
@@ -1397,8 +1449,8 @@ sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key:
 sed -i '/^fun readErasedRows(keys: Iterable<String>)/i\fun readErasedRows(keys: MutableIterable<String>): Int = 70 + keys.count()
         /^    constructor(keys: Iterable<String>) { code = 10 + /i\    constructor(keys: MutableIterable<String>) { code = 80 + keys.count() }
         /^fun <T : Left, U> chooseErased(/i\fun <T : ExtraRight, U : Right> chooseErased(value: T, other: U): Int = 84' "$lib/Api.kt"
-# A private declaration occupies the source-arity CLR key, not the Kotlin core's key.
-sed -i '/^open class RowHost {$/a\    private fun <U> countRows(rows: System.Array): Int = 0' "$lib/Api.kt"
+# A private declaration occupies the wide DNN surface's key, not the Kotlin core's key.
+sed -i '/^interface RowReader {$/a\    private fun <U> readRows(rows: System.Array): Int = 0' "$lib/Api.kt"
 # A private sibling with a different signature must not rename the projected
 # virtual entry selected by the old Kotlin client's FixedBuilder call.
 sed -i '/^class FixedBuilder : Builder<Material> {$/a\    private fun <A, B, C> buildProjected(): Any = 73' "$lib/Api.kt"
@@ -1440,7 +1492,7 @@ sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): 
 sed -i '/^fun readErasedRows(keys: MutableIterable<String>)/d;
         /^    constructor(keys: MutableIterable<String>) { code = 80 + /d;
         /^fun <T : ExtraRight, U : Right> chooseErased(/d' "$lib/Api.kt"
-sed -i '/^    private fun <U> countRows(rows: System.Array): Int = 0$/d' "$lib/Api.kt"
+sed -i '/^    private fun <U> readRows(rows: System.Array): Int = 0$/d' "$lib/Api.kt"
 sed -i '/^    private fun <A, B, C> buildProjected(): Any = 73$/d' "$lib/Api.kt"
 # Let the same C# client distinguish the two wide callback bodies after the swap.
 sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"

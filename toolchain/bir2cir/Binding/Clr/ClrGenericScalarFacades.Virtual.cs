@@ -160,7 +160,7 @@ sealed partial class ClrGenericScalarFacades
                         var signature = method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
                         var draft = Forward(owner, method, refs, referenceBuild, view.Parameters, arguments,
                             signature, method.Ret.Value, parameters, slot.Ret.Value, [],
-                            slot.Params.Value.Select(type => type is TypeNode.Tv).ToArray(), slot.Ret.Value is TypeNode.Tv, []);
+                            slot.Params.Value.Select(type => type is TypeNode.Tv or TypeNode.Array).ToArray(), slot.Ret.Value is TypeNode.Tv, []);
                         BindArrayArguments(selected, selected.Name, draft, view.Frame, refs, _ => Allocate());
                         target = draft.Method;
                         target.Name = Allocate();
@@ -396,7 +396,7 @@ sealed partial class ClrGenericScalarFacades
         TypeNode Close(TypeNode type) => FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(type, [], ordinary);
         var arguments = kotlin.Params.Value.Select((p, i) => {
             var local = new BirLocal { Binding = p.Binding };
-            return signature[i] is TypeNode.Tv
+            return SignatureValueTypes.Of(signature[i]) is TypeNode.Tv or TypeNode.Array
                 ? (IBirExpression)new BirCast { Type = Close(signature[i]), E = local, BoxPhysical = true } : local;
         }).ToArray();
         return new BirCallInstance {

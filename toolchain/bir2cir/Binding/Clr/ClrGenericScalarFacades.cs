@@ -192,6 +192,7 @@ sealed partial class ClrGenericScalarFacades
                     sources.Add(DeclarationIdentityBinding.InheritedProjectionId(owner.Name, lineage),
                         new(method.TypeParams.Value.Length, types[..^1].Select(VariableSlot).ToArray(),
                             VariableSlot(types[^1]), [], false, Inherited: true, OpenArray: inheritedArray,
+                            SurfaceSignature: inheritedArray ? new SourceDeclarationSignature(types[..^1], types[^1]) : null,
                             Vectors: inheritedVectors));
                 continue;
             }
@@ -256,7 +257,7 @@ sealed partial class ClrGenericScalarFacades
                 && (!slots.All(Scalar) || VirtualSlot(method) && !slots.Any(slot => slot is TypeNode.Tv))) continue;
             sources.Add(id, new(parameters.Length, signature.Parameters.Select(VariableSlot).ToArray(),
                 VariableSlot(signature.Return), reified, method.CompanionReceiver.HasValue, NominalInputs: nominalInputs,
-                SurfaceSignature: reified.Length != 0 && IsExposed(owner.Type) ? signature : nativeSignature,
+                SurfaceSignature: openArray || reified.Length != 0 && IsExposed(owner.Type) ? signature : nativeSignature,
                 OpenArray: openArray, Vectors: vectors));
         }
     }
@@ -790,20 +791,21 @@ sealed partial class ClrGenericScalarFacades
         var targetSignature = originalParameters.Select(p => InFacade(FunctionSignatureIdentity.SignatureType(p))).ToArray();
         var projected = new SurfaceSlot[source.Parameters.Length];
         SurfaceSlot projectedResult = null;
-        if (source.SurfaceSignature is { } signature && !dispatch)
+        if (source.SurfaceSignature is { } signature)
         {
             SurfaceSlot Slot(TypeNode logical, TypeNode physical, OpenVector vector, bool export)
             {
                 var carrier = SignatureValueTypes.Of(physical);
                 if (vector != null && refs.IsArrayStorageType(carrier))
                 {
+                    if (dispatch && (export || !vector.CanUseTypedVirtualInput)) return null;
                     return vector.CanUseTypedSurface(export)
                         ? new SurfaceSlot(vector.Close(SurfaceVariable(vector.Element)), AnnotationSource: vector.Annotation)
                         : new SurfaceSlot(carrier, AnnotationSource: AnnotateVectorCarrier(logical, carrier));
                 }
                 // Only closed callback slots cross this facade. The method's CLR
                 // type arguments supply its evidence, not a new delegate frame.
-                return source.Reified.Length != 0 && ClrMemberResolution.FunctionTypeOf(logical) is { } function
+                return !dispatch && source.Reified.Length != 0 && ClrMemberResolution.FunctionTypeOf(logical) is { } function
                     && function.DelegateParams.Append(function.Ret).All(ConcreteScalar)
                     ? ProjectCallback(logical, physical, surfaceTypes, export) : null;
             }

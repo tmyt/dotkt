@@ -13,6 +13,12 @@ sealed partial class ClrGenericScalarFacades
         internal bool CanUseTypedSurface(bool export) =>
             TypedInput && (!export || Depth == 1 && Invariant);
 
+        // Unlike one-way entries, the virtual slot must also accept a
+        // Kotlin dispatch. Only an invariant vector with an unqualified
+        // method binder can use its ordinary CLR component here.
+        internal bool CanUseTypedVirtualInput =>
+            Invariant && TypedInput && Element.DefinitelyNotNull != true;
+
         internal TypeNode Close(TypeNode element)
         {
             for (var i = 0; i < Depth; i++) element = new TypeNode.Array(element);
