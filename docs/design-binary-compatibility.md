@@ -1114,6 +1114,29 @@ infer compatibility solely from a successful bind or fail solely on a byte
 diff. If equivalence cannot be decided statically, require targeted evidence
 or leave that contract unresolved.
 
+### Where to look for a V1 obligation
+
+Start with the external operation, not with the implementation that
+currently supplies it. For each row below, follow the output back from
+the **independent reader** as well as forward from the producer. The
+[packaged graph](../tests/packaged-sdk/abi-baseline/README.md) checks
+replacements. Its comparisons have different directions:
+
+| Producer → independent reader | Evidence and limits |
+|---|---|
+| C1–4: exported definitions → CLR references, overrides and interface implementations | ApiCompat checks the packages; [published roles](../tests/roundtrip/metadata-inspector/PublishedRoles.cs) checks rights on retained entries. The old C# implementer, the new Kotlin driver and exact base calls exercise dispatch. A runtime-only addition is not a missing reference obligation. |
+| C5–7: layout, associations and resources → storage, metadata and loader operations | Compare [effective layout](../tests/packaged-sdk/abi-baseline/layout/README.md), not row order. Check accessor usage through both languages, explicit storage through the frozen client and [resource activation](../tests/packaged-sdk/embedded-resource/run.sh) through MSBuild. A copied constant in old IL is not read back from the replacement. |
+| K1: [FIR links and ABI facts](design-kotlin-metadata-attributes.md) → DLL projection and lowering | Within one writer, both images must agree on the source links, including nonpublic targets. Across writers, replay the original source against both images. An upper bound or hidden overload can affect the choice without changing any CLR signature. |
+| K2: [body and default operands](bir-cir-spec.md#carrier-envelopes) → the importing compiler | The [V1 adapter](../scripts/kotlin_body_v1.py) checks the vocabulary. Follow [selected definitions](../toolchain/bir2cir/Metadata/PublishedDefinitions.cs) through the owning image for local rows and through its MemberRefs for foreign definitions. Keep the old middle library while replacing its dependency. Lexical IDs stay within the splice. |
+| K2/C3: compiler stdlib selections → a different SDK | [Portable roots](../tests/roundtrip/metadata-inspector/StdlibPortableRoots.cs) carry the operation and its origin forward. Check it against the candidate's routes, including copied defaults and helpers; do not retain the old private stdlib or links. |
+| R1–2: emitted calls, values and evidence → another participant | The clients share mutable storage, execute callbacks in order, suspend across both DLLs and distinguish receiver from method arguments. Typed CLR calls and imported Kotlin bodies exercise different paths. Shared representations matter; private continuation classes do not. |
+| R3: runtime attributes and embedded keys → reflection and linking | Follow the [runtime carriers](design-kotlin-metadata-attributes.md) separately from compiler metadata. Compare reflected binders across splices and exercise [an old discovery call after replacement](../tests/packaged-sdk/linked-aot/run.sh). A trimmed target can matter even if no current MethodDef calls it. |
+
+The table indexes the owning contracts; it is not another list of allowed
+wire fields. A new operation needs its own producer-to-reader trace and
+evidence wherever it crosses an existing boundary. Neither a successful
+fixture build nor a complete list of CLR definitions suffices by itself.
+
 ### Evidence for those checks
 
 **Source gate before substitution.** Compile ordinary C# against the reference

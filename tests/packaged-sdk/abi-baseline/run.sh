@@ -81,7 +81,10 @@ check_package_closure() {
         .project.frameworks[$tfm].dependencies as $direct
         | ($direct | has("AbiMiddle") and (has("AbiProducer") | not))
           and (package("AbiMiddle"; $libraries).dependencies | has("AbiProducer"))
-          and all("AbiProducer", "AbiMiddle"; . as $id | package($id; $libraries) | has_dll($id; "ref"))
+          # Check the dependency range NuGet imported from each package,
+          # not just the runtime version selected for this application.
+          and all("AbiProducer", "AbiMiddle"; . as $id | package($id; $libraries)
+              | has_dll($id; "ref") and .dependencies["DotKt.Stdlib"] == $libraries)
           and (package("DotKt.Stdlib"; $stdlib) | has_dll("DotKt.Stdlib"; "lib"))
           and (if $project == "csharp" then
               (($direct | has("DotKt.Stdlib")) == ($preview != ""))

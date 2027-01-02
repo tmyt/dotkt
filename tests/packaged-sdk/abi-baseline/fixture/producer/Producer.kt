@@ -38,6 +38,14 @@ fun replaceTexts(values: NullableTexts, update: (String?) -> String?): NullableT
     return values
 }
 
+class StepSource<T : Step>(val current: T)
+
+companion inline fun <reified R> StepSource.accepts(value: R): Boolean =
+    if (value == null) typeOf<R>() == typeOf<Int?>() else typeOf<R>() == typeOf<String?>()
+
+@Deprecated("Use the general overload", level = DeprecationLevel.HIDDEN)
+fun selectText(value: Step): String = "hidden"
+
 fun selectText(value: Any): String = "public:$value"
 
 // Keep a callable CLR entry without granting Kotlin source access to it.

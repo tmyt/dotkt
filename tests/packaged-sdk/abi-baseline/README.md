@@ -15,6 +15,9 @@ compiler or package cache is used. Without one, the script verifies the
 candidate against its own snapshot.
 Snapshots retain the Kotlin and C# client sources for future mixed restores,
 and the Kotlin dispatch driver source for future replays.
+Check each packed library's Stdlib dependency as imported by NuGet
+separately from the version that won the restore. A library built with
+the current SDK must not pin that SDK's runtime for future consumers.
 
 Compare each new reference image with its implementation by following the
 same FIR operand positions to physical entries in each image. Compare layouts
@@ -110,6 +113,15 @@ and producer. They require the same array back, ordered calls, and visibility
 of the first write during the second callback. The Kotlin client also uses
 a type alias and selects the public overload despite a more specific
 `@PublishedApi internal` overload that the C# client calls directly.
+The Kotlin reader also assigns the result of a star-projected property
+to its declared upper bound and selects the public overload despite a
+more specific one hidden by the argument to `@Deprecated`. This checks
+both the imported bound and the annotation's effect on resolution,
+not their byte encoding.
+Both clients call a static extension on the generic owner. C# infers
+the reified method argument from a nullable value; the receiver's
+type argument cannot stand in for it. Kotlin passes the same string
+under both reference nullabilities, which the CLR alone cannot distinguish.
 Both clients also suspend inside the producer, then resume across both
 library boundaries, using a Kotlin continuation or an incomplete CLR task.
 

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -30,13 +31,15 @@ internal static class PublishedRoles
     // bound's scope and open binder without pinning its incidental FIR spelling.
     sealed record Contract(string Roles, string Invocation = "", MemberPlanFacet[]? Facets = null, TypeNode? Application = null,
         string? Binders = null, Rights MemberRights = Rights.None, ClassSlot Slot = ClassSlot.NotApplicable,
-        bool? AllocatedSignature = null)
+        bool? AllocatedSignature = null, string? FirDefinition = null)
     {
         public bool Matches(Contract other) => Binders == other.Binders && Roles == other.Roles && Invocation == other.Invocation && Application == other.Application
             && (Facets ?? []).SequenceEqual(other.Facets ?? [])
-            && (AllocatedSignature == null || AllocatedSignature == other.AllocatedSignature);
+            && (AllocatedSignature == null || AllocatedSignature == other.AllocatedSignature)
+            && FirDefinition == other.FirDefinition;
 
-        public override string ToString() => (Binders == null ? "" : $"binders={Binders}; ")
+        public override string ToString() => (FirDefinition == null ? "" : $"{FirDefinition}; ")
+            + (Binders == null ? "" : $"binders={Binders}; ")
             + Roles + (Application == null ? "" : $"; application={TypeNode.ToJson(Application)}")
             + (AllocatedSignature == null ? "" : $"; allocated={AllocatedSignature}")
             + (Invocation == "" ? "" :
@@ -81,6 +84,12 @@ internal static class PublishedRoles
             else if (!original.Matches(replacement))
                 differences.Add($"{key}: {original} -> {replacement}");
         }
+        // Only the shared Kotlin source links require equality in both directions.
+        // Extra CLR entries in the implementation do not advertise Kotlin declarations.
+        if (mode == Mode.SameWriter)
+            foreach (var (key, entry) in actual)
+                if (entry.FirDefinition != null && !expected.ContainsKey(key))
+                    differences.Add($"{key}: extra implementation source link ({entry})");
         if (differences.Count != 0)
         {
             Console.Error.WriteLine($"{baseline} -> {candidate}:\n" + string.Join("\n", differences));
@@ -308,35 +317,76 @@ internal static class PublishedRoles
         var result = new Dictionary<string, Contract>(StringComparer.Ordinal);
         // Both images were linked from *one* FIR payload. Compare each
         // source position's selected target, never an ordinal in a PE table.
+        var firSites = new Dictionary<EntityHandle, List<(string Site, string Role)>>();
         if (mode == Mode.SameWriter)
         {
             var site = 0;
+            void Link(EntityHandle handle, string role)
+            {
+                if (!firSites.TryGetValue(handle, out var sites)) firSites.Add(handle, sites = []);
+                sites.Add(($"FIR site {site++}", role));
+            }
             foreach (var part in facts.ReadDeclarations().Parts)
             {
                 var fir = new FirCallableTypes(part.Message);
-                foreach (var token in fir.TypeLinks().Select(link => link.Operand)
-                    .Concat(fir.FieldLinks().Select(link => link.Operand))
-                    .Concat(fir.Links().Select(link => link.Operand)))
-                    result.Add($"FIR site {site++}", new(Definition(MetadataTokens.EntityHandle(token))));
+                foreach (var (token, _) in fir.TypeLinks())
+                {
+                    var owner = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);
+                    Link(owner, "type");
+                    if (!facts.RichEnums.TryGetValue(owner, out var rich)) continue;
+                    Link(rich.NameField, "enum name");
+                    Link(rich.OrdinalField, "enum ordinal");
+                    Link(rich.ValuesMethod, "enum values");
+                    Link(rich.ValueOfMethod, "enum valueOf");
+                    foreach (var entry in rich.Entries) Link(entry.Field, $"enum entry {entry.Name}");
+                }
+                // Native classes are replaced during import, not Kotlin type links.
+                foreach (var item in part.Message.Class.SelectMany(c => c.CompilerPluginData))
+                    if (part.Message.Strings.String[item.PluginId] == "dotkt.nativeType")
+                    {
+                        var target = MetadataTokens.EntityHandle(BinaryPrimitives.ReadInt32LittleEndian(item.Data.Span));
+                        if (!target.IsNil) Link(target, "native type");
+                    }
+                foreach (var field in fir.FieldLinks()) Link(MetadataTokens.EntityHandle(field.Operand), "field");
+                foreach (var call in fir.Links())
+                    Link(MetadataTokens.EntityHandle(call.Operand), call.Types.AccessorKind ?? "callable");
             }
         }
+
+        void Record(EntityHandle handle, string key, Contract contract, bool published)
+        {
+            if (published) result.Add(key, contract);
+            if (!firSites.Remove(handle, out var sites)) return;
+            // Kotlin visibility is carried by FIR, not by the target's CLR flags.
+            // Compare the target's roles even when it has no public CLR entry.
+            var definition = Definition(handle);
+            foreach (var (site, role) in sites)
+                result.Add(site, contract with { FirDefinition = $"{role} {definition}", MemberRights = Rights.None });
+        }
+
         foreach (var owner in md.TypeDefinitions)
         {
-            if (!Visible(owner)) continue;
+            var visible = Visible(owner);
+            if (!visible && mode != Mode.SameWriter) continue;
             var definition = md.GetTypeDefinition(owner);
-            var (_, name) = Signatures.NominalLeaf(md, owner);
-            var ownerKey = Leaf(md, owner);
             var isInterface = (definition.Attributes & TypeAttributes.Interface) != 0;
             var isSealed = (definition.Attributes & TypeAttributes.Sealed) != 0;
             if (mode != Mode.InvocationPlans)
             {
-                var type = facts.TypeFacts(owner);
-                result.Add($"[{ownerKey}] {name}", new(
-                    $"type={type?.Role}, captured={type?.InnerCaptured}, binders={Frame(type?.Hierarchy?.NullableFrame, definition.GetGenericParameters().Count)}" +
-                    ManagedReference(type?.ManagedReference),
-                    Application: independent ? Bound(type?.Representation) : null));
-                foreach (var field in definition.GetFields().Where(PublishedField))
+                var (_, name) = Signatures.NominalLeaf(md, owner);
+                if (visible || firSites.ContainsKey(owner))
                 {
+                    var type = facts.TypeFacts(owner);
+                    Record(owner, $"[{Leaf(md, owner)}] {name}", new(
+                        $"type={type?.Role}, captured={type?.InnerCaptured}, binders={Frame(type?.Hierarchy?.NullableFrame, definition.GetGenericParameters().Count)}" +
+                        ManagedReference(type?.ManagedReference),
+                        Application: independent ? Bound(type?.Representation) : null), visible);
+                }
+                foreach (var field in definition.GetFields())
+                {
+                    var published = PublishedField(field);
+                    var linked = firSites.ContainsKey(field);
+                    if (!published && !linked) continue;
                     var row = md.GetFieldDefinition(field);
                     var attributes = row.Attributes;
                     // Literal values have no storage. Init-only fields retain
@@ -348,14 +398,16 @@ internal static class PublishedRoles
                         rights |= Rights.AddressableField;
                         if ((attributes & FieldAttributes.InitOnly) == 0) rights |= Rights.WritableField;
                     }
-                    result.Add($"[{Definition(field)}] {name}.{md.GetString(row.Name)}",
-                        new(independent ? Callback(facts.Slot(field)) : "", MemberRights: rights));
+                    Record(field, $"[{Definition(field)}] {name}.{md.GetString(row.Name)}",
+                        new(independent || linked ? Callback(facts.Slot(field)) : "", MemberRights: rights), published);
                 }
             }
             foreach (var handle in definition.GetMethods())
             {
                 var row = md.GetMethodDefinition(handle);
-                if (!PublishedMethod(handle)) continue;
+                var published = PublishedMethod(handle);
+                var linked = firSites.ContainsKey(handle);
+                if (!published && !linked) continue;
                 var member = facts.Member(handle);
                 if (mode == Mode.InvocationPlans && member?.InvocationPlan == null) continue;
                 var identity = facts.DeclarationIdentity(handle);
@@ -372,7 +424,7 @@ internal static class PublishedRoles
                     $"reified={Indices(identity?.Reified)}; witnesses={Indices(identity?.NullableWitness)}; " +
                     $"reflected={Indices(identity?.ReflectedWitness)}; link={Association(member?.Link, handle)}; " +
                     $"inner map={InnerFactory(member?.InnerFactory, handle)}";
-                if (independent)
+                if (independent || linked)
                 {
                     var callbacks = Enumerable.Range(0, method.OperandCount + 1)
                         .Select(i => (i, role: Callback(facts.FixtureSlot(md, handle, i))))
@@ -406,13 +458,16 @@ internal static class PublishedRoles
                         slot = isVirtual && (attributes & MethodAttributes.NewSlot) == 0 ? ClassSlot.Reuse : ClassSlot.Independent;
                 }
                 var extensible = (rights & (Rights.ClassOverride | Rights.InterfaceImplementation)) != 0;
-                var extension = independent ? member?.CompanionExtension : null;
+                var extension = independent || linked ? member?.CompanionExtension : null;
                 if (extension != null) roles += $"; extension={extension.Kind}";
-                result.Add(Method(handle), Invocation(roles, handle, method.MethodArity, member?.InvocationPlan, Bound(extension?.Receiver))
+                Record(handle, Method(handle), Invocation(roles, handle, method.MethodArity, member?.InvocationPlan, Bound(extension?.Receiver))
                     with { Binders = binders, MemberRights = rights, Slot = slot,
-                        AllocatedSignature = independent && extensible ? identity?.SignatureAllocated == true : null });
+                        AllocatedSignature = extensible ? identity?.SignatureAllocated == true : null }, published);
             }
         }
+        if (firSites.Count != 0)
+            throw new InvalidOperationException($"{path}: unbound Kotlin declaration links at " +
+                string.Join(", ", firSites.Values.SelectMany(sites => sites).Select(link => link.Site)));
         return result;
 
         static string Indices(int[]? values) => string.Join(",", values ?? []);
