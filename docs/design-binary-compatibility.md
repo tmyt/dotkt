@@ -526,6 +526,21 @@ The Kotlin path must not cast it to `string[]`; an actual `string[]` CLR
 parameter must not receive it. Do not retry dispatch after a failed cast or
 an exception from user code.
 
+In particular, `Array<T>` and `Array<Array<T>>` over an unqualified
+method binder are distinct invariant input shapes. Publish the same
+`T[]` and `T[][]` slots to a caller and to an implementer. The compiler
+entry may have a distinct storage argument; it must not erase the CLR
+overload distinction. A Kotlin call can pass its storage through
+unmodified, including through a local function. At the selected typed
+CLR override, the parameter's vector depth and the actual CLR vector
+supply the component when the ordinary binder does not fit exactly.
+Neither overload choice nor Kotlin's own frame depends on the runtime
+array. Reference covariance must not turn a string component into
+`object` when opening a star. In particular,
+an `int[]` is not an `object[]`, and replacing it by a copy would lose
+writes. A projected formal or a qualified leaf such as `T & Any` does
+not establish the same invariant relationship.
+
 Preserve the physical relationships, not a recipe for their names. A
 published Kotlin virtual declaration links to its typed CLR slot and, when
 a separate exact body is required, to that body. Carry each explicit
