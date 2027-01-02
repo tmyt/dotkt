@@ -24,6 +24,7 @@ static partial class DeclarationIdentityBinding
     {
         readonly List<NameAllocationRow> rows;
         readonly ReferenceMetadataIndex refs;
+        readonly PublishedCallableShapes overloads;
         readonly Dictionary<string, ReferencedDeclarationSlot> referenced = new(StringComparer.Ordinal);
         internal IReadOnlyDictionary<string, string> PreferredNames { get; }
         readonly HashSet<string> authored = new(StringComparer.Ordinal);
@@ -42,9 +43,11 @@ static partial class DeclarationIdentityBinding
             (method.RoundtripCallableVisibility.OrDefault() ?? method.Vis.OrDefault()) == "private"
             || privateSources.Contains(Source(method));
 
-        internal PhysicalNamePlan(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
+        internal PhysicalNamePlan(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
+            PublishedCallableShapes overloads = null)
         {
             this.refs = refs;
+            this.overloads = overloads;
             rows = CollectNames(roots);
             foreach (var row in rows)
             {
@@ -78,7 +81,7 @@ static partial class DeclarationIdentityBinding
             AllocatePhysicalNamesCore(rows.Select(row => row with { Private = Private(row.Method), Sig = PhysicalSignature(row.MethodArity,
                 row.Method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()),
                 row.Method.Ret.OrDefault(), refs) }).ToArray(), PreferredNames, ReferencedSlot,
-                out semanticCarrierIds, displacedNames, surfaces);
+                overloads, out semanticCarrierIds, displacedNames, surfaces);
     }
 
     static List<NameAllocationRow> CollectNames(IReadOnlyList<BirFileDeclaration> physicalProjectionRoots)
@@ -238,7 +241,7 @@ static partial class DeclarationIdentityBinding
 
     static IReadOnlyDictionary<string, string> AllocatePhysicalNamesCore(
         IReadOnlyList<NameAllocationRow> allDeclarations, IReadOnlyDictionary<string, string> preferredNames,
-        Func<string, ReferencedDeclarationSlot> referencedSlot, out IReadOnlySet<string> semanticCarrierIds,
+        Func<string, ReferencedDeclarationSlot> referencedSlot, PublishedCallableShapes overloads, out IReadOnlySet<string> semanticCarrierIds,
         IDictionary<string, string> displacedNames, ClrGenericScalarFacades surfaces)
     {
         var declarations = allDeclarations.Where(declaration => declaration.Id != null).ToArray();
@@ -336,12 +339,24 @@ static partial class DeclarationIdentityBinding
                 roles.Add(ProjectedCallableEntries.ProjectedName(NameOf(row)));
                 if (row.Method.SourceCallableVirtual) roles.Add(ProjectedCallableEntries.MaterialCoreName(NameOf(row)));
             }
-            void Move(NameAllocationRow move)
+            string DisplacementStem(NameAllocationRow move)
             {
                 var source = SourceOf(move);
-                var stem = source.Accessor != null
+                // Physical selection still uses the exact declaration ID. A
+                // published displacement names the former callable contract,
+                // so the implementation selected by a version forwarder
+                // cannot affect it.
+                string Suffix() => !move.Private && !source.Method.Generated.OrDefault() &&
+                    overloads?.FindMethod(source.Method) is { } published
+                    ? published.Suffix("displaced", source.Owner)
+                    : StableSuffix(AllocationIdentity(move.Id));
+                return source.Accessor != null
                     ? "prop_" + source.Accessor + "<" + source.Property + ">"
-                    : "fun<" + move.Name + ">" + StableSuffix(AllocationIdentity(move.Id));
+                    : "fun<" + move.Name + ">" + Suffix();
+            }
+            void Move(NameAllocationRow move)
+            {
+                var stem = DisplacementStem(move);
                 var name = stem;
                 for (var n = 1; !occupied.Add((name, move.Sig)); n++) name = stem + "$" + n;
                 Displace(move.Id, name);
@@ -363,6 +378,21 @@ static partial class DeclarationIdentityBinding
                     .ThenByDescending(Priority)
                     .ThenBy(d => d.Accessor != null)
                     .ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
+                if (members.Any(d => d.Method.VersionOverload.HasValue))
+                {
+                    // A fixed reservation gives movable declarations their
+                    // independent displaced linkage. Otherwise neither former
+                    // claimant can cede the plain slot based on a target ID.
+                    var reserved = Priority(ordered[0]) == 2;
+                    foreach (var claims in members.Where(d => d.Id != null && !d.Private && !d.Method.Generated.OrDefault()
+                                 && !d.Method.FakeOverride.OrDefault())
+                                 .GroupBy(d => (d.IsStatic, Name: reserved && Priority(d) != 2 ? DisplacementStem(d) : group.Key.Name)))
+                    {
+                        if (!claims.Any(d => d.Method.VersionOverload.HasValue) || !claims.DistinctBy(d => d.Id).Skip(1).Any()) continue;
+                        throw new InvalidOperationException($"bir2cir: overlapping historical CLR entry '{owner}.{claims.Key.Name}' " +
+                            $"({group.Key.Sig}); a version forwarder and another published declaration claim the same slot");
+                    }
+                }
                 foreach (var move in ordered.Skip(1))
                 {
                     if (Priority(move) == 2) continue;

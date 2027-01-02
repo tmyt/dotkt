@@ -360,7 +360,8 @@ internal static class PublishedRoles
                 if (mode == Mode.InvocationPlans && member?.InvocationPlan == null) continue;
                 var identity = facts.DeclarationIdentity(handle);
                 var method = facts.PhysicalMemberFrame(handle);
-                var binders = identity == null ? null : Frame(identity.NullableFrame, method.MethodArity);
+                var binders = independent && method.MethodArity == 0 ? ""
+                    : identity == null ? null : Frame(identity.NullableFrame, method.MethodArity);
                 var slots = new DeclarationSlotRole[method.OperandCount];
                 foreach (var parameter in row.GetParameters())
                 {

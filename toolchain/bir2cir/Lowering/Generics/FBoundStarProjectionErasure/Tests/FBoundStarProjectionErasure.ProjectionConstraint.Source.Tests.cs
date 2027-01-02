@@ -66,6 +66,7 @@ static partial class FBoundStarProjectionErasure
         var intersection = Generic("Intersection");
         intersection.TypeParams.Value[0].Constraints = new TypeNode[] { rootBound, ifaceBound };
         var methodBounds = new BirFunctionDeclaration { Name = "choose", DeclarationId = "choose", Static = true,
+            Ret = new TypeNode.Fqn("kotlin.Unit"),
             TypeParams = new[] { rootBound, new TypeNode.Fqn("Both") }.Select(b =>
                 new BirTypeParameter { Constraints = new TypeNode[] { b } }).ToArray() };
         leaf.Methods = new[] { methodBounds };
