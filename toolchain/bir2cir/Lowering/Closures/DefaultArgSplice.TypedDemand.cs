@@ -45,7 +45,7 @@ static partial class DefaultArgSplice
         void ExpandInline(BirCallInline call)
         {
             if (!call.Args.HasValue || call.Args.Value.All(argument => argument != null)) return;
-            var payload = declarations.Resolve(call, refs);
+            var (payload, _, ownerArguments) = declarations.ResolveDefaults(call, refs);
             var extension = payload.Recv.OrDefault() == "extensionParam";
             var arguments = call.Args.Value;
             var bound = new List<IBirExpression>();
@@ -61,7 +61,7 @@ static partial class DefaultArgSplice
                         : throw new InvalidOperationException("bir2cir: omitted inline argument has no default carrier");
                     expression = (IBirExpression)TypedExecutableFrames.Prebind((BirGraphValue)expression);
                     expression = (IBirExpression)TypedExecutableFrames.Substitute((BirGraphValue)expression, call.TypeArgs.OrEmpty(),
-                        payload.TypeParams.OrEmpty().Length, call.Recvs.OrDefault()?.DispatchTypeArgs.OrDefault());
+                        payload.TypeParams.OrEmpty().Length, ownerArguments);
                     arguments[index] = SubstituteTokens(expression, call.Recvs.OrDefault()?.Dispatch.OrDefault(),
                         extension ? bound[0] : null, null, bound);
                 }

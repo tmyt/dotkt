@@ -1488,7 +1488,7 @@ sealed class Pipeline
         // producer-reported occurrences, not on a second source inventory.
         for (var index = 0; index < captured.Length; index++)
             NullableGenericOverloadCollision.Check(captured[index], OutputNameFor(inputsWithSources[index].Path));
-        var names = new DeclarationIdentityBinding.PhysicalNamePlan(declarationCollisionSources, refs);
+        var names = new DeclarationIdentityBinding.PhysicalNamePlan(declarationCollisionSources, refs, signatures.Overloads);
         var declarationSignatures = DeclarationSignatureIdentity.Plan(declarationCollisionSources, refs, names);
         DeclarationSignatureIdentity.ApplyAll(declarationCollisionSources, declarationSignatures, (_, _) => { }, refs);
         DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes, refs,

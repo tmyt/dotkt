@@ -41,7 +41,7 @@ static partial class DefaultArgSplice
                 if (node is BirCallInline call && call.Args.HasValue && call.Args.Value.Any(argument => argument == null)
                     && !call.PreparedDefaults.HasValue)
                 {
-                    var payload = declarations.Resolve(call, refs, out var sameModule, "inline default preparation");
+                    var (payload, sameModule, ownerArguments) = declarations.ResolveDefaults(call, refs, "inline default preparation");
                     var parameters = payload.Params.Value;
                     var extension = payload.Recv.OrDefault() == "extensionParam";
                     var prepared = new IBirExpression[call.Args.Value.Length];
@@ -62,7 +62,7 @@ static partial class DefaultArgSplice
                         expression = (IBirExpression)Rehome((BirGraphValue)expression, call.SemanticOwner.OrDefault() ?? owner, instances.Allocate());
                         expression = (IBirExpression)TypedExecutableFrames.Prebind((BirGraphValue)expression);
                         expression = (IBirExpression)TypedExecutableFrames.Substitute((BirGraphValue)expression, call.TypeArgs.OrEmpty(),
-                            payload.TypeParams.OrEmpty().Length, call.Recvs.OrDefault()?.DispatchTypeArgs.OrDefault());
+                            payload.TypeParams.OrEmpty().Length, ownerArguments);
                         if (prepareSource != null) expression = (IBirExpression)prepareSource(file, (BirGraphValue)expression);
                         prepared[index] = expression;
                         var at = index;

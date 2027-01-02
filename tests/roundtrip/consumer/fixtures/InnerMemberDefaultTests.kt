@@ -52,4 +52,13 @@ class InnerMemberDefaultTests {
         check(GenericMemberDefaultOuter("inline").Middle(1).Leaf().inlineValue() == "inline")
         check(GenericMemberDefaultOuter(43).Middle("middle").Leaf().inlineValue() == 43)
     }
+
+    @TestAttribute fun inlineDefaultClosesInTheSelectedDeclaringOwnerOrder() {
+        fun physical(value: Any) = (value as System.Object).GetType()
+        val inner = GenericMemberDefaultOuter("outer").Middle(1).Leaf()
+        val explicit = System.Collections.Generic.Queue<String>()
+        val omitted = inner.withQueue { it }
+        check(physical(omitted) == physical(explicit))
+        check(inner.withQueue(explicit) { it } === explicit)
+    }
 }

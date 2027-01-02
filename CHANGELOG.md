@@ -5,6 +5,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking:** Ordinary instance methods on generic Kotlin classes can now expose
+  closed callbacks as typed .NET delegates, including task-returning
+  delegates for suspending callbacks, when the callback does not
+  depend on the class type parameters. Recompile callers of the old
+  erased signatures against the new library.
+
 - C# can infer the method type arguments of supported static Kotlin
   extensions on generic receivers. Recompile explicit calls with the
   extension block and method arguments only, without storage parameters.
