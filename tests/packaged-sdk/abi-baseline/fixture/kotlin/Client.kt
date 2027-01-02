@@ -54,6 +54,12 @@ fun main(args: Array<String>) {
     }
     check(updated === shared && calls == 2 && shared[0] == null && shared[1] == "second")
     println("shared=${shared[0]}/${shared[1]}")
+    // The star reads its declared bound. The selected overload must
+    // exclude the more specific HIDDEN entry in either producer image.
+    val source: StepSource<*> = StepSource(Step(7))
+    val current: Step = source.current
+    check(selectText(current) == "public:$current")
+    check(StepSource.accepts<Int?>(null))
     println("visibility=${selectText("text")}")
 
     var pending: Continuation<Int>? = null

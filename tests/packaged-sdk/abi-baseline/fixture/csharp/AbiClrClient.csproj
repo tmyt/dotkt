@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Receiver-qualified static extension calls, also when targeting net8.0. -->
+    <LangVersion>14.0</LangVersion>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AbiMiddle" Version="$(PackageVersion)" />
     <PackageReference Include="DotKt.Stdlib" Version="[$(AbiMixedPreviewStdlibVersion)]"

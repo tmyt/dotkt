@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Inheriting from a Kotlin class mapped to a sealed CLR type now fails
+  at compile time (`DOTKTBASE001`) instead of at type load. For example,
+  `IndexOutOfBoundsException` still maps to `System.IndexOutOfRangeException`
+  for construction, type checks and catches, but cannot be subclassed.
+
 - **Breaking:** Ordinary instance methods on generic Kotlin classes can now expose
   closed callbacks as typed .NET delegates, including task-returning
   delegates for suspending callbacks, when the callback does not
@@ -66,8 +71,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - A Kotlin generic class keeps its declared CLR arity when a method starts
   using collections or allocating arrays privately. Projected arguments
   retain their range of values across inherited calls and closures.
-  C# callers and implementers of generic methods over open arrays use
-  the declared method arity and `System.Array`, not component witnesses.
+
+- **Breaking:** rebuild callers and implementations of generic methods
+  with plain invariant array inputs. C# can now call and override
+  `T[]` and `T[][]` overloads separately, using the declared method
+  arity. Inputs that require a projected representation and results
+  can still use `System.Array`.
 
 - **Breaking:** rebuild Kotlin consumers of generated star-projection
   methods and inner-class factories. Their linkage no longer includes
