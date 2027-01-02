@@ -662,8 +662,10 @@ The generated KLIB is a build intermediate. Regenerate it with the consuming
 SDK from the original DLL, not from the producer's source or KLIB cache.
 The DLL's **embedded** Kotlin metadata is part of its
 [published profile](design-binary-compatibility.md#2-freeze-the-publication-format-not-the-compiler).
-A frontend update must still import every supported profile, even if the
-frontend now requires a different KLIB dialect.
+A frontend update must still import both the current and previous stable
+profiles as Kotlin, even if the frontend now requires a different KLIB
+dialect. For retired profiles, the [Kotlin import window](design-binary-compatibility.md#kotlin-import-window)
+requires a warning and ordinary CLR projection without reading Kotlin payloads.
 
 Native signature projection has the following boundaries:
 

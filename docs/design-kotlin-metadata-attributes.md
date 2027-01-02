@@ -326,7 +326,10 @@ The separate BCL `[assembly: AssemblyMetadata("DotKt.Abi", "1")]` descriptor sel
 assembly's ABI profile. Both the reference and implementation images carry exactly one
 descriptor. Once provenance is established, the compiler readers require a supported
 profile before inspecting DotKt payloads; the descriptor alone does not make an
-unmarked CLR assembly a Kotlin producer.
+unmarked CLR assembly a Kotlin producer. The
+[Kotlin import window](design-binary-compatibility.md#kotlin-import-window)
+determines when to warn and when to use CLR metadata alone. Retired profiles
+do not require a decoder for these attributes.
 
 `bir2cir` emits only compiler attribute definitions reached by its final physical declarations, including
 assembly attributes, type-token operands and dependencies of retained attribute definitions. A file without

@@ -5,6 +5,22 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.10.0 (2027-01-02)
+
+DotKt 0.10.0 establishes the first stable binary ABI.
+
+- **Breaking upgrade from 0.9.x and 0.10.0 previews:** rebuild and repack
+  Kotlin libraries and rebuild their Kotlin and .NET callers. See the
+  0.10.0-rc1 entries below for the public signature and tooling changes.
+- Pin `DotKt.Sdk` and, where used, `DotKt.Sdk.Mpp` to `0.10.0` (Kotlin 2.5.0).
+  Library packages can depend on `DotKt.Stdlib` **at least** `0.10.0`.
+  Compatible SDK updates no longer require a coordinated package release.
+- The [ABI support window](docs/user/libraries.md#binary-compatibility)
+  counts ABI generations, not SDK releases. V1 is the first generation.
+  When the ABI advances, the preceding generation retains full Kotlin
+  support with a warning. Earlier stable generations fall back to ordinary
+  CLR import with a warning.
+
 ## 0.10.0-rc1 (2027-01-02)
 
 This release candidate uses Kotlin 2.5.0. Use `Sdk="DotKt.Sdk/0.10.0-rc1"`

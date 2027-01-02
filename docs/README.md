@@ -30,9 +30,10 @@ Start with the user guides for building applications, or the canonical reference
 
 ## Binary compatibility
 
-See the [library upgrade rules](user/libraries.md#binary-compatibility) and
-[release criteria](design-binary-compatibility.md). The first baseline is
-0.10.0 stable; earlier artifacts, including its previews, have no guarantee.
+DotKt 0.10.0 stable establishes ABI V1. See the
+[library upgrade rules](user/libraries.md#binary-compatibility) for importing
+older DLLs and the [release criteria](design-binary-compatibility.md) for
+preserving compiled clients and implementations.
 
 ## Current design records
 

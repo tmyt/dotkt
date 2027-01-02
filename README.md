@@ -20,11 +20,12 @@ suspend fun main() {
 Here, `ReadAllLinesAsync` is a .NET method, `await()` suspends the Kotlin coroutine
 until the task completes, and `count` comes from the Kotlin standard library.
 
-> [!WARNING]
-> DotKt is experimental. Rebuild libraries and their consumers together when
-> upgrading from 0.9.x or a 0.10.0 preview. The first planned
-> [binary compatibility baseline](docs/user/libraries.md#binary-compatibility)
-> is 0.10.0 **stable**. See the [changelog](CHANGELOG.md) for public API changes.
+**DotKt 0.10.0 is the first stable ABI release.** Applications can upgrade
+to a compatible newer SDK without rebuilding older libraries within the
+[ABI support window](docs/user/libraries.md#binary-compatibility).
+If you are upgrading from 0.9.x or a 0.10.0 preview, rebuild your Kotlin
+libraries and their callers together once. See the [changelog](CHANGELOG.md)
+for breaking changes.
 
 ## Quick start
 
@@ -33,7 +34,7 @@ Then use the DotKt templates from NuGet.org to create and run a Kotlin
 console app on .NET 10:
 
 ```sh
-dotnet new install DotKt.Templates@0.9.45
+dotnet new install DotKt.Templates@0.10.0
 dotnet new dotkt-cli --use-bundled-jre -o Hello
 cd Hello
 dotnet run
@@ -49,7 +50,7 @@ custom NuGet sources or package source mappings.
 Replace `Hello/Program.kt` with the Kotlin code above and run `dotnet run`
 from `Hello` again. It reads its own source and prints `6 non-blank lines`.
 The generated `.csproj` uses the Kotlin SDK (for example,
-`<Project Sdk="DotKt.Sdk/0.9.45">`), so there is no C# source to maintain.
+`<Project Sdk="DotKt.Sdk/0.10.0">`), so there is no C# source to maintain.
 
 ## Using DotKt
 
