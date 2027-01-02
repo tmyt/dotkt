@@ -245,6 +245,9 @@ Before reporting completion, confirm all of the following:
 - The requested version in `packaging/DotKt.Versions.props` is merged, with
   valid final-gate/review/CI evidence. Reconcile the tested and merged trees;
   do not tag an untested integration result.
+- For a release candidate, run the [real DotKtX graph gate](../tests/packaged-sdk/abi-baseline/README.md#real-library-graph)
+  before tagging. Reuse that evidence for the same tested inputs; this is
+  not a per-upload check.
 - An annotated matching `vVERSION` tag points to that release commit and has
   been pushed. A version bump or local package build is not publication.
 - The tag's release workflow succeeded. The publish job sends the packages in

@@ -73,9 +73,11 @@ def select(directory, ids, candidate, previous=False, sdk=False):
 
 
 def archive_consumer(checkout, src, project_dir, oracle_dir):
-    commit = subprocess.check_output(["git", "-C", checkout, "rev-parse", "HEAD"], text=True).strip()
+    git_env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
+    commit = subprocess.check_output(["git", "-C", checkout, "rev-parse", "HEAD"], env=git_env, text=True).strip()
     paths = {f"tests/{project_dir}", f"tests/{oracle_dir}"}
-    data = subprocess.check_output(["git", "-C", checkout, "archive", commit, "Directory.Build.props", *sorted(paths)])
+    data = subprocess.check_output(["git", "-C", checkout, "archive", commit, "Directory.Build.props", *sorted(paths)],
+                                   env=git_env)
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         archive.extractall(src, (f for f in archive if Path(f.name).name.lower() != "nuget.config"), filter="data")
     print(f"{checkout.name} consumer at {commit}", flush=True)
@@ -115,7 +117,8 @@ def check_assets(artifacts, project, ids, plugin, packages, cache, feed, config,
                     plugins.add(f"-Xplugin={path}")
                 need(plugins, f"No packaged plugin JAR: {key}")
     rsp = obj / "Release" / tfm / "dotkt-plugins.rsp"
-    actual = {line.strip('"') for line in rsp.read_text().splitlines() if line.strip('"').startswith("-Xplugin=")} if rsp.exists() else set()
+    actual = {json.loads(line) for line in rsp.read_text(encoding="utf-8").splitlines()
+              if line.startswith('"-Xplugin=')} if rsp.exists() else set()
     need(actual == plugins, f"Wrong compiler plugins in {rsp}: {actual}; expected {plugins}")
     return bin_dir
 
@@ -140,7 +143,8 @@ def main():
     config.write_text(f'<configuration><packageSources><clear/><add key="local" value={quoteattr(str(feed))}/>'
                       '</packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>\n')
     (work / "global.json").write_text(json.dumps({"msbuild-sdks": dict.fromkeys(SDK[:2], version)}))
-    env = dict(os.environ, RestoreSources=str(feed), RestoreConfigFile=str(config), NuGetAudit="false",
+    # Keep the committed compiler options, but do not inherit options outside the checked plugin response file.
+    env = dict(((key, value) for key, value in os.environ.items() if key.lower() != "dotktkotcoptions"),
                DOTNET_CLI_HOME=str(work / "dotnet"), NUGET_PACKAGES=str(cache), TMPDIR=str(work / "tmp"),
                DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true",
                DOTNET_ROLL_FORWARD="LatestPatch")
@@ -163,7 +167,11 @@ def main():
                 tree.write(project_path)
         assembly = tree.findtext(".//AssemblyName", project)
         subprocess.run(["dotnet", "build", project_path, "-c", "Release", "-m:1", "--disable-build-servers",
-                        "-p:UseAppHost=false", "-p:WarningsAsErrors=NU1608", "-p:ImportDirectoryBuildTargets=false"],
+                        "-p:UseAppHost=false", "-p:ImportDirectoryBuildTargets=false",
+                        f"-p:RestoreSources={feed}", f"-p:RestoreConfigFile={config}",
+                        "-p:RestoreAdditionalProjectSources=", "-p:RestoreFallbackFolders=",
+                        "-p:RestoreAdditionalProjectFallbackFolders=", "-p:NuGetAudit=false",
+                        "-p:WarningsAsErrors=NU1603%3BNU1605%3BNU1608"],
                        check=True, cwd=src, env=env)
         expected = src / "tests" / oracle / "expected.txt"
         for tfm in TARGETS:

@@ -65,6 +65,8 @@ actuals under `clr/`, not in the mirrored trees. Run
   before and after the update.
 - **Final gate:** Run the focused checks with fresh artifacts, then follow
   the [repository workflow](agent-workflow.md) for the full gate, including
-  runtime, schema, ILVerify, and packaged-SDK coverage. Update tests that
+  runtime, schema, ILVerify, and packaged-SDK coverage. Run the
+  [real DotKtX graph gate](../tests/packaged-sdk/abi-baseline/README.md#real-library-graph)
+  against the candidate pack. Update tests that
   use source the new upstream frontend legitimately rejects; do not weaken
   checks or add compiler exceptions to preserve invalid examples.

@@ -200,6 +200,10 @@ python3 -I tests/packaged-sdk/abi-workload.py SDK_FEED SDK_VERSION PACKAGES CHEC
 After the first stable release, use `--previous` with an earlier supported
 stable set and its corresponding client sources. Do not substitute 0.9.x
 or preview packages for such a set. Keep the candidate SDK unchanged.
+The consumer plugins must work as delivered by the staged historical graph.
+If the candidate frontend cannot load a plugin because its protocol changed,
+resolve that with the downstream project before proceeding; do not replace
+or bypass the plugin in this gate.
 The clients are rebuilt to test the current reader, package selection and
 consumer plugins, then run on both runtimes. This is complementary to,
 not a replacement for, the unchanged binaries in the small frozen graph.
