@@ -81,7 +81,49 @@ sealed partial class NullableWitnessDemand
             || value.TypeArgs.Value[0] != new TypeNode.Tv("method", 1))
             throw new InvalidOperationException("Owning default demand detached the lifted declaration/use or its caller frame");
         TypedPlannedDefaultDemandSelfTest(carrier, function, boolean);
-        Console.WriteLine("[owning default witness demand] self-test OK (omitted/explicit, nested fixed point, lifted identity, caller frame, independent views)");
+        TypedInnerInlineDefaultOrderSelfTest(refs);
+        Console.WriteLine("[owning default witness demand] self-test OK (omitted/explicit, nested fixed point, lifted identity, caller and owner frames, independent views)");
+    }
+
+    static void TypedInnerInlineDefaultOrderSelfTest(ReferenceMetadataIndex refs)
+    {
+        const string outer = "OwnerOrder.Outer", inner = outer + ".Inner";
+        var any = new TypeNode.Fqn("kotlin.Any");
+        var enclosingArgument = new TypeNode.Tv("method", 0);
+        var ownArgument = new TypeNode.Tv("method", 1);
+        var application = new TypeNode.Fqn(inner, [ownArgument, enclosingArgument]);
+        BirTypeParameter[] Parameters() => [new() { Name = "A" }, new() { Name = "B" }];
+        var value = new BirParameter { Name = "value", Type = any, Default = new BirCast {
+            Type = new TypeNode.Tv("type", 0), E = new BirConstant { Type = any, Value = new BirLiteral.NullLiteral() },
+        } };
+        var receiver = new BirParameter { Name = "receiver", Type = application };
+        var call = new BirCallInline {
+            Owner = new TypeNode.Fqn(inner), Callee = inner + ".select", DeclarationId = "inner-select",
+            Pc = 1, Ga = 0, Args = new IBirExpression[] { null }, RetType = any, Recvs = new BirInlineReceivers {
+                Dispatch = new BirLocal { Binding = receiver.Binding, Sty = application }, DispatchTypeArgs = application.Args,
+            },
+        };
+        var file = new BirFileDeclaration { FileClass = "OwnerOrder", Methods = new[] { new BirFunctionDeclaration {
+            Name = "call", DeclarationId = "owner-order-call", Static = true, TypeParams = Parameters(), Params = new[] { receiver },
+            Ret = any, Body = new IBirStatement[] { new BirReturn { Value = call } },
+        } }, Types = new IBirTypeDeclaration[] {
+            new BirClassDefinition { Name = outer, Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "A" } } },
+            new BirClassDefinition { Name = inner, Kind = "class", Mods = new BirModifiers { Inner = true }, SemanticOwner = outer,
+                TypeParams = Parameters(), OuterTypeParamCount = 1, Methods = new[] { new BirFunctionDeclaration {
+                    Name = "select", DeclarationId = "inner-select", Mods = new BirModifiers { Inline = true },
+                    Params = new[] { value }, Ret = any, Body = new IBirStatement[] { new BirReturn {
+                        Value = new BirLocal { Binding = value.Binding, Sty = any },
+                    } },
+                } },
+            },
+        } };
+        var view = DefaultArgSplice.CreateDemandView(file, refs, new TypedInlineBirIndex([file]), new());
+        var viewed = (BirCallInline)((BirReturn)view.Methods.Value.Single().Body.Value.Single()).Value.Value;
+        if (viewed.Args.Value[0] is not BirCast demand || demand.Type.Value != enclosingArgument || call.Args.Value[0] != null)
+            throw new InvalidOperationException("Inline default demand did not close the selected enclosing binder");
+        DefaultArgSplice.PrepareInlineDefaults([file], refs)();
+        if (call.PreparedDefaults.Value[0] is not BirCast prepared || prepared.Type.Value != enclosingArgument || call.Args.Value[0] != null)
+            throw new InvalidOperationException("Inline default preparation did not close the selected enclosing binder");
     }
 
     static void TypedPlannedDefaultDemandSelfTest(BirDefaultCarrier innerCarrier, TypeNode function, TypeNode boolean)

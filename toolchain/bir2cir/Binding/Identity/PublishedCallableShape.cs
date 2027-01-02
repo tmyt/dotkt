@@ -9,7 +9,6 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
     IReadOnlyList<PublishedCallableShape.Input> Parameters, TypeNode Result, int ResultContexts, bool Suspend,
     PublishedCallableShape.CallableKind Kind, string ExplicitName)
 {
-    internal PublishedCallableShape VersionTarget { get; init; }
     static readonly Comparer<byte[]> BoundOrder = Comparer<byte[]>.Create(
         static (left, right) => left.AsSpan().SequenceCompareTo(right));
 
@@ -56,10 +55,11 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
         _ => Name,
     };
 
-    // Accessor roles, versioned forwarders and bounds-only overloads can
-    // share a nominally lossless CLR name/signature. Reserve their linkage
-    // even in the absence of a competing overload.
-    internal bool NeedsOwnSlot => Kind is CallableKind.Getter or CallableKind.Setter || VersionTarget != null || Binders.Any(binder =>
+    // The carrier signature does not distinguish ordinary operands from
+    // extension receivers or context parameters. Reserve their source roles
+    // at first publication, like accessors and bounds-only overloads.
+    internal bool NeedsOwnSlot => Kind is CallableKind.Getter or CallableKind.Setter || Parameters.Any(parameter => parameter.Role != 0)
+        || Binders.Any(binder =>
         binder.Constraints.OrEmpty().Length != 0 || binder.SpecialConstraints.OrEmpty().Length != 0
         || binder.ErasedInnerConstraints.OrEmpty().Length != 0);
 
@@ -85,8 +85,9 @@ internal sealed record PublishedCallableShape(string Name, IReadOnlyList<BirType
     {
         writer.Write((byte)Kind);
         writer.Write(Name);
-        writer.Write(VersionTarget != null);
-        VersionTarget?.WriteShape(writer);
+        // The V1 slot grammar reserves this byte. The implementation selected
+        // by a version forwarder is not part of the published slot identity.
+        writer.Write(false);
         WriteOptional(writer, ExplicitName);
         writer.Write(Suspend);
         writer.Write(Binders.Count);
@@ -239,32 +240,24 @@ internal sealed class PublishedCallableShapes
 
     internal void Capture(IEnumerable<BirFileDeclaration> roots)
     {
-        var versions = new Dictionary<string, string>(StringComparer.Ordinal);
-        void Record(string id, PublishedCallableShape shape, string target)
+        void Method(BirFunctionDeclaration method)
         {
-            declarations[id] = shape;
-            if (target != null) versions.Add(id, target);
+            if (method.DeclarationId.OrDefault() is { } id)
+                declarations[id] = PublishedCallableShape.Method(method);
+            else if (method.FakeOverride.OrDefault())
+                inherited.Add(RuntimeMethodDefinitions.IdentityOf(method), PublishedCallableShape.Method(method));
         }
-        foreach (var owner in roots.SelectMany(root => root.Types.OrEmpty()))
+        foreach (var root in roots)
         {
-            foreach (var method in owner.Methods.OrEmpty())
+            foreach (var method in root.Methods.OrEmpty()) Method(method);
+            foreach (var owner in root.Types.OrEmpty())
             {
-                if (method.Static.OrDefault()) continue;
-                if (method.DeclarationId.OrDefault() is { } id)
-                    Record(id, PublishedCallableShape.Method(method), method.VersionOverload.OrDefault());
-                else if (method.FakeOverride.OrDefault())
-                    inherited.Add(RuntimeMethodDefinitions.IdentityOf(method), PublishedCallableShape.Method(method));
+                foreach (var method in owner.Methods.OrEmpty()) Method(method);
+                if (owner.Mods.OrDefault()?.Inner.OrDefault() == true)
+                    foreach (var constructor in owner.Ctors.OrEmpty())
+                        if (constructor.DeclarationId.OrDefault() is { } id)
+                            declarations[id] = PublishedCallableShape.Constructor(constructor);
             }
-            if (owner.Mods.OrDefault()?.Inner.OrDefault() == true)
-                foreach (var constructor in owner.Ctors.OrEmpty())
-                    if (constructor.DeclarationId.OrDefault() is { } id)
-                        Record(id, PublishedCallableShape.Constructor(constructor), constructor.VersionOverload.OrDefault());
-        }
-        foreach (var (wrapper, original) in versions)
-        {
-            if (versions.ContainsKey(original))
-                throw new InvalidOperationException("A versioned callable selects another version wrapper as its original");
-            declarations[wrapper] = declarations[wrapper] with { VersionTarget = declarations[original] };
         }
     }
 

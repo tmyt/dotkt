@@ -13,9 +13,8 @@ sealed partial class ClrGenericScalarFacades
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder,
         SurfaceSlot[] WideAdapters = null, bool NominalView = false, NullableRepresentationFrame ArrayFrame = null);
     sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, CompanionMethods Companion, bool OwnerScalar = false,
-        BirFunctionDeclaration WrapperFacade = null)
+        BirFunctionDeclaration WrapperFacade = null, bool Dispatch = false)
     {
-        internal bool Dispatch => !OwnerScalar && VirtualSlot(Kotlin.Method);
         internal SelectedMethod Marker => Companion?.Marker;
     }
     sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade, bool PublicMethod = false,
@@ -201,7 +200,7 @@ sealed partial class ClrGenericScalarFacades
             var parameters = method.TypeParams.OrEmpty();
             if (owner.Type is BirClassDefinition type && SupportsOwnerScalars(type) && !type.ClrClassAbi.OrDefault()
                 && OrdinaryOwnerMethod(method) && method.SignatureOverrideDeclarations.OrEmpty().Length == 0
-                && Eligible(owner, method, ownerScalar: true) && !method.CompanionReceiver.HasValue
+                && Eligible(owner, method, ordinaryOwner: true) && !method.CompanionReceiver.HasValue
                 && method.SlotSourceOrigin?.Declaration is { } proof
                 && parameters.All(p => p.SlotBinderOrigin != null && !p.Reified.OrDefault())
                 // A method with its own scalar binders does not depend on
@@ -292,15 +291,39 @@ sealed partial class ClrGenericScalarFacades
         && method.Mods.OrDefault()?.Open.OrDefault() != true && method.Overrides.OrEmpty().Length == 0
         && method.OwnerDependentSourceSlots is not { Count: > 0 } && method.ClrBaseImpls.OrEmpty().Length == 0;
 
-    static bool Eligible(Owner owner, BirFunctionDeclaration method, bool allowSuspend = false, bool ownerScalar = false) =>
+    static bool ClosedCallbackMember(Owner owner, BirFunctionDeclaration method, SourceDeclarationSignature signature)
+    {
+        if (owner.Type is not BirClassDefinition type || !OrdinaryOwnerMethod(method)) return false;
+        var slots = signature.Parameters.Append(signature.Return).ToArray();
+        if (!slots.Any(slot => ClrMemberResolution.FunctionTypeOf(slot) != null)) return false;
+        var closed = true;
+        foreach (var slot in slots)
+        {
+            // A direct scalar next to a callback uses the original CLR
+            // binder. Never read an owner variable inside the callback
+            // as if it were an independent closed delegate component.
+            if (slot is TypeNode.Tv { Scope: "type", DefinitelyNotNull: not true } scalar)
+            {
+                if (!SupportsOwnerScalars(type) || type.ClrClassAbi.OrDefault()
+                    || method.SlotSourceOrigin?.Declaration is not { } origin
+                    || !origin.Preserves(scalar, type.TypeParams.Value, [])
+                    || type.TypeParams.Value[scalar.I].SpecialConstraints.OrEmpty().Contains("allowsRefStruct")) return false;
+                continue;
+            }
+            BirGraphNameFields.VisitTypeNodes(slot, type => closed &= type is not TypeNode.Tv);
+        }
+        return closed;
+    }
+
+    static bool Eligible(Owner owner, BirFunctionDeclaration method, bool allowSuspend = false, bool ordinaryOwner = false) =>
         ((method.RoundtripCallableVisibility.OrDefault() ?? method.Vis.OrDefault()) switch {
             "public" => true,
-            "protected" => !ownerScalar && VirtualSlot(method),
+            "protected" => !ordinaryOwner && VirtualSlot(method),
             null => owner.Type is BirInterfaceDefinition,
             _ => false,
         })
         && !method.Generated.OrDefault()
-        && (ownerScalar || !VirtualSlot(method) || method.TypeParams.OrEmpty().Length > 0)
+        && (ordinaryOwner || !VirtualSlot(method) || method.TypeParams.OrEmpty().Length > 0)
         && !method.RequiresClrOverride.OrDefault() && !method.HasNativeOverrideSlot && !method.Extern.OrDefault()
         && !method._physicalDeclarationSignature.OrDefault() && !method.FakeOverride.OrDefault()
         && (allowSuspend || method.Mods.OrDefault()?.Suspend.OrDefault() != true)
@@ -342,17 +365,16 @@ sealed partial class ClrGenericScalarFacades
             if (selected.Method.DeclarationId.OrDefault() is not { } id) continue;
             sources.TryGetValue(id, out var source);
             var ownerScalar = source?.OwnerProof != null;
-            if (ownerScalar ? projectNominal == null
-                : selected.Owner.Type is { } type && TypeParameterFrame.Count(type) != 0 && !VirtualSlot(selected.Method)) continue;
+            var genericOwner = selected.Owner.Type is { } type && TypeParameterFrame.Count(type) != 0;
             if (projectNominal != null && concrete.TryGetValue(id, out var signature)
                 && !companionSignatures.ContainsKey(id)
-                && ForConcrete(selected, signature, surfaceTypes, projectNominal, declarations, allocateTypeName) is { } entry)
+                && ForConcrete(selected, signature, surfaceTypes, projectNominal, declarations, allocateTypeName, genericOwner) is { } entry)
             {
                 entry.Method.Name = selected.Name;
                 candidates.Add(new(selected, entry, null));
                 continue;
             }
-            if (source == null) continue;
+            if (source == null || (ownerScalar ? projectNominal == null : genericOwner && !VirtualSlot(selected.Method))) continue;
             if (!ownerScalar && VirtualSlot(selected.Method) && usesMaterialSlot(id)) continue;
             var companion = companionSignatures.GetValueOrDefault(id);
             if (source.CompanionExtension && companion == null) continue;
@@ -363,7 +385,8 @@ sealed partial class ClrGenericScalarFacades
             if (draft == null) continue;
             draft.Method.Name = surfaceName;
             candidates.Add(new(selected, draft, companion, ownerScalar,
-                companion?.Wrapper == null ? null : RebaseCompanionWrapper(companion, selected, draft)));
+                companion?.Wrapper == null ? null : RebaseCompanionWrapper(companion, selected, draft),
+                Dispatch: !ownerScalar && VirtualSlot(selected.Method)));
         }
         if (candidates.Count == 0) return allocatedNames;
 
@@ -411,7 +434,7 @@ sealed partial class ClrGenericScalarFacades
             renamed[selected.Method.DeclarationId.Value] = kotlinName;
             // An ordinary member can also implicitly implement the erased
             // existential slot. Its CLR facade does not replace that edge.
-            if (candidate.OwnerScalar)
+            if (candidate.OwnerScalar || !candidate.Dispatch && selected.Method.ExistentialCallable == ExistentialCallableRole.DirectImplementation)
                 overrideDisplacements[selected.Method.DeclarationId.Value] = kotlinName;
             switch (candidate.Facade.Forwarder)
             {
@@ -468,7 +491,7 @@ sealed partial class ClrGenericScalarFacades
     internal static string CallSignature(BirFunctionDeclaration method, ReferenceMetadataIndex refs, bool physical = false) =>
         DeclarationIdentityBinding.PhysicalSignature(method.TypeParams.OrEmpty().Length,
                 method.Params.OrEmpty().Select(parameter => physical
-                    ? parameter.Type.OrDefault() : SignatureValueTypes.Of(parameter.Type.OrDefault())),
+                    ? FunctionSignatureIdentity.SignatureType(parameter) : SignatureValueTypes.Of(parameter.Type.OrDefault())),
                 physical ? method.Ret.OrDefault() : null, refs);
 
     // C# filters generic candidates whose CLR constraints the supplied arguments
@@ -610,7 +633,7 @@ sealed partial class ClrGenericScalarFacades
         var vectors = source.SurfaceSignature is { } contract && !VirtualSlot(target)
             ? contract.Parameters.Append(contract.Return).Select(VectorParameter).OfType<TypeNode.Tv>().Select(t => t.I).ToHashSet()
             : [];
-        if ((!source.Inherited && !Eligible(owner, target, ownerScalar: ownerProof != null))
+        if ((!source.Inherited && !Eligible(owner, target, ordinaryOwner: ownerProof != null))
             || !witnesses.OrEmpty().SequenceEqual(source.Reified)
             || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
             || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage
@@ -886,14 +909,22 @@ sealed partial class ClrGenericScalarFacades
 
     FacadeDraft ForConcrete(SelectedMethod selected, SourceDeclarationSignature signature,
         BirTypeLowering.PhysicalTypeContext context, Func<TypeNode, TypeNode, TypeNode> project,
-        PhysicalDelegateDeclarations declarations, Func<string, string> allocateTypeName)
+        PhysicalDelegateDeclarations declarations, Func<string, string> allocateTypeName, bool genericOwner)
     {
         var target = selected.Method;
         var original = target.Params.OrEmpty();
-        if (!Eligible(selected.Owner, target) || !target.Ret.HasValue || original.Length != signature.Parameters.Count
+        // Closed callbacks do not need owner evidence. The core may be CLI
+        // virtual solely to implement the owner's existential interface.
+        var ordinaryOwner = genericOwner && ClosedCallbackMember(selected.Owner, target, signature);
+        if ((genericOwner && !ordinaryOwner) || !Eligible(selected.Owner, target, ordinaryOwner: ordinaryOwner)
+            || !target.Ret.HasValue || original.Length != signature.Parameters.Count
             || target.TypeParams.OrEmpty().Length != 0) return null;
         SurfaceSlot Slot(TypeNode source, TypeNode physical, int position)
         {
+            if (ordinaryOwner && source is TypeNode.Tv binder)
+                return SignatureValueTypes.Of(physical) is TypeNode.Fqn erased
+                    && FBoundStarProjectionErasure.IsReferenceRoot(erased, context.References, physicalTypes: true)
+                    ? new(binder) : null;
             if (taskCallbacks.TryGetValue((target.DeclarationId.Value, position), out var task))
                 return new(task.Slot, Adapter: task);
             if (ClrMemberResolution.FunctionTypeOf(source) is { } function && BirTypeLowering.IsWideFunction(function))
@@ -926,13 +957,13 @@ sealed partial class ClrGenericScalarFacades
             || result == null && !Unchanged(signature.Return, target.Ret.Value)) return null;
         var parameters = original.Select((p, i) => SurfaceParameter(p, projected[i]?.Type ?? slots[i])).ToArray();
         for (int i = 0; i < parameters.Length; ++i)
-            if (projected[i] is { } slot)
+            if (projected[i] is { Type: not TypeNode.Tv } slot)
                 parameters[i].NullableFlags = slot is { Conversion: not null } or { Adapter: not null }
                     ? SurfaceFlags(signature.Parameters[i], slot, context) : NominalInputFlags(signature.Parameters[i], context);
         var draft = Forward(selected.Owner, target, context.References, context.RefBuild, [], [], slots, target.Ret.Value,
             parameters, result?.Type ?? target.Ret.Value, [], projected.Select(slot => slot != null).ToArray(),
             result != null, [], projected, result);
-        if (result != null)
+        if (result is { Type: not TypeNode.Tv })
             draft.Method.RetNullableFlags = SurfaceFlags(signature.Return, result, context);
         var views = projected.Append(result).OfType<SurfaceSlot>().ToArray();
         return draft with {
@@ -940,7 +971,7 @@ sealed partial class ClrGenericScalarFacades
             // Only these views prove all changed slots are reference upcasts
             // from the public type to the Kotlin carrier. Callback adapters
             // are conversions and cannot justify an inverse setter.
-            NominalView = views.All(slot => slot is { Conversion: null, Adapter: null, Wide: null }),
+            NominalView = views.All(slot => slot is { Type: not TypeNode.Tv, Conversion: null, Adapter: null, Wide: null }),
         };
     }
 
