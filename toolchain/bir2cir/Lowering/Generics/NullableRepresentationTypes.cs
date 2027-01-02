@@ -214,11 +214,12 @@ sealed class NullableRepresentationTypes
             ArgumentForRole(type, _policy?.ApplicationRole(source, role) ?? role);
         TypeNode CloseSlot(NullableRepresentationFrame.Slot slot, TypeNode type)
         {
-            // Within the definition, this and its fields use the declaration's
-            // own binder even when all constructions close that slot to object.
-            var ownBinder = ReferenceEquals(frame, ApplicationOwnerFrame)
-                && type is TypeNode.Tv { Scope: "type" } variable && variable.I == slot.SourceIndex;
-            return !ownBinder && slot.Representation == NullableRepresentationFrame.Role.Storage
+            // Both the declaration itself and a method-local construction
+            // may bind a real storage operand, even when the enclosing
+            // TypeDef has none. Keep that binder for shared mutable cells.
+            var hasStorage = type is TypeNode.Tv binder
+                && (binder.Scope == "type" ? _owner : _method)?.StorageIndices.Contains(binder.I) == true;
+            return !hasStorage && slot.Representation == NullableRepresentationFrame.Role.Storage
                 && ErasedCaptures?.Contains((frame, slot.SourceIndex)) == true
                     ? new TypeNode.Fqn("object") : MapArgument(type, slot.Representation);
         }
