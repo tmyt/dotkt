@@ -17,13 +17,15 @@ Snapshots retain the Kotlin and C# client sources for future mixed restores,
 and the Kotlin dispatch driver source for future replays.
 
 Compare each new reference image with its implementation by following the
-same FIR operand positions to physical entries in each image. Across writers,
-compare only the old published operations with their replacements in the
-same target family. Resolve each side's links locally before comparing roles,
-generic argument and evidence order, and projected invocation plans. Neither
-FIR order nor PE row numbers are cross-version keys. The higher-family check
-uses package validation and executable substitution, not raw equality of
-framework assembly versions.
+same FIR operand positions to physical entries in each image. Compare layouts
+and published operations for the same replacements as the executable check:
+within each family and from each .NET 8 cohort to the .NET 10 candidate.
+Resolve each side's links locally before comparing roles, generic argument
+and evidence order, and projected invocation plans. Neither FIR order nor PE
+row numbers are cross-version keys. For the upward comparison only, resolve
+framework type references through the higher consumer's selected target pack,
+including type forwarders. Keep publisher identities and non-framework
+scopes exact. A newer reference cannot be satisfied by an older target.
 
 Compare **operations**, not all attributes on the matching definitions.
 Callers must retain an address for nonliteral storage, the ability to
@@ -48,13 +50,35 @@ such as an alias constructor. Follow the writer's KLIB links in its own
 private module. Include selected operations that can be copied into a
 downstream body before publication (omitted arguments and constructor
 adapters), using the typed body codec, not the private IL call graph.
-Keep the portable key, operand role and a diagnostic origin. Check every retained key against the candidate's own bindings, also
-from .NET 8 to .NET 10. Removing a frontend entry does not retire a key, and
-changing a private row or adding a runtime realization is not a failure.
-Key resolution does not establish behavior; the frozen default above
-exercises materialization and execution separately. Before the first pin,
+Keep only the portable key, operand role and a diagnostic origin. Check the
+current and retained operations against the candidate's own bindings, also
+from .NET 8 to .NET 10. Removing a frontend entry does not retire a key.
+
+Construction and base delegation are separate obligations. A library can
+call a visible constructor on a concrete class, but can only delegate to
+a superclass that both the language and the selected target allow it to
+extend. Compute that eligibility for the writer only. A retained delegation
+must still resolve even if the candidate no longer offers it to new code.
+
+For a callable-reference equality operand the selected identity is sufficient.
+A field access needs a shipped field. A call or copied method operand needs
+a shipped method or a compiler route on that exact declaration. These include
+explicit conversion, intrinsic and adapter bindings, native construction,
+alias dispatch and value storage. An alias on the owner alone does not
+justify dropping a concrete member's helper. For a collection default the
+compiler's selector consumes the source operation linked to that MethodDef.
+For a redeclaration bound through an ancestor, the fixture supplies the
+frontend's actual selected override edge; a private row does not record
+that call-site decision. Never parse a name from the diagnostic origin.
+Changing private rows or providing a shipped body for a former compiler
+operation is allowed.
+
+This is a linkage check, not proof of behavior at all type applications.
+The frozen default exercises materialization and execution separately.
+Before the first pin,
 a prior-use control checks that the ledger retains a still-bindable operand
-and rejects one with no binding, without modifying the candidate archive.
+and rejects both a missing binding and an equality-only identity used
+as a call, without modifying the candidate archive.
 
 Before the first pin, archive self-comparison exercises the capture path
 only. The reference-assembly case uses two independent builds to check

@@ -36,8 +36,12 @@ static partial class NullableRepresentationMaterialization
         var applications = new InnerApplicationFrames(roots, references);
         var inheritedBindings = InheritedMemberOwnerBinding.SelectMergedAbstractObligations(roots);
         var initializers = NullableStorageInitializers.Collect(roots, initializerStorage);
+        var constructorRegions = NullableConstructorRegions.Collect(roots, isValue, references, witnesses);
         var demands = NullableRepresentationDemand.Collect(roots, importedTypes, importedMethods, policy, applications,
-            declaredMethods, references, witnesses, inheritedBindings, initializers, expansions);
+            declaredMethods, references, witnesses, inheritedBindings, initializers, expansions, constructorRegions);
+        if (constructorRegions.Count != 0)
+            NullableConstructorRegions.Materialize(demands, constructorRegions,
+                edgeProjections?.SourceOrder ?? new InnerApplicationOrder(roots, references));
         if (initializers.Count != 0)
             NullableStorageInitializers.Materialize(demands, initializers,
                 edgeProjections?.SourceOrder ?? new InnerApplicationOrder(roots, references));

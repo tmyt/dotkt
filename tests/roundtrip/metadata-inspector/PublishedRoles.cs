@@ -44,10 +44,18 @@ internal static class PublishedRoles
                 $"{f.PrimaryIndex}:{TypeNode.ToJson(f.Bound)}:{f.NativeArgument}"))}]");
     }
 
-    internal static void Compare(string baseline, string candidate, Mode mode)
+    internal static void CompareFamilies(string lower, string higher, string targetProject)
     {
-        var expected = Read(baseline, mode, out var stdlib);
-        var actual = Read(candidate, mode, out _);
+        using var platform = new ConsumerFrameworkReferences(targetProject);
+        Compare(lower, higher, Mode.IndependentWriters, platform);
+    }
+
+    internal static void Compare(string baseline, string candidate, Mode mode) => Compare(baseline, candidate, mode, null);
+
+    static void Compare(string baseline, string candidate, Mode mode, ConsumerFrameworkReferences? platform)
+    {
+        var expected = Read(baseline, mode, platform, out var stdlib);
+        var actual = Read(candidate, mode, platform, out _);
         if (mode == Mode.InvocationPlans && expected.Count == 0)
             throw new InvalidOperationException($"{baseline}: no published invocation plans to compare");
         var differences = new List<string>();
@@ -94,7 +102,7 @@ internal static class PublishedRoles
         FormattableString.Invariant($"{signature.GenericParameterCount}:{signature.Header.RawValue}:{signature.RequiredParameterCount}:{Encode(signature.ReturnType)}:")
         + string.Join(",", signature.ParameterTypes.Select(Encode));
 
-    static Dictionary<string, Contract> Read(string path, Mode mode, out bool stdlib)
+    static Dictionary<string, Contract> Read(string path, Mode mode, ConsumerFrameworkReferences? platform, out bool stdlib)
     {
         using var image = new PEReader(File.OpenRead(path));
         var md = MetadataAttributes.ReadImage(image);
@@ -128,7 +136,9 @@ internal static class PublishedRoles
 
         string Leaf(MetadataReader reader, EntityHandle handle)
         {
-            var (scope, name) = Signatures.NominalLeaf(reader, handle);
+            var (scope, name) = platform?.Select(reader, handle) is { } definition
+                ? Signatures.NominalLeaf(definition.Reader, definition.Handle)
+                : Signatures.NominalLeaf(reader, handle);
             return $"{Encode(scope)}:{Encode(name)}";
         }
 
