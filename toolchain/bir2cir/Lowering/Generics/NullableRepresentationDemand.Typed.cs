@@ -107,7 +107,8 @@ static partial class NullableRepresentationDemand
         IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null, ReferenceMetadataIndex references = null,
         NullableWitnessDemand witnesses = null, IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> inheritedBindings = null,
         IReadOnlyDictionary<BirGraphValue, NullableStorageInitializers.Plan> initializers = null,
-        IReadOnlyDictionary<string, InlineFrame> importedExpansions = null)
+        IReadOnlyDictionary<string, InlineFrame> importedExpansions = null,
+        IReadOnlyDictionary<BirConstructor, NullableConstructorRegions.Plan[]> constructorRegions = null)
     {
         var localBindings = BindLocalFunctions(roots);
         var inheritedTargets = inheritedBindings?.Values.ToHashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
@@ -313,7 +314,19 @@ static partial class NullableRepresentationDemand
                     foreach (var statement in constructor.PreStmts.OrEmpty()) Graph((BirGraphValue)statement, owner.Body, initializerContext: true);
                     foreach (var argument in constructor.ThisArgs.OrEmpty().Concat(constructor.BaseArgs.OrEmpty()))
                         Graph((BirGraphValue)argument, owner.Body);
-                    foreach (var statement in constructor.Body.OrEmpty()) Graph((BirGraphValue)statement, owner.Body, initializerContext: true);
+                    var body = constructor.Body.OrEmpty();
+                    var next = 0;
+                    if (constructorRegions?.TryGetValue(constructor, out var regions) == true)
+                        foreach (var region in regions)
+                        {
+                            for (; next < region.First; next++)
+                                Graph((BirGraphValue)body[next], owner.Body, initializerContext: true);
+                            foreach (var statement in region.Statements) Graph((BirGraphValue)statement, region.Demand);
+                            if (!region.Demand.CanOutline) region.Demand.CopyTo(owner.Body);
+                            next = region.End;
+                        }
+                    for (; next < body.Length; next++)
+                        Graph((BirGraphValue)body[next], owner.Body, initializerContext: true);
                 }
                 foreach (var method in owner.Methods)
                 {
