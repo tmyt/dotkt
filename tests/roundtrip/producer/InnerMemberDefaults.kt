@@ -26,6 +26,7 @@ class GenericMemberDefaultOuter<T>(val seed: T) {
             @Suppress("NOTHING_TO_INLINE")
             inline fun inlineValue(): T = seed
             inline fun withSeed(block: (T) -> T): T = block(seed)
+            inline fun withQueue(value: Any = System.Collections.Generic.Queue<T>(), block: (Any) -> Any): Any = block(value)
         }
     }
 }
