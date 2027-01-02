@@ -12,17 +12,26 @@
     <ItemGroup>
       <Comparison Include="$(ProducerReferenceAssembly)">
         <Candidate>$(ProducerImplementationAssembly)</Candidate>
+        <GenerateReport>false</GenerateReport>
       </Comparison>
       <Comparison Include="$(ProducerImplementationAssembly)">
         <Candidate>$(ProducerReplacementAssembly)</Candidate>
+        <GenerateReport>true</GenerateReport>
+        <Report>$(ProducerDifferencesFile)</Report>
       </Comparison>
     </ItemGroup>
+    <Error Condition="'$(ProducerDifferencesFile)' == ''" Text="The replacement comparison needs a fresh difference report." />
+    <Error Condition="'%(Comparison.GenerateReport)' == 'true' and Exists('%(Comparison.Report)')"
+           Text="ApiCompat report already exists: %(Comparison.Report)." />
 
     <Message Importance="high" Text="Checking CLR compatibility: %(Comparison.Identity) -> %(Comparison.Candidate)" />
     <!-- Check what old callers and implementers need, not equality with the candidate surface. -->
     <Microsoft.DotNet.ApiCompat.Task.ValidateAssembliesTask
         LeftAssemblies="%(Comparison.Identity)" RightAssemblies="%(Comparison.Candidate)"
         LeftAssembliesReferences="@(ProducerReference, ',')" RightAssembliesReferences="@(ProducerReference, ',')"
+        GenerateSuppressionFile="%(Comparison.GenerateReport)" SuppressionOutputFile="%(Comparison.Report)"
         RoslynAssembliesPath="$(RoslynAssembliesPath)" />
+    <!-- run.sh checks the exact diagnostics for the deliberately mixed replacement.
+         The SDK receives no suppression inputs. -->
   </Target>
 </Project>

@@ -21,6 +21,12 @@ const int IsInfixFunctionFlag = 1 << 9;
 // names. Star-projection existential association is metadata-authoritative and does not depend on this spelling.
 const string HoistedMarker = "$companion$";
 
+if (args is ["--check-api-differences", var report, var previousImage, var newImage])
+{
+    ApiDifferences.Check(report, previousImage, newImage);
+    return;
+}
+
 if (args is [var comparison, var baseline, var candidate] && (comparison switch
     {
         "--compare-roles" => PublishedRoles.Mode.SameWriter,

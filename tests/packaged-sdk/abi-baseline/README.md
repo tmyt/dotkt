@@ -30,8 +30,15 @@ scopes exact. A newer reference cannot be satisfied by an older target.
 Compare **operations**, not all attributes on the matching definitions.
 Callers must retain an address for nonliteral storage, the ability to
 write mutable fields, construct concrete classes and invoke concrete
-methods. Old implementers
-must retain their override or interface implementation rights. Switching
+methods. Old implementers must retain their override or interface
+implementation rights. A class's star projection is callable but not
+independently implementable. For an added abstract slot, use the class's
+direct InterfaceImpl and the projection's explicit Kotlin type in both
+images to establish that exception. Never infer it from a generated name.
+Keep checking old calls, derived classes and all implementation obligations
+of user-declared interfaces, including their projections. Only independent
+versions qualify. Missing links (including runtime-only stdlib images),
+same-package checks and ambiguous report targets get no exception. Switching
 an inherited class slot to an independent entry (or vice versa) needs
 specific dispatch evidence even with the same method signature. The
 class slot flag alone cannot establish the target of a MethodImpl. The
