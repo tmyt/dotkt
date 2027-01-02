@@ -73,11 +73,31 @@ static partial class NullableRepresentationMaterialization
         var empty = new NullableRepresentationFrame(0, Array.Empty<int>());
         var applicationTypes = applications.Project(types);
         var dispatchTypes = applications.Project(types, retainPhysicalOrder: true);
+        // A lexical capture can only forward evidence supplied by its
+        // enclosing type. Extra storage for its private implementation
+        // must be the same in open constructions and closed observations.
+        var erasedCaptures = new HashSet<(NullableRepresentationFrame Frame, int Index)>();
+        foreach (var scope in demands)
+        {
+            if (scope.CapturedOwner is not { } parent || scope.View.Node is not BirClassDefinition nested
+                || nested.Mods.OrDefault()?.Inner.OrDefault() == true) continue;
+            var enclosing = owners[parent.Declaration];
+            var application = applicationTypes[scope.View.Name];
+            foreach (var index in application.StorageIndices)
+            {
+                var outer = index - scope.CaptureOffset;
+                if ((uint)outer >= (uint)enclosing.SourceArity || enclosing.StorageIndices.Contains(outer)
+                    || policy?.NeedsOpenMethodStorage(StorageClassifierBounds(scope.View.Parameters.OrEmpty(),
+                        index, "type", null, null, null)) != false) continue;
+                erasedCaptures.Add((application, index));
+            }
+        }
         NullableRepresentationTypes Mapping(NullableRepresentationFrame owner, NullableRepresentationFrame method, string name = null) =>
             new(owner, method, applicationTypes, argumentHead, policy,
                 name == null ? owner : dispatchTypes.GetValueOrDefault(name) ?? owner,
                 name == null ? owner : applicationTypes.GetValueOrDefault(name) ?? owner,
-                name != null && policy?.UsesNativeOwnerSlots(new TypeNode.Fqn(name)) == true, witnesses: witnesses);
+                name != null && policy?.UsesNativeOwnerSlots(new TypeNode.Fqn(name)) == true, witnesses: witnesses)
+                { ErasedCaptures = erasedCaptures };
         NullableRepresentationFrame Lookup(TypeNode.Fqn owner, bool constructor = false)
         {
             if (owner.DeclarationAssembly != null)
